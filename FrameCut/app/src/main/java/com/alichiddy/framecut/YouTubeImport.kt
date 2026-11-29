@@ -96,11 +96,12 @@ object YouTubeImport {
                 .setDefaultRequestProperties(headers)
 
             val mediaFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
+            val videoStream = result.videoStream
 
-            val source: MediaSource = if (result.videoStream != null) {
+            val source: MediaSource = if (videoStream != null) {
                 MergingMediaSource(
                     mediaFactory.createMediaSource(
-                        MediaItem.fromUri(result.videoStream.url)
+                        MediaItem.fromUri(videoStream.url)
                     ),
                     mediaFactory.createMediaSource(
                         MediaItem.fromUri(result.audioStream.url)
@@ -117,7 +118,7 @@ object YouTubeImport {
                 title = result.metadata.title,
                 durationMs = result.metadata.durationSeconds * 1000L,
                 frameRate = (
-                    result.videoStream?.fps
+                    videoStream?.fps
                         ?: result.muxedStream?.fps
                         ?: 30
                     ).toFloat(),
