@@ -1,5 +1,5 @@
 
-package com.alichiddy.framecut
+package a.f
 
 import android.content.ContentValues
 import android.media.MediaMetadataRetriever
@@ -117,12 +117,19 @@ private fun FrameCutScreen() {
     var endText by remember { mutableStateOf("00:00:00.000") }
     var thumbnails by remember { mutableStateOf<List<FrameThumb>>(emptyList()) }
     var keepAudio by remember { mutableStateOf(true) }
-    var outputName by remember { mutableStateOf("FrameCut_clip") }
-    var status by remember { mutableStateOf("Choose a video to begin.") }
+    var outputName by remember { mutableStateOf("AF_clip") }
+    var status by remember { mutableStateOf("Choose a video or paste a YouTube link.") }
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var transformer by remember { mutableStateOf<Transformer?>(null) }
     var directUrl by remember { mutableStateOf("") }
+    var youtubeUrl by remember { mutableStateOf("") }
+    var previewEngine by remember { mutableStateOf("light") }
+    var isRemotePreview by remember { mutableStateOf(false) }
+    var isLoadingYouTube by remember { mutableStateOf(false) }
+    var isDownloadingYouTube by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var downloadProcessId by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -132,6 +139,7 @@ private fun FrameCutScreen() {
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (_: Exception) { }
+            isRemotePreview = false
             videoUri = uri
             videoTitle = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected video"
             status = "Loading video metadata…"
@@ -199,8 +207,8 @@ private fun FrameCutScreen() {
         }
     }
 
-    LaunchedEffect(videoUri) {
-        while (videoUri != null) {
+    LaunchedEffect(videoUri, isRemotePreview) {
+        while (videoUri != null || isRemotePreview) {
             if (player.isPlaying) positionMs = player.currentPosition
             delay(100L)
         }
@@ -283,7 +291,7 @@ private fun FrameCutScreen() {
                             val values = ContentValues().apply {
                                 put(MediaStore.Video.Media.DISPLAY_NAME, "$safeName.mp4")
                                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/FrameCut")
+                                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/AF")
                                 put(MediaStore.Video.Media.IS_PENDING, 1)
                             }
                             val outputUri = context.contentResolver.insert(
@@ -306,8 +314,8 @@ private fun FrameCutScreen() {
                     isExporting = false
                     transformer = null
                     exportProgress = 1f
-                    status = "Export complete: saved in Movies/FrameCut/${safeName}.mp4"
-                    Toast.makeText(context, "Clip saved to Movies/FrameCut", Toast.LENGTH_LONG).show()
+                    status = "Export complete: saved in Movies/AF/${safeName}.mp4"
+                    Toast.makeText(context, "Clip saved to Movies/AF", Toast.LENGTH_LONG).show()
                 }
             }
 
@@ -338,14 +346,122 @@ private fun FrameCutScreen() {
         }
     }
 
+    fun readYouTubeLink() {
+        val url = youtubeUrl.trim()
+        val parsedUri = Uri.parse(url)
+        val host = parsedUri.host?.lowercase(Locale.US).orEmpty()
+        val scheme = parsedUri.scheme?.lowercase(Locale.US)
+
+        val validHost = host == "youtu.be" ||
+            host == "youtube.com" ||
+            host.endsWith(".youtube.com") ||
+            host == "youtube-nocookie.com" ||
+            host.endsWith(".youtube-nocookie.com")
+
+        if ((scheme != "https" && scheme != "http") || !validHost) {
+            status = "Enter a valid YouTube watch, youtu.be, Shorts or Music link."
+            return
+        }
+
+        isLoadingYouTube = true
+        status = "Reading YouTube video information…"
+
+        scope.launch {
+            try {
+                val preview = YouTubeImport.loadPreview(context, url, previewEngine)
+
+                if (preview.durationMs <= 0L) {
+                    throw IllegalStateException("Video duration is unavailable.")
+                }
+
+                player.setMediaSource(preview.mediaSource)
+                player.prepare()
+                player.pause()
+
+                videoUri = null
+                isRemotePreview = true
+                thumbnails = emptyList()
+                videoTitle = preview.title
+                durationMs = preview.durationMs
+                frameRate = preview.frameRate.coerceIn(1f, 240f)
+                positionMs = 0L
+                frameNumberText = "0"
+                startMs = 0L
+                endMs = durationMs
+                startText = formatTime(0L)
+                endText = formatTime(durationMs)
+                status = "YouTube preview ready • ${formatTime(durationMs)} • ${formatFps(frameRate)} fps"
+            } catch (e: Exception) {
+                status = "Could not read YouTube link: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                isLoadingYouTube = false
+            }
+        }
+    }
+
+    fun downloadSelectedSection() {
+        if (!isRemotePreview) {
+            status = "Read a YouTube link before downloading a section."
+            return
+        }
+
+        val parsedStart = parseTime(startText) ?: startMs
+        val parsedEnd = parseTime(endText) ?: endMs
+
+        if (parsedStart < 0L || parsedEnd <= parsedStart || parsedEnd > durationMs) {
+            status = "Invalid range. End must be after start and within the video duration."
+            return
+        }
+
+        val processId = "AF_${System.currentTimeMillis()}"
+        downloadProcessId = processId
+        isDownloadingYouTube = true
+        downloadProgress = 0f
+        status = "Preparing yt-dlp and FFmpeg…"
+
+        scope.launch {
+            try {
+                val clip = YouTubeImport.downloadSection(
+                    context = context,
+                    url = youtubeUrl.trim(),
+                    startMs = parsedStart,
+                    endMs = parsedEnd,
+                    outputName = outputName,
+                    processId = processId
+                ) { progress, line ->
+                    scope.launch {
+                        downloadProgress = (progress / 100f).coerceIn(0f, 1f)
+                        if (line.isNotBlank()) {
+                            status = line.takeLast(180)
+                        }
+                    }
+                }
+
+                videoUri = clip.uri
+                videoTitle = clip.displayName
+                isRemotePreview = false
+                downloadProgress = 1f
+                status = "Selected section saved to Downloads/AF/${clip.displayName}"
+                Toast.makeText(context, "Selected section downloaded", Toast.LENGTH_LONG).show()
+            } catch (e: YouTubeDownloadCancelledException) {
+                status = "YouTube section download cancelled."
+            } catch (e: Exception) {
+                status = "YouTube download failed: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                isDownloadingYouTube = false
+                downloadProcessId = null
+            }
+        }
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("FrameCut", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text("Frame-accurate video trimming • local processing", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("AF", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Frame-by-frame video trimming • local and YouTube preview", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -358,6 +474,7 @@ private fun FrameCutScreen() {
                         if (clean.contains("youtube.com") || clean.contains("youtu.be")) {
                             status = "YouTube watch links are web pages, not direct video files. Import a video file you have permission to edit."
                         } else if (clean.startsWith("https://") || clean.startsWith("http://")) {
+                            isRemotePreview = false
                             videoUri = Uri.parse(clean)
                             videoTitle = clean.substringAfterLast('/').ifBlank { "Remote video" }
                             status = "Loading direct video URL…"
@@ -376,10 +493,63 @@ private fun FrameCutScreen() {
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Card {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("YouTube import", fontWeight = FontWeight.Bold)
+                    Text("Choose how AF reads and previews the YouTube link.")
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { previewEngine = "light" },
+                            enabled = !isLoadingYouTube,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (previewEngine == "light") "✓ Lightweight" else "Lightweight")
+                        }
+                        OutlinedButton(
+                            onClick = { previewEngine = "full" },
+                            enabled = !isLoadingYouTube,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (previewEngine == "full") "✓ Full yt-dlp" else "Full yt-dlp")
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = youtubeUrl,
+                        onValueChange = { youtubeUrl = it },
+                        label = { Text("YouTube video URL") },
+                        placeholder = { Text("https://youtu.be/...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = { readYouTubeLink() },
+                        enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isLoadingYouTube) "Reading YouTube link…" else "Read YouTube link")
+                    }
+
+                    Text(
+                        "YTDLPDroid is the lightweight preview engine. The full yt-dlp + FFmpeg engine downloads the selected section in either mode.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             Text(videoTitle, fontWeight = FontWeight.SemiBold)
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-                    if (videoUri != null) {
+                    if (videoUri != null || isRemotePreview) {
                         AndroidView(
                             factory = { ctx ->
                                 PlayerView(ctx).also { view ->
@@ -518,6 +688,45 @@ private fun FrameCutScreen() {
                 }
             }
 
+            if (isRemotePreview) {
+                Card {
+                    Column(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("YouTube section download", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Only the selected time range is requested. FFmpeg re-encodes around the cut points for better boundary precision.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = { downloadSelectedSection() },
+                            enabled = !isDownloadingYouTube && !isLoadingYouTube && !isExporting,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (isDownloadingYouTube) "Downloading selected section…" else "Download selected section only")
+                        }
+                        if (isDownloadingYouTube) {
+                            Slider(
+                                value = downloadProgress.coerceIn(0f, 1f),
+                                onValueChange = {},
+                                enabled = false
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    downloadProcessId?.let { YouTubeImport.cancelDownload(it) }
+                                    status = "Cancelling YouTube download…"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Cancel download")
+                            }
+                        }
+                    }
+                }
+            }
+
             Card {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Export options", fontWeight = FontWeight.Bold)
@@ -555,7 +764,7 @@ private fun FrameCutScreen() {
             Divider()
             Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             Text(
-                "First build: local files and direct video-file URLs. YouTube watch-page URLs cannot be frame-stepped or exported directly; import a permitted local copy instead.",
+                "YouTube downloads require the full yt-dlp + FFmpeg engine. Frame timing is estimated for variable-frame-rate videos. Only download videos you have permission to use.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -33,6 +33,20 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Download pinned YTDLPDroid AAR and license texts
+        run: |
+          mkdir -p FrameCut/app/libs FrameCut/app/src/main/assets
+          curl -fsSL --retry 3 \
+            "https://github.com/HLahwani/yt-dlp-android/releases/download/v1.0.0/yt-dlp-android-1.0.0.aar" \
+            -o FrameCut/app/libs/yt-dlp-android-1.0.0.aar
+          echo "ba473ade94c8b8df06b7f9b722317fe420bc6df7217a7ed6724b1bacf98fa565  FrameCut/app/libs/yt-dlp-android-1.0.0.aar" | sha256sum --check
+          curl -fsSL --retry 3 \
+            "https://raw.githubusercontent.com/yausername/youtubedl-android/master/LICENSE" \
+            -o FrameCut/app/src/main/assets/LICENSE-GPL-3.0.txt
+          curl -fsSL --retry 3 \
+            "https://raw.githubusercontent.com/HLahwani/yt-dlp-android/v1.0.0/LICENSE" \
+            -o FrameCut/app/src/main/assets/LICENSE-YTDLPDroid-MIT.txt
+
       - name: Validate project
         run: |
           test -f FrameCut/settings.gradle
@@ -40,14 +54,18 @@ jobs:
           test -f FrameCut/app/build.gradle
           test -f FrameCut/app/src/main/AndroidManifest.xml
           test -f FrameCut/app/src/main/java/com/alichiddy/framecut/MainActivity.kt
-          echo "FrameCut project structure verified."
+          test -f FrameCut/app/src/main/java/com/alichiddy/framecut/YouTubeImport.kt
+          test -f FrameCut/app/libs/yt-dlp-android-1.0.0.aar
+          test -f FrameCut/app/src/main/assets/LICENSE-GPL-3.0.txt
+          test -f FrameCut/app/src/main/assets/LICENSE-YTDLPDroid-MIT.txt
+          echo "AF project structure and downloader dependencies verified."
 
       - name: Build release APK
         run: gradle -p FrameCut --no-daemon assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FrameCut-APK
+          name: AF-APK
           path: FrameCut/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           compression-level: 0
@@ -58,10 +76,10 @@ jobs:
         run: |
           if ! gh release view framecut -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create framecut \
-              --title "FrameCut builds" \
-              --notes "Automatically built FrameCut APKs." \
+              --title "AF builds" \
+              --notes "Automatically built AF video editor APKs." \
               -R "$GITHUB_REPOSITORY"
           fi
           gh release upload framecut \
-            "FrameCut/app/build/outputs/apk/release/app-release.apk#FrameCut.apk" \
+            "FrameCut/app/build/outputs/apk/release/app-release.apk#AF.apk" \
             --clobber -R "$GITHUB_REPOSITORY"

@@ -2,7 +2,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="true"
-        android:label="FrameCut"
+        android:label="AF"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:extractNativeLibs="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.FrameCut">
         <activity
