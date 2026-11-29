@@ -1,0 +1,51 @@
+name: Terminal and build
+
+# A text file put into terminal/inbox/ (name ending .txt) is the Terminal text from A: the newest zip of
+# the same family in sources/ is patched, the new full zip is saved in sources/ and put into the release,
+# and the build workflow is started. See .github/scripts/apply_terminal.py for the header lines.
+on:
+  push:
+    paths:
+      - 'terminal/inbox/*.txt'
+  workflow_dispatch:
+    inputs:
+      text:
+        description: 'Terminal text (a web page box keeps only one line; A sends the text as a file instead)'
+        required: false
+        default: ''
+      release:
+        description: 'Release the zip goes to'
+        required: false
+        default: 'gv'
+      workflow:
+        description: 'Build workflow to start'
+        required: false
+        default: 'gesturevolume.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: terminal-on-github
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/scripts
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+
+      - name: Patch the zip and start the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TEXT: ${{ inputs.text }}
+          INPUT_RELEASE: ${{ inputs.release }}
+          INPUT_WORKFLOW: ${{ inputs.workflow }}
+        run: python3 .github/scripts/apply_terminal.py
