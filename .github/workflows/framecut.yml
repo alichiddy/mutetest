@@ -1,0 +1,67 @@
+name: Build FrameCut
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'FrameCut/**'
+      - '.github/workflows/framecut.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Validate project
+        run: |
+          test -f FrameCut/settings.gradle
+          test -f FrameCut/build.gradle
+          test -f FrameCut/app/build.gradle
+          test -f FrameCut/app/src/main/AndroidManifest.xml
+          test -f FrameCut/app/src/main/java/com/alichiddy/framecut/MainActivity.kt
+          echo "FrameCut project structure verified."
+
+      - name: Build release APK
+        run: gradle -p FrameCut --no-daemon assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FrameCut-APK
+          path: FrameCut/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Publish APK to framecut release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view framecut -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create framecut \
+              --title "FrameCut builds" \
+              --notes "Automatically built FrameCut APKs." \
+              -R "$GITHUB_REPOSITORY"
+          fi
+          gh release upload framecut \
+            "FrameCut/app/build/outputs/apk/release/app-release.apk#FrameCut.apk" \
+            --clobber -R "$GITHUB_REPOSITORY"
