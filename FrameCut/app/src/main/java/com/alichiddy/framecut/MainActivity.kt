@@ -382,10 +382,10 @@ private fun FrameCutScreen() {
                     if (videoUri != null) {
                         AndroidView(
                             factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = this@FrameCutScreen.player
-                                    useController = true
-                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                PlayerView(ctx).also { view ->
+                                    view.player = player
+                                    view.useController = true
+                                    view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
                             },
                             update = { it.player = player },
