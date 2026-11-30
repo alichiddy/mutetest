@@ -66,7 +66,7 @@ jobs:
           test -f FrameCut/app/libs/yt-dlp-android-1.0.0.aar
           test -f FrameCut/app/src/main/assets/LICENSE-GPL-3.0.txt
           test -f FrameCut/app/src/main/assets/LICENSE-YTDLPDroid-MIT.txt
-          echo "AF project structure and downloader dependencies verified."
+          echo "AF project structure and downloader dependencies verified; rebuilding current main source."
 
       - name: Build release APK
         run: gradle -p FrameCut --no-daemon assembleRelease
