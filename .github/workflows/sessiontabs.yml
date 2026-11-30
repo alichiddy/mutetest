@@ -7,6 +7,7 @@ on:
       - 'SessionTabs_intent_fix.patch'
       - 'SessionTabs_session_info.patch'
       - 'SessionTabs_dl_names.patch'
+      - 'SessionTabs_dl_names2.patch'
       - 'SessionTabs_build.trigger'
 permissions:
   contents: write
@@ -95,7 +96,7 @@ jobs:
         run: |
           test -f SessionTabs.zip || { echo "SessionTabs.zip not found in repo root or release"; exit 1; }
           unzip -q SessionTabs.zip
-          for P in SessionTabs_intent_fix.patch SessionTabs_session_info.patch SessionTabs_dl_names.patch; do
+          for P in SessionTabs_intent_fix.patch SessionTabs_session_info.patch SessionTabs_dl_names2.patch; do
             if git apply --check "$P" 2>/dev/null; then
               git apply "$P"
               echo "Applied $P"
