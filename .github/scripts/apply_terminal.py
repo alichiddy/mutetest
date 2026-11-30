@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Terminal text on GitHub: the same rules as the Terminal tab of the Zip tools in A, run by a GitHub Action.
+"""Terminal text on GitHub: the same rules as the Terminal tab of the Zip tools in A (B456 rules), run by a GitHub Action.
 
 What it does (GitHub mode, no arguments):
   1. Reads every terminal/inbox/*.txt file of the repo (oldest name first). A text may have a few header lines
@@ -10,15 +10,17 @@ What it does (GitHub mode, no arguments):
          SOURCE GestureVolumeB448.zip  patch this zip of sources/ (default: the newest zip of the same family as NAME)
          KEEP 3                      afterwards delete copy number 3 and every older copy of that zip family in sources/
          BUILD off                   only patch and save, do not start the build
-  2. Patches the source zip with the text (FILE / EDIT / DELETE / MOVE blocks, checksums if the text has them).
-     The blocks are operations that run one after another in the order written, each on the project as the one
-     before left it, as ONE transaction: a path may come back as often as needed (DELETE then FILE recreates the
-     file, FILE then EDIT edits the new text, MOVE then EDIT edits at the new path), there is no limit on the number
-     of blocks, and if any block fails nothing is saved (the new zip is built in memory, checked against what the
-     text says, and only then written to sources/).
+  2. Patches the source zip with the text: FILE / EDIT / DELETE / MOVE blocks (also @@RENAME), checksums if the text has
+     them. The blocks run one after another in the order written, each on the project as the one before left it, as ONE
+     transaction: a path may come back as often as needed (DELETE then FILE, FILE then EDIT, MOVE then EDIT) and if any
+     block fails nothing is saved. The same code checks as the Terminal run on every new or changed file.
   3. Saves the new full zip in sources/ (so the next text patches it), puts it into the release under ASSET
      and starts the build workflow, the same two things A does when it uploads a zip.
   4. Deletes the processed text file. A text that is refused is renamed to .rejected and the run fails.
+
+Script version 2.1 = the B456 rules plus: the CodeChecks of the Zip tools (empty file, placeholder line = refusal, brackets =
+warning), a stop when a newer zip with a similar name (GestureVolumeB455_Merge.zip) would be skipped, a quiet no-op for a text
+that changes nothing, and a final check of the written zip against the operations.
 
 Test on any computer, nothing is sent to GitHub:
   python3 apply_terminal.py --local SOURCE.zip TEXT.txt OUTDIR
@@ -84,6 +86,7 @@ def parse(raw):
     """Same rules as TerminalScript.parse in A. Returns dict: ops, name, notes, problems."""
     problems, ops, notes = [], [], []
     name = None
+    unchecked = 0
     lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     i = 0
     while i < len(lines) and not HEADER_LINE.match(lines[i].strip()):
@@ -144,6 +147,8 @@ def parse(raw):
                 problems.append("%s: should have %d lines, the paste has %d." % (path, count, len(body)))
             elif crc is not None and crc_hex(data) != crc:
                 problems.append("%s: changed on the way (the checksum is different)." % path)
+            if crc is None:
+                unchecked += 1
             ops.append(("put", path, data))
             i = end + 1
         elif key == "@@EDIT":
@@ -183,6 +188,8 @@ def parse(raw):
                     elif (len(sums) > 0 and sums[0] is not None and sums[0] != crc_of(find)) or \
                          (len(sums) > 1 and sums[1] is not None and sums[1] != crc_of(rep)):
                         problems.append("%s: an edit changed on the way (the checksum is different)." % path)
+                    if not any(x is not None for x in sums):
+                        unchecked += 1
                     ops.append(("edit", path, find, rep))
                     i = wb[1] + 1
         elif key == "@@DELETE":
@@ -201,14 +208,14 @@ def parse(raw):
                 problems.append("line %d: the MOVE line needs two paths: the old one and the new one." % no)
                 stop = True
             else:
-                old, new = clean_path(t[1]), clean_path(t[2])
-                for pth in (old, new):
+                src_p, dst_p = clean_path(t[1]), clean_path(t[2])
+                for pth in (src_p, dst_p):
                     bp = bad_path(pth)
                     if bp:
                         problems.append("line %d: %s (%s)." % (no, bp, pth))
                 if len(t) > 3:
                     problems.append("line %d: the MOVE line has more than two paths (paths cannot have spaces)." % no)
-                ops.append(("move", old, new))
+                ops.append(("move", src_p, dst_p))
                 i += 1
         elif key == "@@DONE":
             if len(t) > 1:
@@ -229,7 +236,7 @@ def parse(raw):
         problems.append("The paste looks cut short: the last line (@@DONE) is missing.")
     if not ops and not problems:
         problems.append("The terminal text has no changes in it.")
-    return dict(ops=ops, name=name, notes=notes, problems=problems)
+    return dict(ops=ops, name=name, notes=notes, problems=problems, unchecked=unchecked)
 
 
 def header_options(raw):
@@ -288,25 +295,125 @@ def loose_hits(cur, find):
     return hits
 
 
+PLACEHOLDERS = [
+    re.compile(r"\[(KEEP|REST OF|EXISTING|UNCHANGED|SAME AS|YOUR CODE|INSERT|PLACE)[A-Z0-9,._'/-]* [A-Z0-9 ,._'/-]*\]"),
+    re.compile(r"(?i)(//|/\*)\s*\.\.\.\s*((\*/)?\s*$|(existing|rest|more|other|previous|remaining|unchanged|same|omitted|code)\b)"),
+    re.compile(r"(?i)(//|/\*).*(existing\s+(code|logic|implementation)\s+(here|unchanged|remains|stays|goes)|omitted\s+for\s+brevity|keep\s+existing|rest\s+of\s+(the\s+)?(file|code|class|function|method|logic)\s+(here|unchanged|remains|stays|as\s+is|as\s+before|goes))"),
+]
+TEXT_EXT = {"kt", "java", "xml", "kts", "gradle"}
+
+
+def placeholder_hit(text):
+    """The first line that looks like a placeholder instead of real code: (line number, line) or None (CodeChecks)."""
+    for n, l in enumerate(text.split("\n"), 1):
+        if len(l) > 400:
+            continue
+        for rx in PLACEHOLDERS:
+            if rx.search(l):
+                return n, l.strip()[:90]
+    return None
+
+
+def bracket_note(t):
+    """None when every bracket closes; strings, characters and comments are skipped (CodeChecks.bracketNote)."""
+    st, n, i, mode = [], len(t), 0, 0
+    while i < n:
+        c = t[i]
+        if mode == 1:
+            if c == "\\":
+                i += 2
+            elif c == '"':
+                mode = 0
+                i += 1
+            elif c == "$" and i + 1 < n and t[i + 1] == "{":
+                st.append("T")
+                mode = 0
+                i += 2
+            else:
+                i += 1
+            continue
+        if mode == 2:
+            if t.startswith('"""', i):
+                i += 3
+                while i < n and t[i] == '"':
+                    i += 1
+                mode = 0
+            elif c == "$" and i + 1 < n and t[i + 1] == "{":
+                st.append("R")
+                mode = 0
+                i += 2
+            else:
+                i += 1
+            continue
+        if t.startswith("//", i):
+            while i < n and t[i] != "\n":
+                i += 1
+        elif t.startswith("/*", i):
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if t.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif t.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+        elif t.startswith('"""', i):
+            mode = 2
+            i += 3
+        elif c == '"':
+            mode = 1
+            i += 1
+        elif c == "`":
+            i += 1
+            while i < n and t[i] != "`":
+                i += 1
+            i += 1
+        elif c == "'":
+            i += 1
+            while i < n and t[i] != "'":
+                if t[i] == "\\":
+                    i += 1
+                i += 1
+            i += 1
+        elif c in "([{":
+            st.append(c)
+            i += 1
+        elif c in ")]}":
+            top = st[-1] if st else " "
+            if c == "}" and top in ("T", "R"):
+                st.pop()
+                mode = 1 if top == "T" else 2
+            elif (c == ")" and top == "(") or (c == "]" and top == "[") or (c == "}" and top == "{"):
+                st.pop()
+            else:
+                return "line %d: unexpected %s" % (t[:min(i, n)].count("\n") + 1, c)
+            i += 1
+        else:
+            i += 1
+    return None if not st and mode == 0 else "ends with %d bracket(s) still open" % len(st)
+
+
 class Slot:
     """One path of the project at the moment an operation runs: what it holds now and how it got there."""
 
     def __init__(self, key, in_zip, shown):
-        self.key = key
-        self.in_zip = in_zip
-        self.shown = shown
+        self.key, self.in_zip, self.shown = key, in_zip, shown
         self.present = in_zip
-        self.base = key if in_zip else None  # the zip entry whose old text the bracket check compares with
         self.reset()
 
     def reset(self):
-        """Forgets what was done to the path so far (a whole new file, a delete or a move starts again)."""
         self.modified = False
         self.data = None
         self.text = None
         self.puts = 0
         self.edits = 0
         self.loose = 0
+        self.frm = None
+        self.to = None
+        self.notes = []
 
 
 def listed(names, limit=60):
@@ -315,38 +422,37 @@ def listed(names, limit=60):
     return out + (", ...and %d more" % (len(names) - limit) if len(names) > limit else "")
 
 
-def apply_ops(src_bytes, parsed):
-    """Returns (new_zip_bytes or None, report_lines, problems).
+def snippet(find):
+    for l in find.split("\n"):
+        if l.strip():
+            return l.strip()[:80]
+    return "(whitespace only)"
 
-    The operations run one after another in the order they were pasted, each on the project as the one before left
-    it. So DELETE then FILE on one path makes the file again, FILE then EDIT edits the new text, MOVE then EDIT edits
-    at the new place, and a path may come back as often as needed. There is no limit on the number of operations.
-    The whole paste is ONE transaction: any problem in any operation means no zip at all, and the new zip is built
-    in memory and compared with what the operations say before anyone gets to save it.
-    """
+
+def apply_ops(src_bytes, parsed):
+    """The operations run in the order written, each on the project as the one before left it, as ONE transaction
+    (the same as TerminalAction.plan in A). Returns (new_zip_bytes or None, report_lines, problems)."""
     problems = list(parsed["problems"])
     zin = zipfile.ZipFile(io.BytesIO(src_bytes))
-    infos = [i for i in zin.infolist()]
+    infos = list(zin.infolist())
     names = [i.filename for i in infos]
     have = set(names)
     root = root_of(names)
+    slots = {}
 
     def locate(p):
         if root + p in have:
             return root + p
         return p if p in have else None
 
-    def new_name(p):
-        return p if (root and p.startswith(root)) or not root else root + p
-
-    slots = {}
+    def new_path(p):
+        return root + p if root and not p.startswith(root) else p
 
     def slot_of(p):
-        key = locate(p) or new_name(p)
-        s = slots.get(key)
-        if s is None:
-            s = slots[key] = Slot(key, key in have, p)
-        return s
+        key = locate(p) or new_path(p)
+        if key not in slots:
+            slots[key] = Slot(key, key in have, p)
+        return slots[key]
 
     def raw_bytes(s):
         if s.data is not None:
@@ -412,75 +518,94 @@ def apply_ops(src_bytes, parsed):
                 s.data = None
                 s.modified = True
                 s.edits += 1
+                s.notes.append(snippet(find))
                 if loose:
                     s.loose += 1
         elif kind == "delete":
-            path = op[1]
-            s = slot_of(path)
+            s = slot_of(op[1])
             if not s.present:
-                problems.append("%s: %s is not in the project at this point, so it cannot be removed." % (at, path))
+                problems.append("%s: %s is not in the project at this point, so it cannot be removed." % (at, op[1]))
             else:
                 s.reset()
                 s.present = False
         else:  # move
-            old, new = op[1], op[2]
-            a, b = slot_of(old), slot_of(new)
+            a = slot_of(op[1])
+            b = slot_of(op[2])
             if a is b:
-                problems.append("%s: %s is moved onto itself." % (at, old))
+                problems.append("%s: %s is moved onto itself." % (at, op[1]))
             elif not a.present:
-                problems.append("%s: %s is not in the project at this point, so it cannot be moved." % (at, old))
+                problems.append("%s: %s is not in the project at this point, so it cannot be moved." % (at, op[1]))
             elif b.present:
-                problems.append("%s: %s already exists at this point, so %s cannot be moved there (DELETE it first)." % (at, new, old))
+                problems.append("%s: %s already exists at this point, so %s cannot be moved there (DELETE it first)." % (at, op[2], op[1]))
             else:
                 data = raw_bytes(a)
                 if data is None:
-                    problems.append("%s: %s could not be read from the zip." % (at, old))
+                    problems.append("%s: %s could not be read from the zip." % (at, op[1]))
                 else:
                     b.reset()
                     b.present = True
                     b.modified = True
                     b.data = data
+                    b.frm = a.shown
                     b.edits = a.edits
                     b.loose = a.loose
-                    b.base = b.key if b.in_zip else a.base
+                    b.notes.extend(a.notes)
                     a.reset()
                     a.present = False
-                    moves.append("%s -> %s" % (a.key, b.key))
+                    a.to = b.shown
+                    moves.append("%s -> %s" % (a.shown, b.shown))
 
     # The project as the last operation left it, compared with the zip.
     replace, add, remove, unchanged = {}, [], set(), []
-    before_of = {}
     for key, s in slots.items():
         if s.in_zip and not s.present:
             remove.add(key)
         elif s.present and s.modified:
-            data = raw_bytes(s)
-            if data is None:
+            b = raw_bytes(s)
+            if b is None:
                 continue
             if not s.in_zip:
-                add.append((key, data))
-                before_of[key] = s.base
+                add.append((key, b))
             else:
                 e = zin.getinfo(key)
-                if e.file_size == len(data) and e.CRC == (zlib.crc32(data) & 0xFFFFFFFF):
+                if e.file_size == len(b) and e.CRC == (zlib.crc32(b) & 0xFFFFFFFF):
                     unchanged.append(key)
                 else:
-                    replace[key] = data
-                    before_of[key] = key
+                    replace[key] = b
+
+    # The code checks of the Zip tools on every new or changed file: empty, placeholder lines (problems), brackets (warning).
+    warnings = []
+    for n, d in list(replace.items()) + add:
+        leaf = n.rsplit("/", 1)[-1]
+        ext = leaf.rsplit(".", 1)[-1].lower() if "." in leaf else ""
+        if not d:
+            problems.append("%s: the new file is empty." % leaf)
+        elif ext in TEXT_EXT:
+            text = d.decode("utf-8", "replace")
+            hit = placeholder_hit(text)
+            if hit:
+                problems.append("%s line %d: %s" % (leaf, hit[0], hit[1]))
+            elif ext in ("kt", "java"):
+                note = bracket_note(text)
+                if note:
+                    warnings.append("%s: %s" % (leaf, note))
 
     report = list(parsed["notes"])
     if len(parsed["ops"]) > 1:
         report.append("%d operations run in the order pasted, as one transaction: if anything fails, nothing is saved." % len(parsed["ops"]))
     if replace:
-        report.append("Replaced %d file(s): %s" % (len(replace), listed(replace)))
+        report.append("Will replace %d file(s): %s" % (len(replace), listed(replace)))
     if add:
-        report.append("Added %d file(s): %s" % (len(add), listed([a[0] for a in add])))
+        report.append("Will ADD %d file(s): %s" % (len(add), listed([a[0] for a in add])))
     if remove:
-        report.append("Removed %d file(s): %s" % (len(remove), listed(remove)))
+        report.append("Will REMOVE %d file(s): %s" % (len(remove), listed(remove)))
     if moves:
-        report.append("Moved %d file(s): %s" % (len(moves), listed(moves)))
+        report.append("Moves (%d): %s" % (len(moves), listed(moves)))
     if unchanged:
         report.append("Already the same, left alone (%d)." % len(unchanged))
+    if parsed.get("unchecked"):
+        report.append("WARNING: %d file/edit block(s) have no checksum." % parsed["unchecked"])
+    report.extend("WARNING: " + w for w in warnings)
     if problems:
         return None, report, problems
     if not replace and not add and not remove:
@@ -506,40 +631,20 @@ def apply_ops(src_bytes, parsed):
     bad = chk.testzip()
     if bad:
         return None, report, ["The new zip is damaged at %s." % bad]
-
     # The new zip must hold exactly what the operations say: the same files, every untouched file with its old
-    # checksum, every replaced or added file with the checksum of its new content.
+    # checksum, every replaced or added file with the checksum of its new content (like ZipIo.verify in A).
     expect = {}
     for info in infos:
         if info.filename in remove:
             continue
-        if info.filename in replace:
-            expect[info.filename] = zlib.crc32(replace[info.filename]) & 0xFFFFFFFF
-        else:
-            expect[info.filename] = info.CRC
+        expect[info.filename] = (zlib.crc32(replace[info.filename]) & 0xFFFFFFFF) if info.filename in replace else info.CRC
     for n, d in add:
         expect[n] = zlib.crc32(d) & 0xFFFFFFFF
-    got = {}
-    for info in chk.infolist():
-        got[info.filename] = info.CRC
+    got = {info.filename: info.CRC for info in chk.infolist()}
     removed_n = sum(1 for info in infos if info.filename in remove)
     if len(chk.infolist()) != len(infos) - removed_n + len(add) or got != expect:
         diff = sorted(set(got) ^ set(expect)) + sorted(k for k in got if k in expect and got[k] != expect[k])
         return None, report, ["The new zip does not match what the terminal text says (%s). Nothing was saved." % ", ".join(diff[:5])]
-
-    def balance(b):
-        t = re.sub(r"/\*.*?\*/", "", b.decode("utf-8", "replace"), flags=re.S)
-        return (t.count("{") - t.count("}"), t.count("(") - t.count(")"), t.count("[") - t.count("]"))
-
-    for n, d in list(replace.items()) + add:
-        if n.endswith(".kt") and not d.strip():
-            return None, report, ["%s would be empty." % n]
-        if n.endswith(".kt"):
-            # Compared with the old file: a changed balance of { } ( ) [ ] is shown (strings with brackets make the plain count differ from 0).
-            old_key = before_of.get(n)
-            before = balance(zin.read(old_key)) if old_key else (0, 0, 0)
-            if balance(d) != before:
-                report.append("WARNING: %s has different brackets than before: %s -> %s (check it)." % (n, before, balance(d)))
     return data, report, []
 
 
@@ -616,19 +721,44 @@ def gh(*args):
     return r.stdout
 
 
-def newest_of_family(hub, family, hint=None):
+def prefix_of(file_name):
+    """The letters before the first digit of the name: GestureVolumeB448_Merge.zip and GestureVolumeB456.zip share one."""
+    stem = file_name.rsplit(".", 1)[0] if "." in file_name else file_name
+    head = re.match(r"^[^0-9]*", stem).group(0)
+    return "".join(c for c in head.lower() if c.isalpha())
+
+
+def newest_of_family(hub, name, hint=None):
+    """The zip in sources/ to patch: SOURCE if given, else the newest zip of the same family as NAME.
+    A newer zip with a similar name but another family (GestureVolumeB455_Merge.zip next to GestureVolumeB448.zip) is
+    refused with an explanation, so an old source is never patched by mistake."""
     names = [e for e in hub.list_dir("sources") if e.get("type") == "file" and e["name"].lower().endswith(".zip")]
     if hint:
         for e in names:
             if e["name"] == hint:
                 return e, names
         raise RuntimeError("sources/%s does not exist." % hint)
+    family = family_of(name)
     same = [e for e in names if family_of(e["name"]) == family]
+    near = [e for e in names if family_of(e["name"]) != family and prefix_of(e["name"]) == prefix_of(name)]
     if not same:
-        raise RuntimeError("No zip of the same family as this NAME is in sources/ (letters '%s'). Upload the latest zip first with 'Keep a copy of every uploaded zip' on." % family)
-    dated = [(hub.commit_date("sources/" + e["name"]), e["name"], e) for e in same]
-    dated.sort(key=lambda x: (x[0], x[1]))
-    return dated[-1][2], names
+        extra = (" Zips with a similar name: %s. Put the line SOURCE <one of them> above ZIPTERMINAL 2, "
+                 "or give NAME the same ending as that zip." % ", ".join(e["name"] for e in near[:6])) if near else ""
+        raise RuntimeError("No zip of the same family as %s is in sources/ (letters '%s'). Upload the latest zip first "
+                           "with 'Keep a copy of every uploaded zip' on.%s" % (name, family, extra))
+    dated = sorted(((hub.commit_date("sources/" + e["name"]), e["name"], e) for e in same), key=lambda x: (x[0], x[1]))
+    best = dated[-1]
+    if near:
+        newer = [(d, n) for d, n in ((hub.commit_date("sources/" + e["name"]), e["name"]) for e in near[:12]) if d and d > best[0]]
+        if newer:
+            newer.sort()
+            raise RuntimeError(
+                "A newer zip with a similar name is in sources/: %s. This text (NAME %s) would patch %s, which is older. "
+                "Nothing was changed. If %s is the right source, give NAME the same ending as it (for example "
+                "NAME GestureVolumeB456_Merge.zip), or put the line SOURCE %s above ZIPTERMINAL 2. If %s is the right source, "
+                "put SOURCE %s there." % (newer[-1][1], name, best[1], newer[-1][1], newer[-1][1], best[1], best[1])
+            )
+    return best[2], names
 
 
 def trim_sources(hub, just_saved, from_n, report):
@@ -663,12 +793,14 @@ def process_text(hub, raw, defaults, report):
     name = parsed["name"]
     if not name and not opts.get("source"):
         raise ValueError("The text has no NAME line and no SOURCE line, so it is not known which zip to patch or what to call the result.")
-    src_entry, _ = newest_of_family(hub, family_of(name) if name else "", opts.get("source"))
+    src_entry, _ = newest_of_family(hub, name or "", opts.get("source"))
     report.append("Source: sources/" + src_entry["name"])
     data, rep, problems = apply_ops(hub.read("sources/" + src_entry["name"]), parsed)
     report.extend(rep)
     if problems:
         raise ValueError("\n".join(problems))
+    if any(r.startswith("Nothing to change") for r in rep):
+        return None  # pasting the same text twice is safe: nothing is saved and no build is started
     out_name = clean_name(name, os.path.splitext(src_entry["name"])[0] + "_patched.zip")
     hub.put("sources/" + out_name, data, "Source copy of " + out_name)
     report.append("Saved sources/%s (%d KB)." % (out_name, len(data) // 1024))
@@ -701,7 +833,9 @@ def main_github():
     for fname, raw, sha in todo:
         report = []
         try:
-            last = process_text(hub, raw, defaults, report)
+            res = process_text(hub, raw, defaults, report)
+            if res is not None:
+                last = res
             summary.append("### " + (fname or "text from the Run workflow box") + "\n" + "\n".join("- " + r for r in report))
             if fname:
                 hub.delete("terminal/inbox/" + fname, sha, "Terminal text %s done" % fname)
