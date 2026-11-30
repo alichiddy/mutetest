@@ -247,38 +247,32 @@ object YouTubeImport {
         }
 
         val outputTemplate = File(jobDirectory, safeName + ".%(ext)s").absolutePath
-        val request = YoutubeDLRequest(url)
-            .addOption("--no-playlist")
-            .addOption("--newline")
-            .addOption("--no-mtime")
-            .addOption("--continue")
-            .addOption("--download-sections", "*" + formatSectionTime(startMs) + "-" + formatSectionTime(endMs))
-            .addOption("--force-keyframes-at-cuts")
-            .addOption("-f", formatSelector(maxHeight))
-            .addOption("--merge-output-format", "mp4")
-            .addOption("-o", outputTemplate)
-
-        if (includeManualSubtitles || includeAutoSubtitles) {
-            if (includeManualSubtitles) request.addOption("--write-subs")
-            if (includeAutoSubtitles) request.addOption("--write-auto-subs")
-            request.addOption("--sub-langs", languageArg)
-            request.addOption("--sub-format", "vtt/best")
-            request.addOption("--no-embed-subs")
-        }
 
         try {
-            YoutubeDL.getInstance().execute(request, processId, false) { progress, _, line ->
-                onProgress(progress, line)
-            }
+            runDownloadAttempts(
+                url = url.trim(),
+                startMs = startMs,
+                endMs = endMs,
+                outputTemplate = outputTemplate,
+                maxHeight = maxHeight,
+                languageArg = languageArg,
+                includeManualSubtitles = includeManualSubtitles,
+                includeAutoSubtitles = includeAutoSubtitles,
+                processId = processId,
+                onProgress = onProgress
+            )
 
             val generated = jobDirectory.listFiles()?.filter {
                 it.isFile && it.length() > 0L && !it.name.endsWith(".part")
             }.orEmpty()
             val subtitleExtensions = setOf("vtt", "srt", "ass", "ssa", "lrc", "ttml")
-            val mediaFile = generated.firstOrNull {
+            val mediaFile = generated.filter {
                 it.extension.lowercase(Locale.US) !in subtitleExtensions &&
                     it.extension.lowercase(Locale.US) !in setOf("json", "txt", "jpg", "webp", "png")
-            } ?: throw IllegalStateException(
+            }.sortedWith(
+                compareByDescending<File> { it.name.equals(safeName + ".mp4", ignoreCase = true) }
+                    .thenByDescending { it.lastModified() }
+            ).firstOrNull() ?: throw IllegalStateException(
                 "The downloader did not produce a finished video. Any partial download has been kept for retry."
             )
 
@@ -345,6 +339,111 @@ object YouTubeImport {
         val height = maxHeight.coerceIn(144, 4320)
         return "bv*[height<=" + height + "]+ba/b[height<=" + height +
             "]/best[height<=" + height + "]/best"
+    }
+
+    // Highest quality first, but never AV1: the bundled FFmpeg may be unable to decode it and it is
+    // extremely slow to re-encode on a phone. AV1 is only used if nothing else exists.
+    private fun downloadFormatSelector(maxHeight: Int): String {
+        val cap = if (maxHeight <= 0) "" else "[height<=" + maxHeight.coerceIn(144, 4320) + "]"
+        return "bv*" + cap + "[vcodec!^=av01]+ba" +
+            "/b" + cap + "[vcodec!^=av01]" +
+            "/bv*" + cap + "+ba" +
+            "/b" + cap +
+            "/best"
+    }
+
+    // The original widely compatible H.264 + AAC selector, capped at 1080p.
+    private fun compatibleFormatSelector(maxHeight: Int): String {
+        val height = if (maxHeight <= 0) 1080 else maxHeight.coerceIn(144, 1080)
+        return "bv*[height<=" + height + "][vcodec^=avc1][ext=mp4]+ba[ext=m4a]" +
+            "/b[height<=" + height + "][ext=mp4]" +
+            "/best[height<=" + height + "]" +
+            "/best"
+    }
+
+    private data class DownloadPlan(
+        val label: String,
+        val format: String,
+        val preciseCut: Boolean
+    )
+
+    private fun buildDownloadRequest(
+        url: String,
+        startMs: Long,
+        endMs: Long,
+        outputTemplate: String,
+        plan: DownloadPlan,
+        languageArg: String,
+        includeManualSubtitles: Boolean,
+        includeAutoSubtitles: Boolean
+    ): YoutubeDLRequest {
+        val request = YoutubeDLRequest(url)
+            .addOption("--no-playlist")
+            .addOption("--newline")
+            .addOption("--no-mtime")
+            .addOption("--continue")
+            .addOption("--download-sections", "*" + formatSectionTime(startMs) + "-" + formatSectionTime(endMs))
+        if (plan.preciseCut) request.addOption("--force-keyframes-at-cuts")
+        request.addOption("-f", plan.format)
+        request.addOption("--merge-output-format", "mp4")
+        request.addOption("-o", outputTemplate)
+
+        if (includeManualSubtitles || includeAutoSubtitles) {
+            if (includeManualSubtitles) request.addOption("--write-subs")
+            if (includeAutoSubtitles) request.addOption("--write-auto-subs")
+            request.addOption("--sub-langs", languageArg)
+            request.addOption("--sub-format", "vtt/best")
+            request.addOption("--no-embed-subs")
+        }
+        return request
+    }
+
+    // Tries the best-quality precise cut first, then progressively more compatible methods, so a
+    // codec/FFmpeg problem no longer ends the whole download. Returns as soon as one attempt works.
+    private fun runDownloadAttempts(
+        url: String,
+        startMs: Long,
+        endMs: Long,
+        outputTemplate: String,
+        maxHeight: Int,
+        languageArg: String,
+        includeManualSubtitles: Boolean,
+        includeAutoSubtitles: Boolean,
+        processId: String,
+        onProgress: (Float, String) -> Unit
+    ) {
+        val plans = listOf(
+            DownloadPlan("precise cut", downloadFormatSelector(maxHeight), true),
+            DownloadPlan("fast keyframe cut", downloadFormatSelector(maxHeight), false),
+            DownloadPlan("H.264 compatibility mode", compatibleFormatSelector(maxHeight), false)
+        )
+        val failures = ArrayList<String>()
+        for ((index, plan) in plans.withIndex()) {
+            if (index > 0) onProgress(0f, "Retrying: " + plan.label + "…")
+            val request = buildDownloadRequest(
+                url, startMs, endMs, outputTemplate, plan,
+                languageArg, includeManualSubtitles, includeAutoSubtitles
+            )
+            try {
+                YoutubeDL.getInstance().execute(request, processId, false) { progress, _, line ->
+                    onProgress(progress, line)
+                }
+                return
+            } catch (e: YoutubeDL.CanceledException) {
+                throw YouTubeDownloadCancelledException()
+            } catch (e: Exception) {
+                Log.w("FrameCutYouTube", "Download attempt failed (" + plan.label + ")", e)
+                failures.add(plan.label + ": " + summarizeError(e))
+            }
+        }
+        throw IllegalStateException("All download methods failed. " + failures.joinToString(" | "))
+    }
+
+    private fun summarizeError(e: Exception): String {
+        val text = (e.message ?: e.javaClass.simpleName).trim()
+        val lines = text.lines()
+        val errorLine = lines.lastOrNull { it.contains("ERROR", ignoreCase = true) }
+        return (errorLine ?: lines.lastOrNull { it.isNotBlank() } ?: text).trim().take(260)
     }
 
     fun cancelDownload(processId: String) {
