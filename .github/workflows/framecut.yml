@@ -75,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           APK="FrameCut/app/build/outputs/apk/release/app-release.apk"
-          CERT_OUTPUT="$(apksigner verify --verbose --print-certs "$APK")"
+          CERT_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK")"
           printf '%s\n' "$CERT_OUTPUT"
           printf '%s\n' "$CERT_OUTPUT" | grep -Fq 'Signer #1 certificate SHA-256 digest: f7af34979a992392cce8b3f4a08df090755218272d27e933ed302e2dd1b41be2'
           echo "APK signature matches the pinned permanent AF release certificate."
