@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.content.pm.ActivityInfo
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
@@ -35,6 +36,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -59,6 +64,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -130,6 +147,17 @@ private fun FrameCutScreen() {
     var isDownloadingYouTube by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadProcessId by remember { mutableStateOf<String?>(null) }
+    var qualityHeight by remember { mutableStateOf(1080) }
+    var showEditorSettings by remember { mutableStateOf(false) }
+    var fullScreen by remember { mutableStateOf(false) }
+    var fullControlsVisible by remember { mutableStateOf(true) }
+    var fullControlHeightDp by remember { mutableFloatStateOf(44f) }
+    var controlHideSeconds by remember { mutableFloatStateOf(4f) }
+    var showPreviousFrame by remember { mutableStateOf(true) }
+    var showNextFrame by remember { mutableStateOf(true) }
+    var showPlayPause by remember { mutableStateOf(true) }
+    var showSetStart by remember { mutableStateOf(true) }
+    var showSetEnd by remember { mutableStateOf(true) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -368,7 +396,7 @@ private fun FrameCutScreen() {
 
         scope.launch {
             try {
-                val preview = YouTubeImport.loadPreview(context, url, previewEngine)
+                val preview = YouTubeImport.loadPreview(context, url, previewEngine, qualityHeight)
 
                 if (preview.durationMs <= 0L) {
                     throw IllegalStateException("Video duration is unavailable.")
@@ -427,7 +455,8 @@ private fun FrameCutScreen() {
                     startMs = parsedStart,
                     endMs = parsedEnd,
                     outputName = outputName,
-                    processId = processId
+                    processId = processId,
+                    maxHeight = qualityHeight
                 ) { progress, line ->
                     scope.launch {
                         downloadProgress = (progress / 100f).coerceIn(0f, 1f)
@@ -459,9 +488,14 @@ private fun FrameCutScreen() {
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("AF", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text("Frame-by-frame video trimming • local and YouTube preview", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("AF", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("Frame-by-frame video trimming • local and YouTube preview", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { showEditorSettings = true }) {
+                    Icon(Icons.Default.Settings, contentDescription = "Editor settings")
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -521,6 +555,18 @@ private fun FrameCutScreen() {
                         }
                     }
 
+                    Text("Maximum video quality", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(720, 1080, 1440, 2160).forEach { height ->
+                            OutlinedButton(
+                                onClick = { qualityHeight = height },
+                                enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                                modifier = Modifier.weight(1f)
+                            ) { Text(if (qualityHeight == height) "✓${height}p" else "${height}p") }
+                        }
+                    }
+                    Text("AF requests the best available stream up to this resolution. The actual quality depends on the formats YouTube provides.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                     OutlinedTextField(
                         value = youtubeUrl,
                         onValueChange = { youtubeUrl = it },
@@ -554,7 +600,7 @@ private fun FrameCutScreen() {
                             factory = { ctx ->
                                 PlayerView(ctx).also { view ->
                                     view.player = player
-                                    view.useController = true
+                                    view.useController = false
                                     view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
                             },
@@ -579,6 +625,29 @@ private fun FrameCutScreen() {
                             valueRange = 0f..durationMs.toFloat(),
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                }
+            }
+
+            Card {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
+                        IconButton(onClick = { seekFrames(-1) }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Previous frame") }
+                        IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
+                            Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or pause")
+                        }
+                        IconButton(onClick = { seekFrames(1) }) { Icon(Icons.Default.SkipNext, contentDescription = "Next frame") }
+                        IconButton(onClick = { seekFrames(-10) }) { Icon(Icons.Default.FastRewind, contentDescription = "Back ten frames") }
+                        IconButton(onClick = { seekFrames(10) }) { Icon(Icons.Default.FastForward, contentDescription = "Forward ten frames") }
+                        IconButton(onClick = {
+                            fullScreen = true
+                            fullControlsVisible = true
+                            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }) { Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen landscape") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { captureStart() }, modifier = Modifier.weight(1f)) { Text("Set start: ${formatTime(startMs)}") }
+                        OutlinedButton(onClick = { captureEnd() }, modifier = Modifier.weight(1f)) { Text("Set end: ${formatTime(endMs)}") }
                     }
                 }
             }
@@ -648,9 +717,6 @@ private fun FrameCutScreen() {
                                 label = { Text("HH:MM:SS.mmm") },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            OutlinedButton(onClick = { captureStart() }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Use current frame")
-                            }
                             OutlinedButton(onClick = { seekTo(startMs) }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Preview start")
                             }
@@ -664,9 +730,6 @@ private fun FrameCutScreen() {
                                 label = { Text("HH:MM:SS.mmm") },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            OutlinedButton(onClick = { captureEnd() }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Use current frame")
-                            }
                             OutlinedButton(onClick = { seekTo(endMs) }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Preview end")
                             }
@@ -769,6 +832,76 @@ private fun FrameCutScreen() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    if (showEditorSettings) {
+        AlertDialog(
+            onDismissRequest = { showEditorSettings = false },
+            title = { Text("Editor and fullscreen settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Fullscreen control row height: ${fullControlHeightDp.toInt()} dp")
+                    Slider(value = fullControlHeightDp, onValueChange = { fullControlHeightDp = it }, valueRange = 32f..72f)
+                    Text("Hide controls after: ${controlHideSeconds.toInt()} seconds")
+                    Slider(value = controlHideSeconds, onValueChange = { controlHideSeconds = it }, valueRange = 1f..15f, steps = 13)
+                    Text("Buttons shown in fullscreen")
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Previous frame", Modifier.weight(1f)); Switch(showPreviousFrame, { showPreviousFrame = it }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Next frame", Modifier.weight(1f)); Switch(showNextFrame, { showNextFrame = it }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Play / pause", Modifier.weight(1f)); Switch(showPlayPause, { showPlayPause = it }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Set start", Modifier.weight(1f)); Switch(showSetStart, { showSetStart = it }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Set end", Modifier.weight(1f)); Switch(showSetEnd, { showSetEnd = it }) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showEditorSettings = false }) { Text("Done") } }
+        )
+    }
+
+    if (fullScreen) {
+        LaunchedEffect(fullScreen, fullControlsVisible) {
+            if (fullScreen && fullControlsVisible) {
+                delay((controlHideSeconds * 1000f).toLong())
+                fullControlsVisible = false
+            }
+        }
+        Dialog(
+            onDismissRequest = {
+                fullScreen = false
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                    AndroidView(
+                        factory = { ctx -> PlayerView(ctx).also { view ->
+                            view.player = player
+                            view.useController = false
+                            view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            view.setOnClickListener { fullControlsVisible = !fullControlsVisible }
+                        } },
+                        update = { view -> view.player = player; view.setOnClickListener { fullControlsVisible = !fullControlsVisible } },
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    )
+                    if (fullControlsVisible) {
+                        Row(
+                            Modifier.fillMaxWidth().height(fullControlHeightDp.dp).background(androidx.compose.ui.graphics.Color(0xFF171717)).padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            if (showPreviousFrame) IconButton(onClick = { seekFrames(-1) }, modifier = Modifier.size(fullControlHeightDp.dp)) { Icon(Icons.Default.SkipPrevious, "Previous frame", tint = androidx.compose.ui.graphics.Color.White) }
+                            if (showPlayPause) IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }, modifier = Modifier.size(fullControlHeightDp.dp)) { Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", tint = androidx.compose.ui.graphics.Color.White) }
+                            if (showNextFrame) IconButton(onClick = { seekFrames(1) }, modifier = Modifier.size(fullControlHeightDp.dp)) { Icon(Icons.Default.SkipNext, "Next frame", tint = androidx.compose.ui.graphics.Color.White) }
+                            if (showSetStart) IconButton(onClick = { captureStart() }, modifier = Modifier.size(fullControlHeightDp.dp)) { Text("S", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold) }
+                            if (showSetEnd) IconButton(onClick = { captureEnd() }, modifier = Modifier.size(fullControlHeightDp.dp)) { Text("E", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold) }
+                            IconButton(onClick = {
+                                fullScreen = false
+                                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }, modifier = Modifier.size(fullControlHeightDp.dp)) { Icon(Icons.Default.FullscreenExit, "Exit fullscreen", tint = androidx.compose.ui.graphics.Color.White) }
+                        }
+                    }
+                }
+            }
         }
     }
 }

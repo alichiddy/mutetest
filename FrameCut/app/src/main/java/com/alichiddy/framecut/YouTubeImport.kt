@@ -69,13 +69,14 @@ object YouTubeImport {
     suspend fun loadPreview(
         context: Context,
         url: String,
-        engine: String
+        engine: String,
+        maxHeight: Int = 1080
     ): YouTubePreview = withContext(Dispatchers.IO) {
         if (engine == "light") {
             val result = getLightweightExtractor(context).extract(
                 url,
                 ExtractionOptions(
-                    maxVideoHeight = 1080,
+                    maxVideoHeight = maxHeight,
                     preferH264 = true,
                     preferOpusAudio = false,
                     includeMuxedFallback = true
@@ -129,7 +130,7 @@ object YouTubeImport {
 
             val request = YoutubeDLRequest(url)
                 .addOption("--no-playlist")
-                .addOption("-f", "best")
+                .addOption("-f", formatSelector(maxHeight))
 
             val info = YoutubeDL.getInstance().getInfo(request)
             val streamUrl = info.url
@@ -157,6 +158,7 @@ object YouTubeImport {
         endMs: Long,
         outputName: String,
         processId: String,
+        maxHeight: Int = 1080,
         onProgress: (Float, String) -> Unit
     ): DownloadedYouTubeClip = withContext(Dispatchers.IO) {
         require(startMs >= 0L && endMs > startMs) {
@@ -193,7 +195,7 @@ object YouTubeImport {
             .addOption("--force-keyframes-at-cuts")
             .addOption(
                 "-f",
-                "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best"
+                formatSelector(maxHeight)
             )
             .addOption("--merge-output-format", "mp4")
             .addOption("-o", outputTemplate)
@@ -277,6 +279,11 @@ object YouTubeImport {
                 ?.filter { it.name.startsWith("$outputStem.") }
                 ?.forEach { it.delete() }
         }
+    }
+
+    private fun formatSelector(maxHeight: Int): String {
+        val height = maxHeight.coerceIn(144, 4320)
+        return "bv*[height<=$height][ext=mp4]+ba[ext=m4a]/b[height<=$height][ext=mp4]/best[height<=$height]/best"
     }
 
     fun cancelDownload(processId: String) {

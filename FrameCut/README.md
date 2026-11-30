@@ -1,30 +1,25 @@
-# FrameCut — first build
+# AF — frame-by-frame video editor
 
-A standalone Android video trimmer focused on precise frame navigation.
+## Included in v5
 
-## Included in v1
+- Local video picker and direct HTTP(S) video-file preview.
+- Clean preview surface with Media3's built-in playback/seek overlays disabled.
+- Compact icon toolbar below the preview for previous/next frame, ±10 frames, play/pause, and fullscreen landscape.
+- Current-position Start and End capture buttons directly below the preview.
+- Editable exact start/end timestamps, preview-boundary actions, timeline seeking, and thumbnails.
+- Fullscreen landscape preview with a single compact control row below the video (never over the picture).
+- Fullscreen settings for control-row height, auto-hide delay, and which controls appear.
+- YouTube preview and section download quality ceiling choices: 720p, 1080p, 1440p, and 2160p. AF requests the best available format up to the selected ceiling; actual formats and bitrate depend on YouTube's response.
+- YouTube section download through yt-dlp + FFmpeg, with progress and cancellation.
+- Export selected local-video range to Movies/AF, audio option, output name, progress and cancellation.
 
-- Local video picker using Android's document picker (no broad storage permission).
-- Video preview with playback controls.
-- Previous/next frame and ±10-frame navigation.
-- Jump directly to a displayed frame number.
-- ±1-second navigation and timeline seeking.
-- Source frame-rate estimate and frame counter.
-- Ten timeline thumbnails that jump to their timestamps.
-- Start/end time fields in `HH:MM:SS.mmm` format.
-- Set start/end from the current preview position and jump back to either boundary.
-- One-tap preset for the requested 08:20–09:42 test range.
-- Export the selected range to `Movies/FrameCut/` as MP4.
-- Keep/remove original audio option, output filename, export progress and cancel.
-- Direct HTTP(S) video-file URL input where supported by Media3.
+## YouTube quality behavior
 
-## Important source limitation
+The selected resolution is a maximum-height cap, not a guarantee that YouTube offers that resolution for the chosen video. The downloader chooses the best compatible format at or below the cap. The current UI does not yet display a live format-by-format bitrate table.
 
-A YouTube watch URL is a web page, not a direct video file. This first build deliberately does not scrape YouTube or bypass its delivery/DRM restrictions. To test the supplied 08:20–09:42 section, import a video file that you own or are authorized to edit. Set Start to `00:08:20.000` and End to `00:09:42.000`, then export.
+## Not included yet
 
-## Frame precision notes
-
-Frame stepping uses the source frame-rate metadata when available and falls back to 30 fps. Media3 ExoPlayer is configured for exact timestamp seeking, and Media3 Transformer performs the trim/export. Variable-frame-rate videos can have non-uniform frame timestamps, so the displayed frame number is an estimate for VFR sources. This is an initial functional build, not a claim of frame-index-perfect VFR decoding.
+Automated livestream waiting/recording, black-screen keep-awake mode, live bitrate/storage estimates, and the Shizuku unlock/launch automation are not part of this patch. Those need a dedicated foreground recording service and the exact existing Shizuku command/flow so AF can reuse the tested device-unlock sequence rather than guessing it.
 
 ## Build
 
@@ -35,6 +30,5 @@ GitHub Actions workflow: `.github/workflows/framecut.yml`
 - Gradle 8.9
 - Android Gradle Plugin 8.7.3
 - Media3 1.5.1
-- Release APK is signed with the runner's standard debug key for easy sideload testing.
-
-Extract this ZIP into the root of a GitHub repository, preserving the `FrameCut/` and `.github/` folders, then run **Actions → Build FrameCut → Run workflow**. The APK is also uploaded as an Actions artifact and published to the `framecut` GitHub Release.
+- The workflow downloads and SHA-256 verifies the pinned YTDLPDroid AAR and fetches third-party license texts before building.
+- Release APK is signed with the runner's standard debug key for sideload testing.
