@@ -1,48 +1,43 @@
 # AF — frame-by-frame video editor
 
-## Included in v6 (release build configuration)
+## v7 upgrade (release)
 
-- Permanent release-signing configuration: GitHub Actions requires the same four repository secrets on every build, and deliberately fails instead of silently producing a differently signed APK.
-- APK version advanced to 1.1 (versionCode 2).
-- Local-video Start/End points are saved per video URI and restored when that video is reopened.
-- Release variant is non-debuggable and uses R8 code shrinking plus resource shrinking.
-- Native libraries are APK-compressed to reduce sideload download size; Android extracts them during installation.
+- Resumable YouTube section downloads: each URL/range/quality/subtitle configuration maps to a stable private job folder. yt-dlp partial files are retained after cancellation, app closure, or a failed attempt; retrying the same job asks yt-dlp to continue the existing partial file.
+- Fresh extraction on every retry: AF passes the original YouTube page URL back to yt-dlp so expired signed media URLs are re-extracted before the saved partial is resumed. Resume depends on the source server and selected format supporting continuation.
+- Quality selector: Best (highest available) plus 144p, 240p, 360p, 420p, 480p, 720p, 1080p, 1440p, 2160p and 4320p ceilings.
+- Subtitle sidecars: choose language codes (comma-separated or `all`) and enable manual subtitles, automatic captions, or both. Available captions are saved separately in Downloads/AF.
+- Expanded YouTube metadata: uploader, upload date, duration, views, likes, resolution, format, approximate size, categories, tags and description when provided by the extractor.
+- YouTube trim timestamps are remembered per link and restored when that link is loaded again. Local-video trim timestamps remain remembered per URI.
+- Fullscreen no longer requests a forced landscape orientation while Android is in split-screen/multi-window mode.
+- Version 1.2 (versionCode 3).
 
-## Included in v5
+## Release size and signing
+
+- Release builds remain non-debuggable and use R8 code shrinking plus resource shrinking.
+- The project is ARM64-only for the Vivo Y21 target; debug-only Compose tooling is excluded from release dependencies.
+- Native libraries remain APK-compressed to reduce sideload download size.
+- Release signing continues to use the same bundled AF signing keystore. Do not replace or regenerate it. Because this repository is public, the key is extractable by repository readers; this is convenient for continuity but not a confidential production-signing arrangement.
+
+## Included editor features
 
 - Local video picker and direct HTTP(S) video-file preview.
-- Clean preview surface with Media3's built-in playback/seek overlays disabled.
-- Compact icon toolbar below the preview for previous/next frame, ±10 frames, play/pause, and fullscreen landscape.
-- Current-position Start and End capture buttons directly below the preview.
-- Editable exact start/end timestamps, preview-boundary actions, timeline seeking, and thumbnails.
-- Fullscreen landscape preview with a single compact control row below the video (never over the picture).
-- Fullscreen settings for control-row height, auto-hide delay, and which controls appear.
-- YouTube preview and section download quality ceiling choices: 720p, 1080p, 1440p, and 2160p. AF requests the best available format up to the selected ceiling; actual formats and bitrate depend on YouTube's response.
-- YouTube section download through yt-dlp + FFmpeg, with progress and cancellation.
-- Export selected local-video range to Movies/AF, audio option, output name, progress and cancellation.
-
-## YouTube quality behavior
-
-The selected resolution is a maximum-height cap, not a guarantee that YouTube offers that resolution for the chosen video. The downloader chooses the best compatible format at or below the cap. The current UI does not yet display a live format-by-format bitrate table.
-
-## Not included yet
-
-Automated livestream waiting/recording, black-screen keep-awake mode, live bitrate/storage estimates, and the Shizuku unlock/launch automation are not part of this patch. Those need a dedicated foreground recording service and the exact existing Shizuku command/flow so AF can reuse the tested device-unlock sequence rather than guessing it.
+- Media3 playback and frame stepping, exact Start/End timestamps, thumbnails and local clip export.
+- YouTube preview with lightweight and full yt-dlp engines.
+- YouTube section download through yt-dlp + FFmpeg with progress and cancellation.
+- Output to Downloads/AF and local clip export to Movies/AF.
 
 ## Build
 
 GitHub Actions workflow: `.github/workflows/framecut.yml`
 
-- Java 21
-- Android SDK platform 35 / build-tools 35.0.0
-- Gradle 8.9
-- Android Gradle Plugin 8.7.3
-- Media3 1.5.1
-- The workflow downloads and SHA-256 verifies the pinned YTDLPDroid AAR and fetches third-party license texts before building.
-- Release APK is signed with the permanent AF release key supplied through GitHub Actions repository secrets. Never commit the keystore or its passwords to this public repository.
-- Release builds enable R8 and resource shrinking; debug-only Compose tooling is excluded from release dependencies.
+- Java 21, Android SDK platform 35 / build-tools 35.0.0, Gradle 8.9 and Android Gradle Plugin 8.7.3.
+- Media3 1.5.1.
+- Pinned YTDLPDroid AAR is SHA-256 verified by the workflow.
+- Release APK is signed with the persistent AF keystore and the workflow checks its certificate fingerprint.
 
+## Limitations
 
-### Stable release signing
-
-AF release builds use the bundled `debug.keystore` in this project so every GitHub Actions build uses the same signing certificate without repository secrets. The `release` build type remains non-debuggable and uses code/resource shrinking. Keep this exact keystore for every AF update. Because the repository is public, anyone who can read it can extract this signing key; this mirrors the existing bundled-key workflow but is not suitable for a confidential production signing identity.
+- Resume is best-effort. Some media servers/formats do not support byte-range continuation, and a server may reject an old partial. In that case yt-dlp may need to restart that particular stream.
+- The current download runs in the app process, not a dedicated foreground service. Force-stopping AF or Android killing its process interrupts the attempt; the saved partial remains available for a later manual retry, but AF does not yet run downloads independently in the background.
+- Subtitles are separate files, not burned into the video or embedded into the MP4.
+- Livestream waiting/recording, automated Shizuku unlock/launch, and scheduled downloads are not included in this release.

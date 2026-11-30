@@ -94,6 +94,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
+import java.security.MessageDigest
 import kotlin.math.roundToLong
 
 private data class FrameThumb(val timeMs: Long, val bitmap: android.graphics.Bitmap)
@@ -147,7 +148,12 @@ private fun FrameCutScreen() {
     var isDownloadingYouTube by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadProcessId by remember { mutableStateOf<String?>(null) }
-    var qualityHeight by remember { mutableStateOf(1080) }
+    var qualityHeight by remember { mutableStateOf(0) }
+    var subtitleLanguages by remember { mutableStateOf("en") }
+    var includeManualSubtitles by remember { mutableStateOf(true) }
+    var includeAutoSubtitles by remember { mutableStateOf(false) }
+    var youtubeMetadata by remember { mutableStateOf("") }
+    var showVideoDetails by remember { mutableStateOf(false) }
     var showEditorSettings by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
     var fullControlsVisible by remember { mutableStateOf(true) }
@@ -267,7 +273,9 @@ private fun FrameCutScreen() {
         frameNumberText = frameIndex(positionMs, frameRate).toString()
         startMs = positionMs.coerceIn(0L, durationMs)
         startText = formatTime(startMs)
-        videoUri?.let { uri -> context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE).edit().putLong("${uri}_start", startMs).apply() }
+        val rangePrefs = context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE)
+        if (videoUri != null) rangePrefs.edit().putLong("${videoUri}_start", startMs).apply()
+        else if (isRemotePreview) rangePrefs.edit().putLong("yt_" + youtubeRangeKey(youtubeUrl) + "_start", startMs).apply()
         status = "Start point set to ${formatTime(startMs)}"
     }
 
@@ -277,7 +285,9 @@ private fun FrameCutScreen() {
         frameNumberText = frameIndex(positionMs, frameRate).toString()
         endMs = positionMs.coerceIn(0L, durationMs)
         endText = formatTime(endMs)
-        videoUri?.let { uri -> context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE).edit().putLong("${uri}_end", endMs).apply() }
+        val rangePrefs = context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE)
+        if (videoUri != null) rangePrefs.edit().putLong("${videoUri}_end", endMs).apply()
+        else if (isRemotePreview) rangePrefs.edit().putLong("yt_" + youtubeRangeKey(youtubeUrl) + "_end", endMs).apply()
         status = "End point set to ${formatTime(endMs)}"
     }
 
@@ -411,6 +421,11 @@ private fun FrameCutScreen() {
                 if (preview.durationMs <= 0L) {
                     throw IllegalStateException("Video duration is unavailable.")
                 }
+                youtubeMetadata = try {
+                    YouTubeImport.loadMetadata(context, url)
+                } catch (metadataError: Exception) {
+                    "Extended metadata unavailable: " + (metadataError.message ?: metadataError.javaClass.simpleName)
+                }
 
                 player.setMediaSource(preview.mediaSource)
                 player.prepare()
@@ -424,10 +439,16 @@ private fun FrameCutScreen() {
                 frameRate = preview.frameRate.coerceIn(1f, 240f)
                 positionMs = 0L
                 frameNumberText = "0"
-                startMs = 0L
-                endMs = durationMs
-                startText = formatTime(0L)
-                endText = formatTime(durationMs)
+                val rangePrefs = context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE)
+                val rangeKey = "yt_" + youtubeRangeKey(url)
+                val restoredStart = if (rangePrefs.contains(rangeKey + "_start"))
+                    rangePrefs.getLong(rangeKey + "_start", 0L).coerceIn(0L, durationMs) else 0L
+                val restoredEnd = if (rangePrefs.contains(rangeKey + "_end"))
+                    rangePrefs.getLong(rangeKey + "_end", durationMs).coerceIn(0L, durationMs) else durationMs
+                startMs = restoredStart
+                endMs = if (restoredEnd > restoredStart) restoredEnd else durationMs
+                startText = formatTime(startMs)
+                endText = formatTime(endMs)
                 status = "YouTube preview ready • ${formatTime(durationMs)} • ${formatFps(frameRate)} fps"
             } catch (e: Exception) {
                 status = "Could not read YouTube link: ${e.message ?: e.javaClass.simpleName}"
@@ -451,6 +472,10 @@ private fun FrameCutScreen() {
             return
         }
 
+        val rangePrefs = context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE)
+        val rangeKey = "yt_" + youtubeRangeKey(youtubeUrl)
+        rangePrefs.edit().putLong(rangeKey + "_start", parsedStart).putLong(rangeKey + "_end", parsedEnd).apply()
+
         val processId = "AF_${System.currentTimeMillis()}"
         downloadProcessId = processId
         isDownloadingYouTube = true
@@ -466,7 +491,10 @@ private fun FrameCutScreen() {
                     endMs = parsedEnd,
                     outputName = outputName,
                     processId = processId,
-                    maxHeight = qualityHeight
+                    maxHeight = qualityHeight,
+                    subtitleLanguages = subtitleLanguages,
+                    includeManualSubtitles = includeManualSubtitles,
+                    includeAutoSubtitles = includeAutoSubtitles
                 ) { progress, line ->
                     scope.launch {
                         downloadProgress = (progress / 100f).coerceIn(0f, 1f)
@@ -480,7 +508,8 @@ private fun FrameCutScreen() {
                 videoTitle = clip.displayName
                 isRemotePreview = false
                 downloadProgress = 1f
-                status = "Selected section saved to Downloads/AF/${clip.displayName}"
+                status = "Selected section saved to Downloads/AF/${clip.displayName}" +
+                    if (clip.subtitleNames.isNotEmpty()) " • Subtitles: " + clip.subtitleNames.joinToString() else ""
                 Toast.makeText(context, "Selected section downloaded", Toast.LENGTH_LONG).show()
             } catch (e: YouTubeDownloadCancelledException) {
                 status = "YouTube section download cancelled."
@@ -565,17 +594,36 @@ private fun FrameCutScreen() {
                         }
                     }
 
-                    Text("Maximum video quality", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf(720, 1080, 1440, 2160).forEach { height ->
+                    Text("Video quality", fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(0, 144, 240, 360, 420, 480, 720, 1080, 1440, 2160, 4320)) { height ->
                             OutlinedButton(
                                 onClick = { qualityHeight = height },
-                                enabled = !isLoadingYouTube && !isDownloadingYouTube,
-                                modifier = Modifier.weight(1f)
-                            ) { Text(if (qualityHeight == height) "✓${height}p" else "${height}p") }
+                                enabled = !isLoadingYouTube && !isDownloadingYouTube
+                            ) {
+                                val label = if (height == 0) "Best" else height.toString() + "p"
+                                Text(if (qualityHeight == height) "✓ " + label else label)
+                            }
                         }
                     }
-                    Text("AF requests the best available stream up to this resolution. The actual quality depends on the formats YouTube provides.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Best selects the highest format YouTube makes available. Other choices set a maximum resolution.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    Text("Subtitles", fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = subtitleLanguages,
+                        onValueChange = { subtitleLanguages = it },
+                        label = { Text("Subtitle languages (e.g. en,es,fr or all)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Manual subtitles", modifier = Modifier.weight(1f))
+                        Switch(checked = includeManualSubtitles, onCheckedChange = { includeManualSubtitles = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Automatic captions", modifier = Modifier.weight(1f))
+                        Switch(checked = includeAutoSubtitles, onCheckedChange = { includeAutoSubtitles = it })
+                    }
 
                     OutlinedTextField(
                         value = youtubeUrl,
@@ -603,6 +651,18 @@ private fun FrameCutScreen() {
             }
 
             Text(videoTitle, fontWeight = FontWeight.SemiBold)
+            if (isRemotePreview && youtubeMetadata.isNotBlank()) {
+                OutlinedButton(onClick = { showVideoDetails = !showVideoDetails }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showVideoDetails) "Hide video details" else "Show video details")
+                }
+                if (showVideoDetails) {
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Text(youtubeMetadata, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
                     if (videoUri != null || isRemotePreview) {
@@ -652,7 +712,9 @@ private fun FrameCutScreen() {
                         IconButton(onClick = {
                             fullScreen = true
                             fullControlsVisible = true
-                            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            if (!activity.isInMultiWindowMode) {
+                                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
                         }) { Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen landscape") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -877,7 +939,7 @@ private fun FrameCutScreen() {
         Dialog(
             onDismissRequest = {
                 fullScreen = false
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                if (!activity.isInMultiWindowMode) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
@@ -906,7 +968,7 @@ private fun FrameCutScreen() {
                             if (showSetEnd) IconButton(onClick = { captureEnd() }, modifier = Modifier.size(fullControlHeightDp.dp)) { Text("E", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold) }
                             IconButton(onClick = {
                                 fullScreen = false
-                                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                if (!activity.isInMultiWindowMode) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                             }, modifier = Modifier.size(fullControlHeightDp.dp)) { Icon(Icons.Default.FullscreenExit, "Exit fullscreen", tint = androidx.compose.ui.graphics.Color.White) }
                         }
                     }
@@ -915,6 +977,11 @@ private fun FrameCutScreen() {
         }
     }
 }
+
+private fun youtubeRangeKey(url: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(url.trim().toByteArray(Charsets.UTF_8))
+        .take(12).joinToString("") { "%02x".format(it) }
 
 private fun formatTime(ms: Long): String {
     val safe = ms.coerceAtLeast(0L)

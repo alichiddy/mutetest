@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.security.MessageDigest
 import java.util.Locale
 
 data class YouTubePreview(
@@ -30,29 +31,24 @@ data class YouTubePreview(
 
 data class DownloadedYouTubeClip(
     val uri: Uri,
-    val displayName: String
+    val displayName: String,
+    val subtitleNames: List<String> = emptyList()
 )
 
 class YouTubeDownloadCancelledException : Exception("Download cancelled.")
 
 object YouTubeImport {
-    @Volatile
-    private var downloaderInitialized = false
-
-    @Volatile
-    private var ffmpegInitialized = false
-
+    @Volatile private var downloaderInitialized = false
+    @Volatile private var ffmpegInitialized = false
     private var lightweightExtractor: YTDLPDroid? = null
 
     @Synchronized
     fun initializeFullEngine(context: Context, includeFfmpeg: Boolean) {
         val appContext = context.applicationContext
-
         if (!downloaderInitialized) {
             YoutubeDL.getInstance().init(appContext)
             downloaderInitialized = true
         }
-
         if (includeFfmpeg && !ffmpegInitialized) {
             FFmpeg.getInstance().init(appContext)
             ffmpegInitialized = true
@@ -70,78 +66,58 @@ object YouTubeImport {
         context: Context,
         url: String,
         engine: String,
-        maxHeight: Int = 1080
+        maxHeight: Int = 0
     ): YouTubePreview = withContext(Dispatchers.IO) {
         if (engine == "light") {
             val result = getLightweightExtractor(context).extract(
                 url,
                 ExtractionOptions(
-                    maxVideoHeight = maxHeight,
+                    maxVideoHeight = if (maxHeight <= 0) 4320 else maxHeight,
                     preferH264 = true,
                     preferOpusAudio = false,
                     includeMuxedFallback = true
                 )
             )
-
             if (result.metadata.isLive) {
                 throw IllegalStateException("Live streams cannot be frame-trimmed.")
             }
-
             val headers = mapOf(
                 "Referer" to "https://www.youtube.com/",
                 "Origin" to "https://www.youtube.com"
             )
-
             val dataSourceFactory = DefaultHttpDataSource.Factory()
                 .setUserAgent(result.streamUserAgent)
                 .setDefaultRequestProperties(headers)
-
             val mediaFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
             val videoStream = result.videoStream
-
             val source: MediaSource = if (videoStream != null) {
                 MergingMediaSource(
-                    mediaFactory.createMediaSource(
-                        MediaItem.fromUri(videoStream.url)
-                    ),
-                    mediaFactory.createMediaSource(
-                        MediaItem.fromUri(result.audioStream.url)
-                    )
+                    mediaFactory.createMediaSource(MediaItem.fromUri(videoStream.url)),
+                    mediaFactory.createMediaSource(MediaItem.fromUri(result.audioStream.url))
                 )
             } else {
                 val muxedUrl = result.muxedStream?.url
                     ?: throw IllegalStateException("No playable video stream was found.")
-
                 mediaFactory.createMediaSource(MediaItem.fromUri(muxedUrl))
             }
-
             YouTubePreview(
                 title = result.metadata.title,
                 durationMs = result.metadata.durationSeconds * 1000L,
-                frameRate = (
-                    videoStream?.fps
-                        ?: result.muxedStream?.fps
-                        ?: 30
-                    ).toFloat(),
+                frameRate = (videoStream?.fps ?: result.muxedStream?.fps ?: 30).toFloat(),
                 mediaSource = source
             )
         } else {
             initializeFullEngine(context, includeFfmpeg = false)
-
             val request = YoutubeDLRequest(url)
                 .addOption("--no-playlist")
                 .addOption("-f", formatSelector(maxHeight))
-
             val info = YoutubeDL.getInstance().getInfo(request)
             val streamUrl = info.url
                 ?: throw IllegalStateException("The full engine did not return a playable video URL.")
-
             val dataSourceFactory = DefaultHttpDataSource.Factory()
                 .setDefaultRequestProperties(info.httpHeaders ?: emptyMap())
-
             val source = ProgressiveMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(MediaItem.fromUri(streamUrl))
-
             YouTubePreview(
                 title = info.title ?: "YouTube video",
                 durationMs = info.duration.toLong() * 1000L,
@@ -151,6 +127,30 @@ object YouTubeImport {
         }
     }
 
+    suspend fun loadMetadata(context: Context, url: String): String = withContext(Dispatchers.IO) {
+        initializeFullEngine(context, includeFfmpeg = false)
+        val info = YoutubeDL.getInstance().getInfo(
+            YoutubeDLRequest(url).addOption("--no-playlist")
+        )
+        val lines = ArrayList<String>()
+        fun add(label: String, value: String?) {
+            if (!value.isNullOrBlank()) lines.add(label + ": " + value)
+        }
+        add("Uploader", info.uploader)
+        add("Upload date", info.uploadDate)
+        add("Duration", if (info.duration > 0) formatDuration(info.duration.toLong()) else null)
+        add("Views", info.viewCount)
+        add("Likes", info.likeCount)
+        add("Resolution", info.resolution ?: if (info.width > 0 && info.height > 0) info.width.toString() + " × " + info.height else null)
+        add("Format", info.format)
+        val bytes = if (info.fileSizeApproximate > 0) info.fileSizeApproximate else info.fileSize
+        add("Approx. size", if (bytes > 0) formatBytes(bytes) else null)
+        add("Categories", info.categories?.take(6)?.joinToString(", "))
+        add("Tags", info.tags?.take(12)?.joinToString(", "))
+        add("Description", info.description?.take(1400))
+        lines.joinToString("\n").ifBlank { "No extended metadata was provided by YouTube." }
+    }
+
     suspend fun downloadSection(
         context: Context,
         url: String,
@@ -158,132 +158,136 @@ object YouTubeImport {
         endMs: Long,
         outputName: String,
         processId: String,
-        maxHeight: Int = 1080,
+        maxHeight: Int = 0,
+        subtitleLanguages: String = "en",
+        includeManualSubtitles: Boolean = true,
+        includeAutoSubtitles: Boolean = false,
         onProgress: (Float, String) -> Unit
     ): DownloadedYouTubeClip = withContext(Dispatchers.IO) {
-        require(startMs >= 0L && endMs > startMs) {
-            "Invalid selected time range."
-        }
-
+        require(startMs >= 0L && endMs > startMs) { "Invalid selected time range." }
         initializeFullEngine(context, includeFfmpeg = true)
 
         val baseDirectory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            ?: context.cacheDir
-        val outputDirectory = File(baseDirectory, "AF")
-
-        if (!outputDirectory.exists() && !outputDirectory.mkdirs()) {
-            throw IllegalStateException("Could not create the download folder.")
+            ?: context.filesDir
+        val jobsDirectory = File(File(baseDirectory, "AF"), "jobs")
+        if (!jobsDirectory.exists() && !jobsDirectory.mkdirs()) {
+            throw IllegalStateException("Could not create the persistent download folder.")
         }
 
         val safeName = outputName.trim().ifBlank { "AF_clip" }
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val languageArg = subtitleLanguages.trim().ifBlank { "en" }
+        val identity = listOf(
+            url.trim(), startMs.toString(), endMs.toString(), maxHeight.toString(),
+            safeName, languageArg, includeManualSubtitles.toString(), includeAutoSubtitles.toString()
+        ).joinToString("|")
+        val jobId = MessageDigest.getInstance("SHA-256")
+            .digest(identity.toByteArray(Charsets.UTF_8))
+            .take(12).joinToString("") { "%02x".format(it) }
+        val jobDirectory = File(jobsDirectory, jobId)
+        if (!jobDirectory.exists() && !jobDirectory.mkdirs()) {
+            throw IllegalStateException("Could not create this download's resume folder.")
+        }
 
-        val outputStem = "${safeName}_${System.currentTimeMillis()}"
-        val outputTemplate = File(
-            outputDirectory,
-            "$outputStem.%(ext)s"
-        ).absolutePath
-
+        val outputTemplate = File(jobDirectory, safeName + ".%(ext)s").absolutePath
         val request = YoutubeDLRequest(url)
             .addOption("--no-playlist")
             .addOption("--newline")
             .addOption("--no-mtime")
-            .addOption(
-                "--download-sections",
-                "*${formatSectionTime(startMs)}-${formatSectionTime(endMs)}"
-            )
+            .addOption("--continue")
+            .addOption("--download-sections", "*" + formatSectionTime(startMs) + "-" + formatSectionTime(endMs))
             .addOption("--force-keyframes-at-cuts")
-            .addOption(
-                "-f",
-                formatSelector(maxHeight)
-            )
+            .addOption("-f", formatSelector(maxHeight))
             .addOption("--merge-output-format", "mp4")
             .addOption("-o", outputTemplate)
 
-        var outputFile: File? = null
+        if (includeManualSubtitles || includeAutoSubtitles) {
+            if (includeManualSubtitles) request.addOption("--write-subs")
+            if (includeAutoSubtitles) request.addOption("--write-auto-subs")
+            request.addOption("--sub-langs", languageArg)
+            request.addOption("--sub-format", "vtt/best")
+            request.addOption("--no-embed-subs")
+        }
 
         try {
-            YoutubeDL.getInstance().execute(request, processId, false) {
-                    progress, _, line ->
+            YoutubeDL.getInstance().execute(request, processId, false) { progress, _, line ->
                 onProgress(progress, line)
             }
 
-            outputFile = outputDirectory.listFiles()
-                ?.filter {
-                    it.isFile &&
-                        it.name.startsWith("$outputStem.") &&
-                        !it.name.endsWith(".part")
-                }
-                ?.maxByOrNull { it.lastModified() }
-                ?: throw IllegalStateException("The downloader finished but no clip file was created.")
+            val generated = jobDirectory.listFiles()?.filter {
+                it.isFile && it.length() > 0L && !it.name.endsWith(".part")
+            }.orEmpty()
+            val subtitleExtensions = setOf("vtt", "srt", "ass", "ssa", "lrc", "ttml")
+            val mediaFile = generated.firstOrNull {
+                it.extension.lowercase(Locale.US) !in subtitleExtensions &&
+                    it.extension.lowercase(Locale.US) !in setOf("json", "txt", "jpg", "webp", "png")
+            } ?: throw IllegalStateException(
+                "The downloader did not produce a finished video. Any partial download has been kept for retry."
+            )
 
-            if (outputFile.length() <= 0L) {
-                throw IllegalStateException("The downloaded clip is empty.")
-            }
-
-            val displayName = outputFile.name
-            val extension = outputFile.extension.lowercase(Locale.US)
-            val mimeType = when (extension) {
+            val mediaMime = when (mediaFile.extension.lowercase(Locale.US)) {
                 "webm" -> "video/webm"
                 "mkv" -> "video/x-matroska"
                 else -> "video/mp4"
             }
-
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    "${Environment.DIRECTORY_DOWNLOADS}/AF"
-                )
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-
-            val outputUri = context.contentResolver.insert(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                values
-            ) ?: throw IllegalStateException("Could not create the Downloads/AF output.")
-
-            try {
-                context.contentResolver.openOutputStream(outputUri)?.use { output ->
-                    FileInputStream(outputFile).use { input ->
-                        input.copyTo(output)
+            val outputUri = publishFile(context, mediaFile, mediaMime)
+            val subtitleNames = ArrayList<String>()
+            generated.filter { it != mediaFile && it.extension.lowercase(Locale.US) in subtitleExtensions }
+                .forEach { subtitle ->
+                    val mime = when (subtitle.extension.lowercase(Locale.US)) {
+                        "srt" -> "application/x-subrip"
+                        "ass", "ssa" -> "text/x-ssa"
+                        else -> "text/vtt"
                     }
-                } ?: throw IllegalStateException("Could not open the output file.")
-
-                val publishValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    try {
+                        publishFile(context, subtitle, mime)
+                        subtitleNames.add(subtitle.name)
+                    } catch (_: Exception) {
+                        // Keep the local subtitle if Android storage publication fails.
+                    }
                 }
 
-                context.contentResolver.update(
-                    outputUri,
-                    publishValues,
-                    null,
-                    null
-                )
-            } catch (e: Exception) {
-                context.contentResolver.delete(outputUri, null, null)
-                throw e
-            }
-
-            outputFile.delete()
-            DownloadedYouTubeClip(outputUri, displayName)
+            val displayName = mediaFile.name
+            jobDirectory.deleteRecursively()
+            DownloadedYouTubeClip(outputUri, displayName, subtitleNames)
         } catch (e: YoutubeDL.CanceledException) {
-            outputFile?.delete()
+            // Keep yt-dlp's .part and fragment files. The same job can resume on the next attempt.
             throw YouTubeDownloadCancelledException()
         } catch (e: Exception) {
-            outputFile?.delete()
+            // Never delete a partial or completed temporary download on failure.
             throw e
-        } finally {
-            outputDirectory.listFiles()
-                ?.filter { it.name.startsWith("$outputStem.") }
-                ?.forEach { it.delete() }
+        }
+    }
+
+    private fun publishFile(context: Context, file: File, mimeType: String): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AF")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Could not create the Downloads/AF output.")
+        try {
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                FileInputStream(file).use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Could not open the Downloads/AF output.")
+            val ready = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            context.contentResolver.update(uri, ready, null, null)
+            return uri
+        } catch (e: Exception) {
+            context.contentResolver.delete(uri, null, null)
+            throw e
         }
     }
 
     private fun formatSelector(maxHeight: Int): String {
+        if (maxHeight <= 0) return "bv*+ba/best"
         val height = maxHeight.coerceIn(144, 4320)
-        return "bv*[height<=$height][ext=mp4]+ba[ext=m4a]/b[height<=$height][ext=mp4]/best[height<=$height]/best"
+        return "bv*[height<=" + height + "]+ba/b[height<=" + height +
+            "]/best[height<=" + height + "]/best"
     }
 
     fun cancelDownload(processId: String) {
@@ -295,14 +299,20 @@ object YouTubeImport {
         val minutes = (ms % 3_600_000L) / 60_000L
         val seconds = (ms % 60_000L) / 1000L
         val millis = ms % 1000L
+        return String.format(Locale.US, "%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
+    }
 
-        return String.format(
-            Locale.US,
-            "%02d:%02d:%02d.%03d",
-            hours,
-            minutes,
-            seconds,
-            millis
-        )
+    private fun formatDuration(seconds: Long): String {
+        val h = seconds / 3600L
+        val m = (seconds % 3600L) / 60L
+        val s = seconds % 60L
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+            else String.format(Locale.US, "%d:%02d", m, s)
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        val mb = bytes / 1_048_576.0
+        return if (mb >= 1024.0) String.format(Locale.US, "%.2f GB", mb / 1024.0)
+            else String.format(Locale.US, "%.1f MB", mb)
     }
 }
