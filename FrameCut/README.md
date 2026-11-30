@@ -41,3 +41,8 @@ GitHub Actions workflow: `.github/workflows/framecut.yml`
 - The workflow downloads and SHA-256 verifies the pinned YTDLPDroid AAR and fetches third-party license texts before building.
 - Release APK is signed with the permanent AF release key supplied through GitHub Actions repository secrets. Never commit the keystore or its passwords to this public repository.
 - Release builds enable R8 and resource shrinking; debug-only Compose tooling is excluded from release dependencies.
+
+
+### Stable release signing
+
+AF release builds use the bundled `debug.keystore` in this project so every GitHub Actions build uses the same signing certificate without repository secrets. The `release` build type remains non-debuggable and uses code/resource shrinking. Keep this exact keystore for every AF update. Because the repository is public, anyone who can read it can extract this signing key; this mirrors the existing bundled-key workflow but is not suitable for a confidential production signing identity.

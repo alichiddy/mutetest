@@ -20,19 +20,18 @@ android {
         }
     }
 
+    // Stable bundled signing key, following the existing projects' signing pattern.
+    // This signs the RELEASE variant; it does not make the APK debuggable.
     signingConfigs {
         release {
-            def signingFile = System.getenv('AF_SIGNING_KEYSTORE_FILE')
-            def storePass = System.getenv('AF_KEYSTORE_PASSWORD')
-            def keyAliasValue = System.getenv('AF_KEY_ALIAS')
-            def keyPass = System.getenv('AF_KEY_PASSWORD')
-            if (!signingFile || !storePass || !keyAliasValue || !keyPass || !file(signingFile).exists()) {
-                throw new GradleException('Permanent AF release signing is not configured. Add the four AF GitHub Actions secrets and rerun the workflow.')
+            def signingFile = file("${rootProject.projectDir}/debug.keystore")
+            if (!signingFile.exists()) {
+                throw new GradleException("Missing bundled AF signing key: ${signingFile}")
             }
-            storeFile file(signingFile)
-            storePassword storePass
-            keyAlias keyAliasValue
-            keyPassword keyPass
+            storeFile signingFile
+            storePassword '!TiV4zu!$B40EZ1IDp*2ZFBbnUYj0TmV'
+            keyAlias 'af-release'
+            keyPassword '!2&Azm5-@nOSWv@bQpJHA12Uu#PJY#6u'
         }
     }
 
