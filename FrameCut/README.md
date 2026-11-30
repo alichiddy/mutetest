@@ -1,5 +1,13 @@
 # AF — frame-by-frame video editor
 
+## Included in v6 (release build configuration)
+
+- Permanent release-signing configuration: GitHub Actions requires the same four repository secrets on every build, and deliberately fails instead of silently producing a differently signed APK.
+- APK version advanced to 1.1 (versionCode 2).
+- Local-video Start/End points are saved per video URI and restored when that video is reopened.
+- Release variant is non-debuggable and uses R8 code shrinking plus resource shrinking.
+- Native libraries are APK-compressed to reduce sideload download size; Android extracts them during installation.
+
 ## Included in v5
 
 - Local video picker and direct HTTP(S) video-file preview.
@@ -31,4 +39,5 @@ GitHub Actions workflow: `.github/workflows/framecut.yml`
 - Android Gradle Plugin 8.7.3
 - Media3 1.5.1
 - The workflow downloads and SHA-256 verifies the pinned YTDLPDroid AAR and fetches third-party license texts before building.
-- Release APK is signed with the runner's standard debug key for sideload testing.
+- Release APK is signed with the permanent AF release key supplied through GitHub Actions repository secrets. Never commit the keystore or its passwords to this public repository.
+- Release builds enable R8 and resource shrinking; debug-only Compose tooling is excluded from release dependencies.

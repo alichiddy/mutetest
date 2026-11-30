@@ -12,19 +12,39 @@ android {
         applicationId 'a.f'
         minSdk 29
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
 
         ndk {
             abiFilters 'arm64-v8a'
         }
     }
 
+    signingConfigs {
+        release {
+            def signingFile = System.getenv('AF_SIGNING_KEYSTORE_FILE')
+            def storePass = System.getenv('AF_KEYSTORE_PASSWORD')
+            def keyAliasValue = System.getenv('AF_KEY_ALIAS')
+            def keyPass = System.getenv('AF_KEY_PASSWORD')
+            if (!signingFile || !storePass || !keyAliasValue || !keyPass || !file(signingFile).exists()) {
+                throw new GradleException('Permanent AF release signing is not configured. Add the four AF GitHub Actions secrets and rerun the workflow.')
+            }
+            storeFile file(signingFile)
+            storePassword storePass
+            keyAlias keyAliasValue
+            keyPassword keyPass
+        }
+    }
+
     buildTypes {
         release {
-            // Sideloadable first-build APK; GitHub Actions signs it with the standard debug key.
-            signingConfig signingConfigs.debug
-            minifyEnabled false
+            signingConfig signingConfigs.release
+            debuggable false
+            jniDebuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                    'proguard-rules.pro'
         }
     }
 
@@ -37,6 +57,13 @@ android {
     }
     buildFeatures {
         compose true
+    }
+
+    // Smaller sideload APKs; Android extracts native libraries at install time.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
     }
 }
 

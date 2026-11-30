@@ -22,6 +22,27 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Restore permanent AF release signing key
+        env:
+          AF_SIGNING_KEYSTORE_BASE64: ${{ secrets.AF_SIGNING_KEYSTORE_BASE64 }}
+          AF_KEYSTORE_PASSWORD: ${{ secrets.AF_KEYSTORE_PASSWORD }}
+          AF_KEY_ALIAS: ${{ secrets.AF_KEY_ALIAS }}
+          AF_KEY_PASSWORD: ${{ secrets.AF_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$AF_SIGNING_KEYSTORE_BASE64" || { echo 'Missing AF_SIGNING_KEYSTORE_BASE64 repository secret.'; exit 1; }
+          test -n "$AF_KEYSTORE_PASSWORD" || { echo 'Missing AF_KEYSTORE_PASSWORD repository secret.'; exit 1; }
+          test -n "$AF_KEY_ALIAS" || { echo 'Missing AF_KEY_ALIAS repository secret.'; exit 1; }
+          test -n "$AF_KEY_PASSWORD" || { echo 'Missing AF_KEY_PASSWORD repository secret.'; exit 1; }
+          KEYSTORE_PATH="$RUNNER_TEMP/af-release.keystore"
+          printf '%s' "$AF_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$AF_KEYSTORE_PASSWORD" -alias "$AF_KEY_ALIAS" >/dev/null
+          echo "AF_SIGNING_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "AF_KEYSTORE_PASSWORD=$AF_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "AF_KEY_ALIAS=$AF_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "AF_KEY_PASSWORD=$AF_KEY_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Install Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -62,6 +83,11 @@ jobs:
 
       - name: Build release APK
         run: gradle -p FrameCut --no-daemon assembleRelease
+
+      - name: Verify APK signing certificate
+        run: |
+          apksigner verify --verbose --print-certs FrameCut/app/build/outputs/apk/release/app-release.apk
+          echo "Release APK signed with the configured permanent AF key."
 
       - uses: actions/upload-artifact@v4
         with:

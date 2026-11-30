@@ -224,10 +224,14 @@ private fun FrameCutScreen() {
         thumbnails = metadata.third
         positionMs = 0L
         frameNumberText = "0"
-        startMs = 0L
-        endMs = durationMs
-        startText = formatTime(0L)
-        endText = formatTime(durationMs)
+        val rangePrefs = context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE)
+        val rangeKey = uri.toString()
+        val restoredStart = rangePrefs.getLong("${rangeKey}_start", 0L).coerceIn(0L, durationMs)
+        val restoredEnd = rangePrefs.getLong("${rangeKey}_end", durationMs).coerceIn(0L, durationMs)
+        startMs = restoredStart
+        endMs = if (restoredEnd > restoredStart) restoredEnd else durationMs
+        startText = formatTime(startMs)
+        endText = formatTime(endMs)
         status = if (durationMs > 0L) {
             "Ready • ${formatTime(durationMs)} • ${formatFps(frameRate)} fps"
         } else {
@@ -263,6 +267,7 @@ private fun FrameCutScreen() {
         frameNumberText = frameIndex(positionMs, frameRate).toString()
         startMs = positionMs.coerceIn(0L, durationMs)
         startText = formatTime(startMs)
+        videoUri?.let { uri -> context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE).edit().putLong("${uri}_start", startMs).apply() }
         status = "Start point set to ${formatTime(startMs)}"
     }
 
@@ -272,6 +277,7 @@ private fun FrameCutScreen() {
         frameNumberText = frameIndex(positionMs, frameRate).toString()
         endMs = positionMs.coerceIn(0L, durationMs)
         endText = formatTime(endMs)
+        videoUri?.let { uri -> context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE).edit().putLong("${uri}_end", endMs).apply() }
         status = "End point set to ${formatTime(endMs)}"
     }
 
@@ -289,6 +295,10 @@ private fun FrameCutScreen() {
         }
         startMs = parsedStart
         endMs = parsedEnd
+        videoUri?.let { uri ->
+            context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE).edit()
+                .putLong("${uri}_start", parsedStart).putLong("${uri}_end", parsedEnd).apply()
+        }
         player.pause()
         isExporting = true
         exportProgress = 0f
