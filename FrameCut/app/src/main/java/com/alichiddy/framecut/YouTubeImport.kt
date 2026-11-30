@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.MediaSource
@@ -21,6 +22,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class YouTubePreview(
     val title: String,
@@ -39,6 +41,7 @@ class YouTubeDownloadCancelledException : Exception("Download cancelled.")
 
 object YouTubeImport {
     @Volatile private var downloaderInitialized = false
+    @Volatile private var ytDlpUpdateChecked = false
     @Volatile private var ffmpegInitialized = false
     private var lightweightExtractor: YTDLPDroid? = null
 
@@ -49,9 +52,63 @@ object YouTubeImport {
             YoutubeDL.getInstance().init(appContext)
             downloaderInitialized = true
         }
+        if (!ytDlpUpdateChecked) {
+            try {
+                val pythonVersion = detectBundledPythonVersion(appContext)
+                // yt-dlp 2026.10.26+ requires Python 3.11. The bundled runtime is
+                // checked first; Python 3.10 uses the last compatible stable release.
+                val updateChannel = if (pythonVersion != null &&
+                    (pythonVersion.first > 3 || (pythonVersion.first == 3 && pythonVersion.second >= 11))) {
+                    YoutubeDL.UpdateChannel.STABLE
+                } else {
+                    YoutubeDL.UpdateChannel(
+                        "https://api.github.com/repos/yt-dlp/yt-dlp/releases/tags/2026.10.21"
+                    )
+                }
+                val updateStatus = YoutubeDL.getInstance().updateYoutubeDL(appContext, updateChannel)
+                ytDlpUpdateChecked = true
+                Log.i("FrameCutYouTube", "yt-dlp update check complete: $updateStatus; Python=$pythonVersion")
+            } catch (e: Exception) {
+                // Keep the bundled version usable offline; retry the update on the next engine use.
+                Log.w("FrameCutYouTube", "Could not update yt-dlp; continuing with bundled version", e)
+            }
+        }
         if (includeFfmpeg && !ffmpegInitialized) {
             FFmpeg.getInstance().init(appContext)
             ffmpegInitialized = true
+        }
+    }
+
+    private fun detectBundledPythonVersion(context: Context): Pair<Int, Int>? {
+        val pythonExecutable = File(context.applicationInfo.nativeLibraryDir, "libpython.so")
+        if (!pythonExecutable.isFile) return null
+        val pythonHome = File(
+            File(File(context.noBackupFilesDir, YoutubeDL.baseName), "packages"),
+            "python/usr"
+        )
+        val process = try {
+            ProcessBuilder(pythonExecutable.absolutePath, "--version")
+                .redirectErrorStream(true)
+                .apply {
+                    environment()["PYTHONHOME"] = pythonHome.absolutePath
+                    environment()["HOME"] = pythonHome.absolutePath
+                    environment()["LD_LIBRARY_PATH"] = File(pythonHome, "lib").absolutePath
+                    environment()["SSL_CERT_FILE"] = File(pythonHome, "etc/tls/cert.pem").absolutePath
+                    environment()["TMPDIR"] = context.cacheDir.absolutePath
+                }
+                .start()
+        } catch (_: Exception) {
+            return null
+        }
+        if (!process.waitFor(8, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return null
+        }
+        if (process.exitValue() != 0) return null
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val match = Regex("Python\\s+(\\d+)\\.(\\d+)").find(output) ?: return null
+        return match.groupValues[1].toIntOrNull()?.let { major ->
+            match.groupValues[2].toIntOrNull()?.let { minor -> major to minor }
         }
     }
 
