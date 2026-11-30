@@ -1,7 +1,11 @@
 name: Extract SessionTabs source
-# Unzips sources/SessionTabs.zip and publishes only readable source files
-# (Java, layout XML, AndroidManifest) to the branch "sessiontabs-src".
+# Unzips the MOST RECENTLY COMMITTED SessionTabs zip (root SessionTabs.zip or any
+# sources/SessionTabs*.zip, e.g. sources/SessionTabsB97.zip) and publishes only readable
+# source files (Java, layout XML, AndroidManifest) to the branch "sessiontabs-src".
+# SOURCE_ZIP.txt on that branch says which zip was used.
 # Keystores, passwords and Gradle files are NOT extracted. main is not modified.
+# To re-run: edit this file (for example bump the number on the next line) or use "Run workflow".
+# run: 1
 on:
   workflow_dispatch:
   push:
@@ -14,12 +18,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract readable source only
+        with:
+          fetch-depth: 0
+      - name: Extract readable source only (newest zip)
         run: |
+          BEST=""; BT=0
+          for F in SessionTabs.zip sources/SessionTabs*.zip; do
+            [ -f "$F" ] || continue
+            T=$(git log -1 --format=%ct -- "$F" 2>/dev/null || true); T=${T:-0}
+            if [ "$T" -gt "$BT" ]; then BT=$T; BEST="$F"; fi
+          done
+          [ -n "$BEST" ] || { echo "No SessionTabs zip found"; exit 1; }
+          echo "Using $BEST"
           mkdir -p /tmp/out
-          unzip -q sources/SessionTabs.zip '*.java' '*/res/layout/*.xml' '*AndroidManifest.xml' -d /tmp/out || true
+          unzip -q "$BEST" '*.java' '*/res/layout/*.xml' '*AndroidManifest.xml' -d /tmp/out || true
           (cd /tmp/out && find . -type f | sort > /tmp/EXTRACTED_FILES.txt)
           cp /tmp/EXTRACTED_FILES.txt /tmp/out/EXTRACTED_FILES.txt
+          echo "$BEST" > /tmp/out/SOURCE_ZIP.txt
           cat /tmp/EXTRACTED_FILES.txt
       - name: Publish to branch sessiontabs-src
         run: |
@@ -29,5 +44,5 @@ jobs:
           git rm -rf . -q
           cp -r /tmp/out/. .
           git add -A
-          git commit -m "Readable SessionTabs source extracted from sources/SessionTabs.zip"
+          git commit -m "Readable SessionTabs source extracted from the newest SessionTabs zip"
           git push -f origin sessiontabs-src
