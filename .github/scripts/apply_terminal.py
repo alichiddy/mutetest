@@ -10,7 +10,12 @@ What it does (GitHub mode, no arguments):
          SOURCE GestureVolumeB448.zip  patch this zip of sources/ (default: the newest zip of the same family as NAME)
          KEEP 3                      afterwards delete copy number 3 and every older copy of that zip family in sources/
          BUILD off                   only patch and save, do not start the build
-  2. Patches the source zip with the text (FILE / EDIT / DELETE blocks, checksums if the text has them).
+  2. Patches the source zip with the text (FILE / EDIT / DELETE / MOVE blocks, checksums if the text has them).
+     The blocks are operations that run one after another in the order written, each on the project as the one
+     before left it, as ONE transaction: a path may come back as often as needed (DELETE then FILE recreates the
+     file, FILE then EDIT edits the new text, MOVE then EDIT edits at the new path), there is no limit on the number
+     of blocks, and if any block fails nothing is saved (the new zip is built in memory, checked against what the
+     text says, and only then written to sources/).
   3. Saves the new full zip in sources/ (so the next text patches it), puts it into the release under ASSET
      and starts the build workflow, the same two things A does when it uploads a zip.
   4. Deletes the processed text file. A text that is refused is renamed to .rejected and the run fails.
@@ -191,6 +196,20 @@ def parse(raw):
                     problems.append("line %d: %s (%s)." % (no, bp, path))
                 ops.append(("delete", path))
                 i += 1
+        elif key in ("@@MOVE", "@@RENAME"):
+            if len(t) < 3:
+                problems.append("line %d: the MOVE line needs two paths: the old one and the new one." % no)
+                stop = True
+            else:
+                old, new = clean_path(t[1]), clean_path(t[2])
+                for pth in (old, new):
+                    bp = bad_path(pth)
+                    if bp:
+                        problems.append("line %d: %s (%s)." % (no, bp, pth))
+                if len(t) > 3:
+                    problems.append("line %d: the MOVE line has more than two paths (paths cannot have spaces)." % no)
+                ops.append(("move", old, new))
+                i += 1
         elif key == "@@DONE":
             if len(t) > 1:
                 declared = int(t[1]) if re.fullmatch(r"\d+", t[1]) else -1
@@ -269,8 +288,42 @@ def loose_hits(cur, find):
     return hits
 
 
+class Slot:
+    """One path of the project at the moment an operation runs: what it holds now and how it got there."""
+
+    def __init__(self, key, in_zip, shown):
+        self.key = key
+        self.in_zip = in_zip
+        self.shown = shown
+        self.present = in_zip
+        self.base = key if in_zip else None  # the zip entry whose old text the bracket check compares with
+        self.reset()
+
+    def reset(self):
+        """Forgets what was done to the path so far (a whole new file, a delete or a move starts again)."""
+        self.modified = False
+        self.data = None
+        self.text = None
+        self.puts = 0
+        self.edits = 0
+        self.loose = 0
+
+
+def listed(names, limit=60):
+    names = sorted(names)
+    out = ", ".join(names[:limit])
+    return out + (", ...and %d more" % (len(names) - limit) if len(names) > limit else "")
+
+
 def apply_ops(src_bytes, parsed):
-    """Returns (new_zip_bytes or None, report_lines, problems)."""
+    """Returns (new_zip_bytes or None, report_lines, problems).
+
+    The operations run one after another in the order they were pasted, each on the project as the one before left
+    it. So DELETE then FILE on one path makes the file again, FILE then EDIT edits the new text, MOVE then EDIT edits
+    at the new place, and a path may come back as often as needed. There is no limit on the number of operations.
+    The whole paste is ONE transaction: any problem in any operation means no zip at all, and the new zip is built
+    in memory and compared with what the operations say before anyone gets to save it.
+    """
     problems = list(parsed["problems"])
     zin = zipfile.ZipFile(io.BytesIO(src_bytes))
     infos = [i for i in zin.infolist()]
@@ -283,53 +336,64 @@ def apply_ops(src_bytes, parsed):
             return root + p
         return p if p in have else None
 
-    kinds, twice = {}, set()
-    for op in parsed["ops"]:
-        kind = {"put": "file", "edit": "edit", "delete": "delete"}[op[0]]
-        before = kinds.get(op[1])
-        if before is not None and not (before == "edit" and kind == "edit"):
-            if op[1] not in twice:
-                twice.add(op[1])
-                problems.append("%s is in the terminal text twice (as %s and as %s)." % (op[1], before, kind))
-        kinds[op[1]] = kind
+    def new_name(p):
+        return p if (root and p.startswith(root)) or not root else root + p
 
-    replace, add, remove, unchanged = {}, [], set(), []
-    edited, edit_count, notes = {}, {}, []
-    for op in parsed["ops"]:
-        if op[1] in twice:
-            continue
-        existing = locate(op[1])
-        if op[0] == "put":
-            data = op[2]
-            if existing is None:
-                new_name = op[1] if (root and op[1].startswith(root)) or not root else root + op[1]
-                add.append((new_name, data))
-            else:
-                e = zin.getinfo(existing)
-                if e.file_size == len(data) and e.CRC == (zlib.crc32(data) & 0xFFFFFFFF):
-                    unchanged.append(existing)
-                else:
-                    replace[existing] = data
-        elif op[0] == "edit":
-            find, rep = op[2], op[3]
-            if existing is None:
-                problems.append("%s is not in the zip, so it cannot be edited." % op[1])
+    slots = {}
+
+    def slot_of(p):
+        key = locate(p) or new_name(p)
+        s = slots.get(key)
+        if s is None:
+            s = slots[key] = Slot(key, key in have, p)
+        return s
+
+    def raw_bytes(s):
+        if s.data is not None:
+            return s.data
+        if s.text is not None:
+            return s.text.encode("utf-8")
+        if not s.in_zip or s.modified:
+            return None
+        return zin.read(s.key)
+
+    def current_text(s):
+        if s.text is not None:
+            return s.text
+        b = raw_bytes(s)
+        if b is None:
+            return None
+        try:
+            return b.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+    moves = []
+    for idx, op in enumerate(parsed["ops"]):
+        at = "block %d" % (idx + 1)
+        kind = op[0]
+        if kind == "put":
+            s = slot_of(op[1])
+            s.reset()
+            s.present = True
+            s.modified = True
+            s.data = op[2]
+            s.puts = 1
+        elif kind == "edit":
+            path, find, rep = op[1], op[2], op[3]
+            s = slot_of(path)
+            if not s.present:
+                problems.append("%s: %s is not in the project at this point, so it cannot be edited." % (at, path))
                 continue
-            if existing in edited:
-                cur = edited[existing]
-            else:
-                raw = zin.read(existing)
-                try:
-                    cur = raw.decode("utf-8")
-                except UnicodeDecodeError:
-                    problems.append("%s is not plain UTF-8 text, so it cannot be edited." % op[1])
-                    continue
+            cur = current_text(s)
+            if cur is None:
+                problems.append("%s: %s is not plain UTF-8 text, so it cannot be edited." % (at, path))
+                continue
             crlf = "\r\n" in cur
             f2 = find.replace("\n", "\r\n") if crlf else find
             r2 = rep.replace("\n", "\r\n") if crlf else rep
             first = cur.find(f2)
             last = first + len(f2)
-            n = edit_count.get(existing, 0) + 1
             loose = False
             if first < 0:
                 hits = loose_hits(cur, find)
@@ -337,34 +401,84 @@ def apply_ops(src_bytes, parsed):
                     first, last = hits[0]
                     loose = True
                 elif len(hits) > 1:
-                    problems.append("%s: the text for edit %d was found more than once (ignoring spaces at line ends)." % (op[1], n))
+                    problems.append("%s: %s: the text to find was found more than once (ignoring spaces at line ends)." % (at, path))
                     continue
             if first < 0:
-                problems.append("%s: the text for edit %d was not found in the file." % (op[1], n))
+                problems.append("%s: %s: the text to find was not found in the file at this point." % (at, path))
             elif not loose and cur.find(f2, first + 1) >= 0:
-                problems.append("%s: the text for edit %d was found more than once." % (op[1], n))
+                problems.append("%s: %s: the text to find was found more than once." % (at, path))
             else:
-                edited[existing] = cur[:first] + r2 + cur[last:]
-                edit_count[existing] = n
-        else:
-            if existing is None:
-                problems.append("%s is not in the zip, so it cannot be removed." % op[1])
+                s.text = cur[:first] + r2 + cur[last:]
+                s.data = None
+                s.modified = True
+                s.edits += 1
+                if loose:
+                    s.loose += 1
+        elif kind == "delete":
+            path = op[1]
+            s = slot_of(path)
+            if not s.present:
+                problems.append("%s: %s is not in the project at this point, so it cannot be removed." % (at, path))
             else:
-                remove.add(existing)
-    for target, text in edited.items():
-        data = text.encode("utf-8")
-        e = zin.getinfo(target)
-        if e.file_size == len(data) and e.CRC == (zlib.crc32(data) & 0xFFFFFFFF):
-            unchanged.append(target)
-        else:
-            replace[target] = data
+                s.reset()
+                s.present = False
+        else:  # move
+            old, new = op[1], op[2]
+            a, b = slot_of(old), slot_of(new)
+            if a is b:
+                problems.append("%s: %s is moved onto itself." % (at, old))
+            elif not a.present:
+                problems.append("%s: %s is not in the project at this point, so it cannot be moved." % (at, old))
+            elif b.present:
+                problems.append("%s: %s already exists at this point, so %s cannot be moved there (DELETE it first)." % (at, new, old))
+            else:
+                data = raw_bytes(a)
+                if data is None:
+                    problems.append("%s: %s could not be read from the zip." % (at, old))
+                else:
+                    b.reset()
+                    b.present = True
+                    b.modified = True
+                    b.data = data
+                    b.edits = a.edits
+                    b.loose = a.loose
+                    b.base = b.key if b.in_zip else a.base
+                    a.reset()
+                    a.present = False
+                    moves.append("%s -> %s" % (a.key, b.key))
+
+    # The project as the last operation left it, compared with the zip.
+    replace, add, remove, unchanged = {}, [], set(), []
+    before_of = {}
+    for key, s in slots.items():
+        if s.in_zip and not s.present:
+            remove.add(key)
+        elif s.present and s.modified:
+            data = raw_bytes(s)
+            if data is None:
+                continue
+            if not s.in_zip:
+                add.append((key, data))
+                before_of[key] = s.base
+            else:
+                e = zin.getinfo(key)
+                if e.file_size == len(data) and e.CRC == (zlib.crc32(data) & 0xFFFFFFFF):
+                    unchanged.append(key)
+                else:
+                    replace[key] = data
+                    before_of[key] = key
+
     report = list(parsed["notes"])
+    if len(parsed["ops"]) > 1:
+        report.append("%d operations run in the order pasted, as one transaction: if anything fails, nothing is saved." % len(parsed["ops"]))
     if replace:
-        report.append("Replaced %d file(s): %s" % (len(replace), ", ".join(sorted(replace))))
+        report.append("Replaced %d file(s): %s" % (len(replace), listed(replace)))
     if add:
-        report.append("Added %d file(s): %s" % (len(add), ", ".join(sorted(a[0] for a in add))))
+        report.append("Added %d file(s): %s" % (len(add), listed([a[0] for a in add])))
     if remove:
-        report.append("Removed %d file(s): %s" % (len(remove), ", ".join(sorted(remove))))
+        report.append("Removed %d file(s): %s" % (len(remove), listed(remove)))
+    if moves:
+        report.append("Moved %d file(s): %s" % (len(moves), listed(moves)))
     if unchanged:
         report.append("Already the same, left alone (%d)." % len(unchanged))
     if problems:
@@ -392,6 +506,27 @@ def apply_ops(src_bytes, parsed):
     bad = chk.testzip()
     if bad:
         return None, report, ["The new zip is damaged at %s." % bad]
+
+    # The new zip must hold exactly what the operations say: the same files, every untouched file with its old
+    # checksum, every replaced or added file with the checksum of its new content.
+    expect = {}
+    for info in infos:
+        if info.filename in remove:
+            continue
+        if info.filename in replace:
+            expect[info.filename] = zlib.crc32(replace[info.filename]) & 0xFFFFFFFF
+        else:
+            expect[info.filename] = info.CRC
+    for n, d in add:
+        expect[n] = zlib.crc32(d) & 0xFFFFFFFF
+    got = {}
+    for info in chk.infolist():
+        got[info.filename] = info.CRC
+    removed_n = sum(1 for info in infos if info.filename in remove)
+    if len(chk.infolist()) != len(infos) - removed_n + len(add) or got != expect:
+        diff = sorted(set(got) ^ set(expect)) + sorted(k for k in got if k in expect and got[k] != expect[k])
+        return None, report, ["The new zip does not match what the terminal text says (%s). Nothing was saved." % ", ".join(diff[:5])]
+
     def balance(b):
         t = re.sub(r"/\*.*?\*/", "", b.decode("utf-8", "replace"), flags=re.S)
         return (t.count("{") - t.count("}"), t.count("(") - t.count(")"), t.count("[") - t.count("]"))
@@ -401,7 +536,8 @@ def apply_ops(src_bytes, parsed):
             return None, report, ["%s would be empty." % n]
         if n.endswith(".kt"):
             # Compared with the old file: a changed balance of { } ( ) [ ] is shown (strings with brackets make the plain count differ from 0).
-            before = balance(zin.read(n)) if n in replace else (0, 0, 0)
+            old_key = before_of.get(n)
+            before = balance(zin.read(old_key)) if old_key else (0, 0, 0)
             if balance(d) != before:
                 report.append("WARNING: %s has different brackets than before: %s -> %s (check it)." % (n, before, balance(d)))
     return data, report, []
