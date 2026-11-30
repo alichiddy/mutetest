@@ -1,0 +1,143 @@
+diff --git a/SessionTabs/app/src/main/java/a/b/DlName.java b/SessionTabs/app/src/main/java/a/b/DlName.java
+index 0b1e670..a4a353c 100644
+--- a/SessionTabs/app/src/main/java/a/b/DlName.java
++++ b/SessionTabs/app/src/main/java/a/b/DlName.java
+@@ -28,18 +28,19 @@ final class DlName {
+         boolean clean = false;   // replace odd characters (emoji, symbols) with _
+ 
+         boolean active() { return !tpl.isEmpty() || space != 0 || letters != 0 || max != 0 || clean; }
+-        boolean usesCounter() { return NTOK.matcher(tpl).find(); }
++        boolean usesCounter() { return NTOK.matcher(tpl).find() || RTOK.matcher(tpl).find(); }
+     }
+ 
+     /** What the pattern can use besides the file's own name. */
+     static final class Ctx {
+         long now = System.currentTimeMillis();
+-        String session = "", site = "", host = "", title = "";
++        String session = "", site = "", host = "", title = "", info = "", url = "";
+         long count = 1;
+     }
+ 
+     private static final Pattern TOKEN = Pattern.compile("\\{([A-Za-z0-9]+)\\}");
+     private static final Pattern NTOK = Pattern.compile("\\{n([1-9]?)\\}");
++    private static final Pattern RTOK = Pattern.compile("\\{rev([1-9])\\}");
+     private static final String RAND = "abcdefghijklmnopqrstuvwxyz0123456789";
+     private static final int MAX_BYTES = 240;   // Android file systems allow 255 bytes per name
+ 
+@@ -60,12 +61,15 @@ final class DlName {
+             + "NEWEST FIRST WHEN SORTED A TO Z\n"
+             + "{rev}  a number that gets SMALLER every second, so newer files sort first\n"
+             + "{revms}  the same, in milliseconds\n"
++            + "{rev2} {rev3} {rev4} ... {rev9}  a SHORT number (2 to 9 digits) that counts DOWN with every download: 9999, 9998, 9997 ... so newer files sort first. After 0 it starts again at the top, so delete old files now and then.\n"
+             + "(A plain date sorts the OLDEST first in A to Z. Use {rev} to get the newest first.)\n\n"
+             + "WHERE IT CAME FROM\n"
+             + "{session}  name of the session tab\n"
+-            + "{site}  website without www (claude.ai)\n"
+-            + "{host}  full web address host\n"
+-            + "{title}  title of the page (first 40 letters)\n\n"
++            + "{site}  website name without www (claude.ai)\n"
++            + "{host}  website name exactly as the page has it (www.claude.ai)\n"
++            + "{url}  the full link of the page without https:// (claude.ai/chat/abc), up to 100 letters\n"
++            + "{title}  title of the page (first 40 letters)\n"
++            + "{sinfo}  your info note of the session (first 40 letters)\n\n"
+             + "OTHER\n"
+             + "{n}  download counter (1, 2, 3 ...), {n4} = 0001, {n5} = 00001 ...\n"
+             + "{rand}  4 random letters/digits\n\n"
+@@ -139,8 +143,17 @@ final class DlName {
+             case "site": return c.site == null ? "" : c.site;
+             case "host": return c.host == null ? "" : c.host;
+             case "title": return title(c.title);
++            case "sinfo": return title(c.info);
++            case "url": return urlPart(c.url);
+             case "rand": return rand;
+             default:
++                Matcher r = RTOK.matcher("{" + t + "}");
++                if (r.matches()) {   // short countdown: 9999, 9998 ... (newer = smaller)
++                    int w = Integer.parseInt(r.group(1));
++                    long mod = 1;
++                    for (int i = 0; i < w; i++) mod *= 10;
++                    return String.format(Locale.US, "%0" + w + "d", mod - 1 - (Math.max(1L, c.count) - 1) % mod);
++                }
+                 Matcher n = NTOK.matcher("{" + t + "}");
+                 if (n.matches()) {
+                     int w = n.group(1).isEmpty() ? 1 : Integer.parseInt(n.group(1));
+@@ -160,6 +173,12 @@ final class DlName {
+         return s.length() > 40 ? cutAt(s, 40).trim() : s;
+     }
+ 
++    private static String urlPart(String u) {
++        if (u == null) return "";
++        u = u.trim().replaceFirst("^[A-Za-z][A-Za-z0-9+.-]*://", "").replaceFirst("^www\\.", "").replaceFirst("/+$", "");
++        return u.length() > 100 ? cutAt(u, 100) : u;
++    }
++
+     private static String randomPart() {
+         Random r = new Random();
+         StringBuilder b = new StringBuilder();
+diff --git a/SessionTabs/app/src/main/java/a/b/MainActivity.java b/SessionTabs/app/src/main/java/a/b/MainActivity.java
+index a18b7e3..c74f9fa 100644
+--- a/SessionTabs/app/src/main/java/a/b/MainActivity.java
++++ b/SessionTabs/app/src/main/java/a/b/MainActivity.java
+@@ -3701,25 +3701,37 @@ public class MainActivity extends Activity {
+     private static final String[] DL_PRESET_TPL = {
+             "", "_{rev}_{original}", "_{rev}_{date}_{time}_{original}", "{date}_{time}_{original}", "{compact}_{original}",
+             "{date}_{original}", "_{original}", "{session}_{date}_{time}_{original}", "{site}_{date}_{time}_{original}",
+-            "{original}_{date}_{time}", "{type}_{rev}_{original}"};
++            "{original}_{date}_{time}", "{type}_{rev}_{original}", "_{rev4}_{original}"};
+     private static final String[] DL_PRESET_NAME = {
+             "Original name (off)", "Newest first in A-Z (recommended)", "Newest first in A-Z + readable date",
+             "Date and time first (oldest first in A-Z)", "Compact date first", "Date only first", "Just a _ in front",
+-            "Session name + date", "Website + date", "Date at the end", "File type, then newest first"};
++            "Session name + date", "Website + date", "Date at the end", "File type, then newest first",
++            "Newest first, short 4-digit number"};
+ 
+-    private DlName.Ctx dlCtx() {
++    /** What {session}, {sinfo}, {title}, {site}, {host} and {url} stand for. With sample=true (Settings preview) a missing page gets sample text. */
++    private DlName.Ctx dlCtx(boolean sample) {
+         DlName.Ctx c = new DlName.Ctx();
+-        c.session = cur != null && cur.name != null ? cur.name : "";
++        Store.Tab t = cur != null ? cur : store.byId(store.lastId);   // no page open (Settings, session list): the session you used last
++        if (t != null) {
++            c.session = t.name == null ? "" : t.name;
++            c.info = t.info == null ? "" : t.info;
++        }
++        boolean page = false;
+         try {
+             WebView v = popup != null ? popup : web;
+             if (v != null) {
+-                String t = v.getTitle();
+-                c.title = t == null ? "" : t;
++                String ti = v.getTitle();
++                c.title = ti == null ? "" : ti;
+                 String u = v.getUrl();
+-                String h = u == null ? null : Uri.parse(u).getHost();
+-                if (h != null) { c.host = h; c.site = h.startsWith("www.") ? h.substring(4) : h; }
++                if (u != null) {
++                    page = true;
++                    c.url = u;
++                    String h = Uri.parse(u).getHost();
++                    if (h != null) { c.host = h; c.site = h.startsWith("www.") ? h.substring(4) : h; }
++                }
+             }
+         } catch (Throwable ignored) { }
++        if (sample && !page) { c.title = "Page title"; c.site = "claude.ai"; c.host = "www.claude.ai"; c.url = "https://claude.ai/chat/abc123"; }
+         c.count = store.dlCount + 1;
+         return c;
+     }
+@@ -3729,14 +3741,14 @@ public class MainActivity extends Activity {
+         try {
+             DlName.Opts o = store.dlOpts();
+             if (!o.active()) return name;
+-            String r = DlName.build(name, o, dlCtx());
++            String r = DlName.build(name, o, dlCtx(false));
+             if (o.usesCounter()) { store.dlCount++; store.save(); }
+             return r;
+         } catch (Throwable e) { Dbg.d("download name failed " + e); return name; }
+     }
+ 
+     private String dlExample(DlName.Opts o) {
+-        try { return DlName.build("report.pdf", o, dlCtx()); } catch (Throwable e) { return "?"; }
++        try { return DlName.build("report.pdf", o, dlCtx(true)); } catch (Throwable e) { return "?"; }
+     }
+ 
+     private String dlSummary() {
