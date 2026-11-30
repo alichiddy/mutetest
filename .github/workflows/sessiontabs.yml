@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'SessionTabs.zip'
+      - 'SessionTabs_intent_fix.patch'
 permissions:
   contents: write
 jobs:
@@ -70,6 +71,9 @@ jobs:
         run: |
           test -f SessionTabs.zip || { echo "SessionTabs.zip not found in repo root or release"; exit 1; }
           unzip -q SessionTabs.zip
+          git apply --check SessionTabs_intent_fix.patch
+          git apply SessionTabs_intent_fix.patch
+          echo 'Applied SessionTabs intent:// navigation fix.'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
