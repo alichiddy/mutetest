@@ -5,7 +5,7 @@ name: Extract SessionTabs source
 # SOURCE_ZIP.txt on that branch says which zip was used.
 # Keystores, passwords and Gradle files are NOT extracted. main is not modified.
 # To re-run: edit this file (for example bump the number on the next line) or use "Run workflow".
-# run: 1
+# run: 2
 on:
   workflow_dispatch:
   push:
