@@ -6,6 +6,7 @@ on:
       - 'SessionTabs.zip'
       - 'SessionTabs_intent_fix.patch'
       - 'SessionTabs_session_info.patch'
+      - 'SessionTabs_build.trigger'
 permissions:
   contents: write
 jobs:
@@ -69,30 +70,41 @@ jobs:
               gh release delete-asset "$REL" "$A" -R "$R" -y || true
             done
           fi
-      # Push builds: if the copy in sources/ was committed more recently than the root zip, build from that one.
-      # (workflow_dispatch builds keep using the zip uploaded to the release, as before.)
+      # Push builds: build from the most recently committed SessionTabs zip
+      # (the root SessionTabs.zip, or any sources/SessionTabs*.zip such as sources/SessionTabsB97.zip).
+      # workflow_dispatch builds keep using the zip uploaded to the release, as before.
       - name: Use the newest SessionTabs zip (push builds)
         if: github.event_name == 'push'
         run: |
-          A=$(git log -1 --format=%ct -- sources/SessionTabs.zip 2>/dev/null || true)
-          B=$(git log -1 --format=%ct -- SessionTabs.zip 2>/dev/null || true)
-          A=${A:-0}; B=${B:-0}
-          if [ -f sources/SessionTabs.zip ] && [ "$A" -gt "$B" ]; then
-            cp sources/SessionTabs.zip SessionTabs.zip
-            echo "Building from sources/SessionTabs.zip (newer than the root zip)"
+          BEST=SessionTabs.zip
+          BT=$(git log -1 --format=%ct -- SessionTabs.zip 2>/dev/null || true); BT=${BT:-0}
+          for F in sources/SessionTabs*.zip; do
+            [ -f "$F" ] || continue
+            T=$(git log -1 --format=%ct -- "$F" 2>/dev/null || true); T=${T:-0}
+            if [ "$T" -gt "$BT" ]; then BT=$T; BEST="$F"; fi
+          done
+          if [ "$BEST" != "SessionTabs.zip" ]; then
+            cp "$BEST" SessionTabs.zip
+            echo "Building from $BEST (the most recently committed zip)"
           else
             echo "Building from the root SessionTabs.zip"
           fi
+      # A patch that is already part of the zip (a saved SessionTabsB*.zip) is skipped, not an error.
       - name: Unzip
         run: |
           test -f SessionTabs.zip || { echo "SessionTabs.zip not found in repo root or release"; exit 1; }
           unzip -q SessionTabs.zip
-          git apply --check SessionTabs_intent_fix.patch
-          git apply SessionTabs_intent_fix.patch
-          echo 'Applied SessionTabs intent:// navigation fix.'
-          git apply --check SessionTabs_session_info.patch
-          git apply SessionTabs_session_info.patch
-          echo 'Applied SessionTabs session name + info label above the address.'
+          for P in SessionTabs_intent_fix.patch SessionTabs_session_info.patch; do
+            if git apply --check "$P" 2>/dev/null; then
+              git apply "$P"
+              echo "Applied $P"
+            elif git apply --check --reverse "$P" 2>/dev/null; then
+              echo "$P is already part of this zip - skipped"
+            else
+              echo "::error::$P does not apply to this zip"
+              git apply --check "$P"
+            fi
+          done
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -118,3 +130,17 @@ jobs:
           R="$GITHUB_REPOSITORY"
           gh release view "$REL" -R "$R" >/dev/null 2>&1 || gh release create "$REL" -R "$R" --title "AR" --notes "AR builds and phone uploads"
           gh release upload "$REL" "SessionTabs/app/build/outputs/apk/release/app-release.apk#AR.apk" --clobber -R "$R"
+      # Only reached when the build succeeded: save the patched source next to your reliable zip as
+      # sources/SessionTabsB<run number>.zip. Nothing existing is replaced. A failure here never fails the build.
+      - name: Save the built source as sources/SessionTabsB<run number>.zip
+        continue-on-error: true
+        run: |
+          N=${{ github.run_number }}
+          OUT="sources/SessionTabsB${N}.zip"
+          mkdir -p sources
+          zip -qr "$OUT" SessionTabs -x 'SessionTabs/app/build/*' 'SessionTabs/build/*' 'SessionTabs/.gradle/*' 'SessionTabs/.kotlin/*'
+          git config user.name "st-bot"
+          git config user.email "st-bot@users.noreply.github.com"
+          git add -f "$OUT"
+          git commit -m "Source copy of SessionTabs B${N} (built and verified by the workflow)"
+          git push
