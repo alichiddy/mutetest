@@ -1,0 +1,67 @@
+--- a/SessionTabs/app/src/main/java/a/b/MainActivity.java
++++ b/SessionTabs/app/src/main/java/a/b/MainActivity.java
+@@ -1311,6 +1311,39 @@
+         } catch (Throwable e) { Dbg.d("brands failed: " + e); }
+     }
+ 
++    /** Opens Android app links correctly. WebView cannot navigate intent:// URLs itself. */
++    private void openExternalUrl(WebView source, String rawUrl) {
++        if (rawUrl == null || rawUrl.isEmpty()) return;
++        if (rawUrl.startsWith("intent://")) {
++            String fallback = null;
++            try {
++                Intent intent = Intent.parseUri(rawUrl, Intent.URI_INTENT_SCHEME);
++                fallback = intent.getStringExtra("browser_fallback_url");
++                intent.addCategory(Intent.CATEGORY_BROWSABLE);
++                startActivity(intent);
++                Dbg.d("external intent launched package=" + intent.getPackage());
++                return;
++            } catch (Throwable e) {
++                Dbg.d("external intent failed: " + e.getClass().getSimpleName());
++            }
++            // Google sign-in/device-verification links provide a normal HTTPS fallback.
++            if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
++                try {
++                    Dbg.d("intent fallback " + Dbg.url(fallback));
++                    source.loadUrl(fallback);
++                    return;
++                } catch (Throwable e) { Dbg.d("intent fallback failed: " + e); }
++            }
++            Toast.makeText(this, "This link needs an app that is not available.", Toast.LENGTH_LONG).show();
++            return;
++        }
++        try {
++            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)));
++        } catch (Throwable e) {
++            Dbg.d("external link failed " + e.getClass().getSimpleName() + " " + Dbg.url(rawUrl));
++        }
++    }
++
+     private void closePopup() {
+         if (popup == null) return;
+         try { if (cookies != null) cookies.flush(); } catch (Throwable ignored) { }
+@@ -1534,8 +1567,7 @@
+                         || u.startsWith("blob:") || u.startsWith("data:") || u.startsWith("javascript:")) {
+                     return false;
+                 }
+-                try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); }   // mailto:, tel:, apps
+-                catch (Exception ignored) { }
++                openExternalUrl(v, u);   // intent://, mailto:, tel:, and other app links
+                 return true;
+             }
+         });
+@@ -1570,6 +1602,14 @@
+                     } catch (Throwable ignored) { }
+                     pw.setWebViewClient(new WebViewClient() {
+                         @Override public void onPageStarted(WebView w, String u, Bitmap f) { Dbg.d("popup page started " + Dbg.url(u)); }
++                        @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
++                            String u = r.getUrl().toString();
++                            if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("about:")
++                                    || u.startsWith("blob:") || u.startsWith("data:") || u.startsWith("javascript:"))
++                                return false;
++                            openExternalUrl(w, u);
++                            return true;
++                        }
+                     });
+                     pw.setDownloadListener((du, dua, dcd, dmime, dlen) -> download(du, dua, dcd, dmime));
+                     pw.setWebChromeClient(new WebChromeClient() {
