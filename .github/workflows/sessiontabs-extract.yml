@@ -1,0 +1,33 @@
+name: Extract SessionTabs source
+# Unzips sources/SessionTabs.zip and publishes only readable source files
+# (Java, layout XML, AndroidManifest) to the branch "sessiontabs-src".
+# Keystores, passwords and Gradle files are NOT extracted. main is not modified.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sessiontabs-extract.yml'
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract readable source only
+        run: |
+          mkdir -p /tmp/out
+          unzip -q sources/SessionTabs.zip '*.java' '*/res/layout/*.xml' '*AndroidManifest.xml' -d /tmp/out || true
+          (cd /tmp/out && find . -type f | sort > /tmp/EXTRACTED_FILES.txt)
+          cp /tmp/EXTRACTED_FILES.txt /tmp/out/EXTRACTED_FILES.txt
+          cat /tmp/EXTRACTED_FILES.txt
+      - name: Publish to branch sessiontabs-src
+        run: |
+          git config user.name "st-bot"
+          git config user.email "st-bot@users.noreply.github.com"
+          git checkout --orphan sessiontabs-src
+          git rm -rf . -q
+          cp -r /tmp/out/. .
+          git add -A
+          git commit -m "Readable SessionTabs source extracted from sources/SessionTabs.zip"
+          git push -f origin sessiontabs-src
