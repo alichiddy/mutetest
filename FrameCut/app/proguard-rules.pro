@@ -3,6 +3,11 @@
 -keep class com.yausername.youtubedl_android.** { *; }
 -keep class com.yausername.ffmpeg.** { *; }
 -keep class com.yausername.youtubedl_android.mapper.** { *; }
+
+# Commons Compress registers ZIP extra-field implementations by Class.newInstance().
+# Preserve these classes so R8 cannot rename, merge, or otherwise rewrite that registry.
+-keep class org.apache.commons.compress.archivers.zip.** { *; }
+
 -keepclasseswithmembernames class * {
     native <methods>;
 }
