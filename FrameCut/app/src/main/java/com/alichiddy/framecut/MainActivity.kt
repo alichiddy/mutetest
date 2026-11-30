@@ -117,6 +117,9 @@ private fun FrameCutScreen() {
     val context = LocalContext.current
     val activity = context as ComponentActivity
     val scope = rememberCoroutineScope()
+    val settingsPrefs = remember {
+        context.getSharedPreferences("af_settings", android.content.Context.MODE_PRIVATE)
+    }
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             setSeekParameters(SeekParameters.EXACT)
@@ -134,24 +137,24 @@ private fun FrameCutScreen() {
     var startText by remember { mutableStateOf("00:00:00.000") }
     var endText by remember { mutableStateOf("00:00:00.000") }
     var thumbnails by remember { mutableStateOf<List<FrameThumb>>(emptyList()) }
-    var keepAudio by remember { mutableStateOf(true) }
-    var outputName by remember { mutableStateOf("AF_clip") }
+    var keepAudio by remember { mutableStateOf(settingsPrefs.getBoolean("keep_audio", true)) }
+    var outputName by remember { mutableStateOf(settingsPrefs.getString("output_name", "AF_clip") ?: "AF_clip") }
     var status by remember { mutableStateOf("Choose a video or paste a YouTube link.") }
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var transformer by remember { mutableStateOf<Transformer?>(null) }
     var directUrl by remember { mutableStateOf("") }
-    var youtubeUrl by remember { mutableStateOf("") }
-    var previewEngine by remember { mutableStateOf("light") }
+    var youtubeUrl by remember { mutableStateOf(settingsPrefs.getString("youtube_url", "") ?: "") }
+    var previewEngine by remember { mutableStateOf(settingsPrefs.getString("preview_engine", "light") ?: "light") }
     var isRemotePreview by remember { mutableStateOf(false) }
     var isLoadingYouTube by remember { mutableStateOf(false) }
     var isDownloadingYouTube by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadProcessId by remember { mutableStateOf<String?>(null) }
-    var qualityHeight by remember { mutableStateOf(0) }
-    var subtitleLanguages by remember { mutableStateOf("en") }
-    var includeManualSubtitles by remember { mutableStateOf(true) }
-    var includeAutoSubtitles by remember { mutableStateOf(false) }
+    var qualityHeight by remember { mutableStateOf(settingsPrefs.getInt("quality_height", 0)) }
+    var subtitleLanguages by remember { mutableStateOf(settingsPrefs.getString("subtitle_languages", "en") ?: "en") }
+    var includeManualSubtitles by remember { mutableStateOf(settingsPrefs.getBoolean("manual_subtitles", true)) }
+    var includeAutoSubtitles by remember { mutableStateOf(settingsPrefs.getBoolean("auto_subtitles", false)) }
     var youtubeMetadata by remember { mutableStateOf("") }
     var showVideoDetails by remember { mutableStateOf(false) }
     var showEditorSettings by remember { mutableStateOf(false) }
@@ -579,14 +582,14 @@ private fun FrameCutScreen() {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         OutlinedButton(
-                            onClick = { previewEngine = "light" },
+                            onClick = { previewEngine = "light"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply() },
                             enabled = !isLoadingYouTube,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(if (previewEngine == "light") "✓ Lightweight" else "Lightweight")
                         }
                         OutlinedButton(
-                            onClick = { previewEngine = "full" },
+                            onClick = { previewEngine = "full"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply() },
                             enabled = !isLoadingYouTube,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -598,7 +601,7 @@ private fun FrameCutScreen() {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf(0, 144, 240, 360, 420, 480, 720, 1080, 1440, 2160, 4320)) { height ->
                             OutlinedButton(
-                                onClick = { qualityHeight = height },
+                                onClick = { qualityHeight = height; settingsPrefs.edit().putInt("quality_height", height).apply() },
                                 enabled = !isLoadingYouTube && !isDownloadingYouTube
                             ) {
                                 val label = if (height == 0) "Best" else height.toString() + "p"
@@ -611,23 +614,23 @@ private fun FrameCutScreen() {
                     Text("Subtitles", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = subtitleLanguages,
-                        onValueChange = { subtitleLanguages = it },
+                        onValueChange = { subtitleLanguages = it; settingsPrefs.edit().putString("subtitle_languages", it).apply() },
                         label = { Text("Subtitle languages (e.g. en,es,fr or all)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Manual subtitles", modifier = Modifier.weight(1f))
-                        Switch(checked = includeManualSubtitles, onCheckedChange = { includeManualSubtitles = it })
+                        Switch(checked = includeManualSubtitles, onCheckedChange = { includeManualSubtitles = it; settingsPrefs.edit().putBoolean("manual_subtitles", it).apply() })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Automatic captions", modifier = Modifier.weight(1f))
-                        Switch(checked = includeAutoSubtitles, onCheckedChange = { includeAutoSubtitles = it })
+                        Switch(checked = includeAutoSubtitles, onCheckedChange = { includeAutoSubtitles = it; settingsPrefs.edit().putBoolean("auto_subtitles", it).apply() })
                     }
 
                     OutlinedTextField(
                         value = youtubeUrl,
-                        onValueChange = { youtubeUrl = it },
+                        onValueChange = { youtubeUrl = it; settingsPrefs.edit().putString("youtube_url", it).apply() },
                         label = { Text("YouTube video URL") },
                         placeholder = { Text("https://youtu.be/...") },
                         singleLine = true,
@@ -643,7 +646,7 @@ private fun FrameCutScreen() {
                     }
 
                     Text(
-                        "YTDLPDroid is the lightweight preview engine. The full yt-dlp + FFmpeg engine downloads the selected section in either mode.",
+                        "YTDLPDroid is the lightweight preview engine. The full yt-dlp + FFmpeg engine downloads the selected section in either mode. AF remembers this link and your download settings so the same job can be retried after reopening the app.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -840,7 +843,7 @@ private fun FrameCutScreen() {
                             enabled = !isDownloadingYouTube && !isLoadingYouTube && !isExporting,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (isDownloadingYouTube) "Downloading selected section…" else "Download selected section only")
+                            Text(if (isDownloadingYouTube) "Downloading selected section…" else "Download / resume selected section")
                         }
                         if (isDownloadingYouTube) {
                             Slider(
@@ -867,14 +870,14 @@ private fun FrameCutScreen() {
                     Text("Export options", fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = outputName,
-                        onValueChange = { outputName = it },
+                        onValueChange = { outputName = it; settingsPrefs.edit().putString("output_name", it).apply() },
                         label = { Text("Output filename") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Keep original audio", modifier = Modifier.weight(1f))
-                        Switch(checked = keepAudio, onCheckedChange = { keepAudio = it })
+                        Switch(checked = keepAudio, onCheckedChange = { keepAudio = it; settingsPrefs.edit().putBoolean("keep_audio", it).apply() })
                     }
                     Button(
                         onClick = { exportClip() },
