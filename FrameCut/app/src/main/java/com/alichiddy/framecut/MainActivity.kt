@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.content.pm.ActivityInfo
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -151,6 +153,8 @@ private fun FrameCutScreen() {
     var isDownloadingYouTube by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadProcessId by remember { mutableStateOf<String?>(null) }
+    var downloadStatus by remember { mutableStateOf("") }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var qualityHeight by remember { mutableStateOf(settingsPrefs.getInt("quality_height", 0)) }
     var subtitleLanguages by remember { mutableStateOf(settingsPrefs.getString("subtitle_languages", "en") ?: "en") }
     var includeManualSubtitles by remember { mutableStateOf(settingsPrefs.getBoolean("manual_subtitles", true)) }
@@ -158,6 +162,8 @@ private fun FrameCutScreen() {
     var youtubeMetadata by remember { mutableStateOf("") }
     var showVideoDetails by remember { mutableStateOf(false) }
     var showEditorSettings by remember { mutableStateOf(false) }
+    var showYouTubeSignIn by remember { mutableStateOf(false) }
+    var youtubeSignedIn by remember { mutableStateOf(YouTubeCookies.isSignedIn(context)) }
     var fullScreen by remember { mutableStateOf(false) }
     var fullControlsVisible by remember { mutableStateOf(true) }
     var fullControlHeightDp by remember { mutableFloatStateOf(44f) }
@@ -180,6 +186,15 @@ private fun FrameCutScreen() {
             videoUri = uri
             videoTitle = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected video"
             status = "Loading video metadata…"
+        }
+    }
+
+    val cookiePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val imported = YouTubeCookies.importFromUri(context, uri)
+            youtubeSignedIn = YouTubeCookies.isSignedIn(context)
+            status = if (imported) "YouTube cookies imported. Tap Read YouTube link again."
+                else "That file does not look like a YouTube cookies.txt with a signed-in session."
         }
     }
 
@@ -399,22 +414,13 @@ private fun FrameCutScreen() {
 
     fun readYouTubeLink() {
         val url = youtubeUrl.trim()
-        val parsedUri = Uri.parse(url)
-        val host = parsedUri.host?.lowercase(Locale.US).orEmpty()
-        val scheme = parsedUri.scheme?.lowercase(Locale.US)
-
-        val validHost = host == "youtu.be" ||
-            host == "youtube.com" ||
-            host.endsWith(".youtube.com") ||
-            host == "youtube-nocookie.com" ||
-            host.endsWith(".youtube-nocookie.com")
-
-        if ((scheme != "https" && scheme != "http") || !validHost) {
+        if (!isValidYouTubeUrl(url)) {
             status = "Enter a valid YouTube watch, youtu.be, Shorts or Music link."
             return
         }
 
         isLoadingYouTube = true
+        youtubeMetadata = ""
         status = "Reading YouTube video information…"
 
         scope.launch {
@@ -423,11 +429,6 @@ private fun FrameCutScreen() {
 
                 if (preview.durationMs <= 0L) {
                     throw IllegalStateException("Video duration is unavailable.")
-                }
-                youtubeMetadata = try {
-                    YouTubeImport.loadMetadata(context, url)
-                } catch (metadataError: Exception) {
-                    "Extended metadata unavailable: " + (metadataError.message ?: metadataError.javaClass.simpleName)
                 }
 
                 player.setMediaSource(preview.mediaSource)
@@ -453,6 +454,14 @@ private fun FrameCutScreen() {
                 startText = formatTime(startMs)
                 endText = formatTime(endMs)
                 status = "YouTube preview ready • ${formatTime(durationMs)} • ${formatFps(frameRate)} fps"
+
+                launch {
+                    youtubeMetadata = try {
+                        YouTubeImport.loadMetadata(context, url)
+                    } catch (metadataError: Exception) {
+                        "Extended metadata unavailable: " + (metadataError.message ?: metadataError.javaClass.simpleName)
+                    }
+                }
             } catch (e: Exception) {
                 status = "Could not read YouTube link: ${e.message ?: e.javaClass.simpleName}"
             } finally {
@@ -462,47 +471,67 @@ private fun FrameCutScreen() {
     }
 
     fun downloadSelectedSection() {
-        if (!isRemotePreview) {
-            status = "Read a YouTube link before downloading a section."
+        val url = youtubeUrl.trim()
+        if (!isValidYouTubeUrl(url)) {
+            val msg = "Enter a valid YouTube watch, youtu.be, Shorts or Music link."
+            downloadStatus = msg
+            status = msg
             return
         }
 
-        val parsedStart = parseTime(startText) ?: startMs
-        val parsedEnd = parseTime(endText) ?: endMs
+        val parsedStart = (parseTime(startText) ?: startMs).coerceAtLeast(0L)
+        var parsedEnd = (parseTime(endText) ?: endMs).coerceAtLeast(0L)
 
-        if (parsedStart < 0L || parsedEnd <= parsedStart || parsedEnd > durationMs) {
-            status = "Invalid range. End must be after start and within the video duration."
+        if (isRemotePreview && durationMs > 0L) {
+            if (parsedEnd in (durationMs + 1L)..(durationMs + 1500L)) {
+                parsedEnd = durationMs
+            }
+            if (parsedStart < 0L || parsedEnd <= parsedStart || parsedEnd > durationMs) {
+                val msg = "Invalid range. End must be after start and within the video duration."
+                downloadStatus = msg
+                status = msg
+                return
+            }
+            val rangePrefs = context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE)
+            val rangeKey = "yt_" + youtubeRangeKey(url)
+            rangePrefs.edit().putLong(rangeKey + "_start", parsedStart).putLong(rangeKey + "_end", parsedEnd).apply()
+        } else if (parsedEnd > 0L && parsedEnd <= parsedStart) {
+            val msg = "Invalid range. End must be after start (or leave 00:00:00.000 for the full video)."
+            downloadStatus = msg
+            status = msg
             return
         }
-
-        val rangePrefs = context.getSharedPreferences("af_editor_ranges", android.content.Context.MODE_PRIVATE)
-        val rangeKey = "yt_" + youtubeRangeKey(youtubeUrl)
-        rangePrefs.edit().putLong(rangeKey + "_start", parsedStart).putLong(rangeKey + "_end", parsedEnd).apply()
 
         val processId = "AF_${System.currentTimeMillis()}"
         downloadProcessId = processId
         isDownloadingYouTube = true
         downloadProgress = 0f
-        status = "Preparing yt-dlp and FFmpeg…"
+        downloadStatus = "Preparing yt-dlp and FFmpeg…"
+        status = downloadStatus
 
         scope.launch {
             try {
                 val clip = YouTubeImport.downloadSection(
                     context = context,
-                    url = youtubeUrl.trim(),
+                    url = url,
                     startMs = parsedStart,
-                    endMs = parsedEnd,
+                    endMs = if (isRemotePreview && durationMs > 0L) parsedEnd else if (parsedEnd > parsedStart) parsedEnd else 0L,
                     outputName = outputName,
                     processId = processId,
                     maxHeight = qualityHeight,
                     subtitleLanguages = subtitleLanguages,
                     includeManualSubtitles = includeManualSubtitles,
-                    includeAutoSubtitles = includeAutoSubtitles
+                    includeAutoSubtitles = includeAutoSubtitles,
+                    totalDurationMs = if (isRemotePreview) durationMs else 0L
                 ) { progress, line ->
-                    scope.launch {
-                        downloadProgress = (progress / 100f).coerceIn(0f, 1f)
+                    mainHandler.post {
+                        if (progress >= 0f) {
+                            downloadProgress = (progress / 100f).coerceIn(0f, 1f)
+                        }
                         if (line.isNotBlank()) {
-                            status = line.takeLast(180)
+                            val clean = line.trim().takeLast(180)
+                            downloadStatus = clean
+                            status = clean
                         }
                     }
                 }
@@ -511,13 +540,18 @@ private fun FrameCutScreen() {
                 videoTitle = clip.displayName
                 isRemotePreview = false
                 downloadProgress = 1f
-                status = "Selected section saved to Downloads/AF/${clip.displayName}" +
+                val doneMsg = "Saved to Downloads/AF/${clip.displayName}" +
                     if (clip.subtitleNames.isNotEmpty()) " • Subtitles: " + clip.subtitleNames.joinToString() else ""
-                Toast.makeText(context, "Selected section downloaded", Toast.LENGTH_LONG).show()
+                downloadStatus = doneMsg
+                status = doneMsg
+                Toast.makeText(context, "YouTube download complete", Toast.LENGTH_LONG).show()
             } catch (e: YouTubeDownloadCancelledException) {
-                status = "YouTube section download cancelled."
+                downloadStatus = "YouTube download cancelled."
+                status = downloadStatus
             } catch (e: Exception) {
-                status = "YouTube download failed: ${e.message ?: e.javaClass.simpleName}"
+                val errMsg = "YouTube download failed: ${e.message ?: e.javaClass.simpleName}"
+                downloadStatus = errMsg
+                status = errMsg
             } finally {
                 isDownloadingYouTube = false
                 downloadProcessId = null
@@ -644,6 +678,37 @@ private fun FrameCutScreen() {
                     ) {
                         Text(if (isLoadingYouTube) "Reading YouTube link…" else "Read YouTube link")
                     }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { showYouTubeSignIn = true },
+                            enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (youtubeSignedIn) "Sign in again" else "Sign in to YouTube") }
+                        OutlinedButton(
+                            onClick = { cookiePicker.launch(arrayOf("*/*")) },
+                            enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Import cookies.txt") }
+                    }
+                    if (youtubeSignedIn) {
+                        OutlinedButton(
+                            onClick = {
+                                YouTubeCookies.clear(context)
+                                youtubeSignedIn = false
+                                status = "Signed out of YouTube."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Sign out of YouTube") }
+                    }
+                    Text(
+                        if (youtubeSignedIn)
+                            "Signed in. AF now uses your YouTube account for age-restricted videos and YouTube's bot check. Use a spare Google account: automated downloads can get an account restricted."
+                        else
+                            "Sign in so AF can open age-restricted videos and pass YouTube's bot check. Use a spare Google account.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Text(
                         "YTDLPDroid is the lightweight preview engine. The full yt-dlp + FFmpeg engine downloads the selected section in either mode. AF remembers this link and your download settings so the same job can be retried after reopening the app.",
@@ -826,15 +891,22 @@ private fun FrameCutScreen() {
                 }
             }
 
-            if (isRemotePreview) {
+            if (isRemotePreview || isValidYouTubeUrl(youtubeUrl)) {
                 Card {
                     Column(
                         Modifier.fillMaxWidth().padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("YouTube section download", fontWeight = FontWeight.Bold)
                         Text(
-                            "Only the selected time range is requested. FFmpeg re-encodes around the cut points for better boundary precision.",
+                            if (isRemotePreview) "YouTube section download" else "YouTube download",
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (isRemotePreview) {
+                                "Only the selected time range is requested. If remote stream cutting is unavailable, AF downloads and trims the clip locally."
+                            } else {
+                                "Download the full YouTube video directly, or tap Read YouTube link first to preview and pick a time range."
+                            },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -843,7 +915,13 @@ private fun FrameCutScreen() {
                             enabled = !isDownloadingYouTube && !isLoadingYouTube && !isExporting,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (isDownloadingYouTube) "Downloading selected section…" else "Download / resume selected section")
+                            Text(
+                                when {
+                                    isDownloadingYouTube -> "Downloading…"
+                                    isRemotePreview -> "Download / resume selected section"
+                                    else -> "Download YouTube video"
+                                }
+                            )
                         }
                         if (isDownloadingYouTube) {
                             Slider(
@@ -854,12 +932,20 @@ private fun FrameCutScreen() {
                             OutlinedButton(
                                 onClick = {
                                     downloadProcessId?.let { YouTubeImport.cancelDownload(it) }
-                                    status = "Cancelling YouTube download…"
+                                    downloadStatus = "Cancelling YouTube download…"
+                                    status = downloadStatus
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Cancel download")
                             }
+                        }
+                        if (downloadStatus.isNotBlank()) {
+                            Text(
+                                downloadStatus,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -908,6 +994,17 @@ private fun FrameCutScreen() {
             )
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showYouTubeSignIn) {
+        YouTubeSignInDialog(
+            onFinished = { savedCookies ->
+                showYouTubeSignIn = false
+                youtubeSignedIn = YouTubeCookies.isSignedIn(context)
+                status = if (savedCookies) "Signed in to YouTube. Tap Read YouTube link again."
+                    else "YouTube sign-in was not completed."
+            }
+        )
     }
 
     if (showEditorSettings) {
@@ -979,6 +1076,20 @@ private fun FrameCutScreen() {
             }
         }
     }
+}
+
+private fun isValidYouTubeUrl(raw: String): Boolean {
+    val url = raw.trim()
+    if (url.isEmpty()) return false
+    val parsedUri = Uri.parse(url)
+    val host = parsedUri.host?.lowercase(Locale.US).orEmpty()
+    val scheme = parsedUri.scheme?.lowercase(Locale.US)
+    val validHost = host == "youtu.be" ||
+        host == "youtube.com" ||
+        host.endsWith(".youtube.com") ||
+        host == "youtube-nocookie.com" ||
+        host.endsWith(".youtube-nocookie.com")
+    return (scheme == "https" || scheme == "http") && validHost
 }
 
 private fun youtubeRangeKey(url: String): String =
