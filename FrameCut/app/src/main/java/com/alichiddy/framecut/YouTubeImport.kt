@@ -126,69 +126,94 @@ object YouTubeImport {
         maxHeight: Int = 0
     ): YouTubePreview = withContext(Dispatchers.IO) {
         if (engine == "light") {
-            val result = getLightweightExtractor(context).extract(
-                url,
-                ExtractionOptions(
-                    maxVideoHeight = if (maxHeight <= 0) 4320 else maxHeight,
-                    preferH264 = true,
-                    preferOpusAudio = false,
-                    includeMuxedFallback = true
-                )
-            )
-            if (result.metadata.isLive) {
-                throw IllegalStateException("Live streams cannot be frame-trimmed.")
+            try {
+                loadLightPreview(context, url, maxHeight)
+            } catch (e: Exception) {
+                // The lightweight engine cannot sign in. When the user is signed in, retry with the
+                // full engine, which uses the saved YouTube cookies (age-restricted videos etc.).
+                if (YouTubeCookies.isSignedIn(context)) {
+                    Log.w("FrameCutYouTube", "Lightweight preview failed; retrying with full engine", e)
+                    loadFullPreview(context, url, maxHeight)
+                } else {
+                    throw e
+                }
             }
-            val headers = mapOf(
-                "Referer" to "https://www.youtube.com/",
-                "Origin" to "https://www.youtube.com"
+        } else {
+            loadFullPreview(context, url, maxHeight)
+        }
+    }
+
+    private suspend fun loadLightPreview(context: Context, url: String, maxHeight: Int): YouTubePreview {
+        val result = getLightweightExtractor(context).extract(
+            url,
+            ExtractionOptions(
+                maxVideoHeight = if (maxHeight <= 0) 4320 else maxHeight,
+                preferH264 = true,
+                preferOpusAudio = false,
+                includeMuxedFallback = true
             )
-            val dataSourceFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(result.streamUserAgent)
-                .setDefaultRequestProperties(headers)
-            val mediaFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
-            val videoStream = result.videoStream
-            val source: MediaSource = if (videoStream != null) {
-                MergingMediaSource(
-                    mediaFactory.createMediaSource(MediaItem.fromUri(videoStream.url)),
-                    mediaFactory.createMediaSource(MediaItem.fromUri(result.audioStream.url))
-                )
-            } else {
-                val muxedUrl = result.muxedStream?.url
-                    ?: throw IllegalStateException("No playable video stream was found.")
-                mediaFactory.createMediaSource(MediaItem.fromUri(muxedUrl))
-            }
-            YouTubePreview(
-                title = result.metadata.title,
-                durationMs = result.metadata.durationSeconds * 1000L,
-                frameRate = (videoStream?.fps ?: result.muxedStream?.fps ?: 30).toFloat(),
-                mediaSource = source
+        )
+        if (result.metadata.isLive) {
+            throw IllegalStateException("Live streams cannot be frame-trimmed.")
+        }
+        val headers = mapOf(
+            "Referer" to "https://www.youtube.com/",
+            "Origin" to "https://www.youtube.com"
+        )
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(result.streamUserAgent)
+            .setDefaultRequestProperties(headers)
+        val mediaFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
+        val videoStream = result.videoStream
+        val source: MediaSource = if (videoStream != null) {
+            MergingMediaSource(
+                mediaFactory.createMediaSource(MediaItem.fromUri(videoStream.url)),
+                mediaFactory.createMediaSource(MediaItem.fromUri(result.audioStream.url))
             )
         } else {
-            initializeFullEngine(context, includeFfmpeg = false)
-            val request = YoutubeDLRequest(url)
-                .addOption("--no-playlist")
-                .addOption("-f", formatSelector(maxHeight))
-            val info = YoutubeDL.getInstance().getInfo(request)
-            val streamUrl = info.url
-                ?: throw IllegalStateException("The full engine did not return a playable video URL.")
-            val dataSourceFactory = DefaultHttpDataSource.Factory()
-                .setDefaultRequestProperties(info.httpHeaders ?: emptyMap())
-            val source = ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(streamUrl))
-            YouTubePreview(
-                title = info.title ?: "YouTube video",
-                durationMs = info.duration.toLong() * 1000L,
-                frameRate = 30f,
-                mediaSource = source
-            )
+            val muxedUrl = result.muxedStream?.url
+                ?: throw IllegalStateException("No playable video stream was found.")
+            mediaFactory.createMediaSource(MediaItem.fromUri(muxedUrl))
         }
+        return YouTubePreview(
+            title = result.metadata.title,
+            durationMs = result.metadata.durationSeconds * 1000L,
+            frameRate = (videoStream?.fps ?: result.muxedStream?.fps ?: 30).toFloat(),
+            mediaSource = source
+        )
+    }
+
+    private suspend fun loadFullPreview(context: Context, url: String, maxHeight: Int): YouTubePreview {
+        initializeFullEngine(context, includeFfmpeg = false)
+        val cleanUrl = canonicalYouTubeUrl(url)
+        val cookies = cookiePath(context)
+        val info = withClientFallback(cookies != null) { client ->
+            val request = YoutubeDLRequest(cleanUrl)
+                .addOption("--no-playlist")
+                .addOption("-f", previewSelector(maxHeight))
+            if (cookies != null) request.addOption("--cookies", cookies)
+            if (client != null) request.addOption("--extractor-args", "youtube:player_client=" + client)
+            YoutubeDL.getInstance().getInfo(request)
+        }
+        val streamUrl = info.url
+            ?: throw IllegalStateException("The full engine did not return a playable video URL.")
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(info.httpHeaders ?: emptyMap())
+        val source = ProgressiveMediaSource.Factory(dataSourceFactory)
+            .createMediaSource(MediaItem.fromUri(streamUrl))
+        return YouTubePreview(
+            title = info.title ?: "YouTube video",
+            durationMs = info.duration.toLong() * 1000L,
+            frameRate = 30f,
+            mediaSource = source
+        )
     }
 
     suspend fun loadMetadata(context: Context, url: String): String = withContext(Dispatchers.IO) {
         initializeFullEngine(context, includeFfmpeg = false)
-        val info = YoutubeDL.getInstance().getInfo(
-            YoutubeDLRequest(url).addOption("--no-playlist")
-        )
+        val metadataRequest = YoutubeDLRequest(canonicalYouTubeUrl(url)).addOption("--no-playlist")
+        cookiePath(context)?.let { metadataRequest.addOption("--cookies", it) }
+        val info = YoutubeDL.getInstance().getInfo(metadataRequest)
         val lines = ArrayList<String>()
         fun add(label: String, value: String?) {
             if (!value.isNullOrBlank()) lines.add(label + ": " + value)
@@ -250,7 +275,7 @@ object YouTubeImport {
 
         try {
             runDownloadAttempts(
-                url = url.trim(),
+                url = canonicalYouTubeUrl(url),
                 startMs = startMs,
                 endMs = endMs,
                 outputTemplate = outputTemplate,
@@ -258,6 +283,7 @@ object YouTubeImport {
                 languageArg = languageArg,
                 includeManualSubtitles = includeManualSubtitles,
                 includeAutoSubtitles = includeAutoSubtitles,
+                cookiePath = cookiePath(context),
                 processId = processId,
                 onProgress = onProgress
             )
@@ -334,11 +360,66 @@ object YouTubeImport {
         }
     }
 
-    private fun formatSelector(maxHeight: Int): String {
-        if (maxHeight <= 0) return "bv*+ba/best"
-        val height = maxHeight.coerceIn(144, 4320)
-        return "bv*[height<=" + height + "]+ba/b[height<=" + height +
-            "]/best[height<=" + height + "]/best"
+    // The preview player needs ONE playable URL, so ask for a single combined audio+video file.
+    // (A merged video+audio selection has no top-level URL.) Downloads use their own selectors.
+    private fun previewSelector(maxHeight: Int): String {
+        val cap = if (maxHeight <= 0) "" else "[height<=" + maxHeight.coerceIn(144, 4320) + "]"
+        return "b" + cap + "[vcodec!^=av01]/b" + cap + "/b"
+    }
+
+    // Strips tracking parameters and mobile/shorts/embed variants down to a plain watch URL.
+    private fun canonicalYouTubeUrl(url: String): String {
+        val trimmed = url.trim()
+        return try {
+            val uri = Uri.parse(trimmed)
+            val host = uri.host?.lowercase(Locale.US).orEmpty()
+            val segments = uri.pathSegments
+            val id: String? = when {
+                host == "youtu.be" -> segments.firstOrNull()
+                uri.getQueryParameter("v") != null -> uri.getQueryParameter("v")
+                segments.size >= 2 &&
+                    (segments[0] == "shorts" || segments[0] == "embed" || segments[0] == "live") -> segments[1]
+                else -> null
+            }
+            if (id != null && Regex("[A-Za-z0-9_-]{11}").matches(id)) {
+                "https://www.youtube.com/watch?v=" + id
+            } else {
+                trimmed
+            }
+        } catch (_: Exception) {
+            trimmed
+        }
+    }
+
+    private fun cookiePath(context: Context): String? =
+        if (YouTubeCookies.isSignedIn(context)) YouTubeCookies.cookieFile(context).absolutePath else null
+
+    private fun isBotWall(e: Exception): Boolean {
+        val text = e.message ?: return false
+        return text.contains("not a bot", ignoreCase = true) ||
+            text.contains("Sign in to confirm", ignoreCase = true)
+    }
+
+    // YouTube applies its "confirm you're not a bot" check differently per client. When the default
+    // client is blocked, try the clients that do not need a proof-of-origin token, one at a time.
+    private fun <T> withClientFallback(signedIn: Boolean, block: (String?) -> T): T {
+        val clients = if (signedIn) listOf<String?>(null)
+            else listOf<String?>(null, "tv", "web_embedded", "android_vr")
+        var firstError: Exception? = null
+        for (client in clients) {
+            try {
+                return block(client)
+            } catch (e: Exception) {
+                if (!isBotWall(e)) throw e
+                if (firstError == null) firstError = e
+                Log.w("FrameCutYouTube", "YouTube bot check on client " + (client ?: "default"), e)
+            }
+        }
+        val summary = firstError?.let { summarizeError(it) } ?: "YouTube refused the request."
+        throw IllegalStateException(
+            summary + " (Also tried the tv, web_embedded and android_vr clients. " +
+                "Turn off any VPN or private DNS, or try another network.)"
+        )
     }
 
     // Highest quality first, but never AV1: the bundled FFmpeg may be unable to decode it and it is
@@ -364,7 +445,8 @@ object YouTubeImport {
     private data class DownloadPlan(
         val label: String,
         val format: String,
-        val preciseCut: Boolean
+        val preciseCut: Boolean,
+        val clients: String? = null
     )
 
     private fun buildDownloadRequest(
@@ -375,7 +457,8 @@ object YouTubeImport {
         plan: DownloadPlan,
         languageArg: String,
         includeManualSubtitles: Boolean,
-        includeAutoSubtitles: Boolean
+        includeAutoSubtitles: Boolean,
+        cookiePath: String?
     ): YoutubeDLRequest {
         val request = YoutubeDLRequest(url)
             .addOption("--no-playlist")
@@ -383,7 +466,9 @@ object YouTubeImport {
             .addOption("--no-mtime")
             .addOption("--continue")
             .addOption("--download-sections", "*" + formatSectionTime(startMs) + "-" + formatSectionTime(endMs))
+        if (cookiePath != null) request.addOption("--cookies", cookiePath)
         if (plan.preciseCut) request.addOption("--force-keyframes-at-cuts")
+        if (plan.clients != null) request.addOption("--extractor-args", "youtube:player_client=" + plan.clients)
         request.addOption("-f", plan.format)
         request.addOption("--merge-output-format", "mp4")
         request.addOption("-o", outputTemplate)
@@ -409,20 +494,33 @@ object YouTubeImport {
         languageArg: String,
         includeManualSubtitles: Boolean,
         includeAutoSubtitles: Boolean,
+        cookiePath: String?,
         processId: String,
         onProgress: (Float, String) -> Unit
     ) {
-        val plans = listOf(
+        val allPlans = listOf(
             DownloadPlan("precise cut", downloadFormatSelector(maxHeight), true),
             DownloadPlan("fast keyframe cut", downloadFormatSelector(maxHeight), false),
-            DownloadPlan("H.264 compatibility mode", compatibleFormatSelector(maxHeight), false)
+            DownloadPlan("H.264 compatibility mode", compatibleFormatSelector(maxHeight), false),
+            DownloadPlan("tv client", downloadFormatSelector(maxHeight), true, "tv"),
+            DownloadPlan("web_embedded client", downloadFormatSelector(maxHeight), true, "web_embedded"),
+            DownloadPlan("android_vr client", downloadFormatSelector(maxHeight), false, "android_vr")
         )
+        // When signed in, the account cookies are used with the default client; the other clients
+        // do not support cookies, so they are only worth trying when signed out.
+        val plans = if (cookiePath != null) allPlans.filter { it.clients == null } else allPlans
         val failures = ArrayList<String>()
-        for ((index, plan) in plans.withIndex()) {
-            if (index > 0) onProgress(0f, "Retrying: " + plan.label + "…")
+        val blockedClients = HashSet<String>()
+        var attempted = 0
+        for (plan in plans) {
+            val clientKey = plan.clients ?: "default"
+            // A bot check is about the client, not the format: do not retry formats on the same client.
+            if (blockedClients.contains(clientKey)) continue
+            if (attempted > 0) onProgress(0f, "Retrying: " + plan.label + "…")
+            attempted++
             val request = buildDownloadRequest(
                 url, startMs, endMs, outputTemplate, plan,
-                languageArg, includeManualSubtitles, includeAutoSubtitles
+                languageArg, includeManualSubtitles, includeAutoSubtitles, cookiePath
             )
             try {
                 YoutubeDL.getInstance().execute(request, processId, false) { progress, _, line ->
@@ -434,16 +532,20 @@ object YouTubeImport {
             } catch (e: Exception) {
                 Log.w("FrameCutYouTube", "Download attempt failed (" + plan.label + ")", e)
                 failures.add(plan.label + ": " + summarizeError(e))
+                if (isBotWall(e)) blockedClients.add(clientKey)
             }
         }
-        throw IllegalStateException("All download methods failed. " + failures.joinToString(" | "))
+        val hint = if (blockedClients.isNotEmpty())
+            " YouTube is asking this connection to prove it is not a bot: turn off any VPN or private DNS, or try another network."
+        else ""
+        throw IllegalStateException("All download methods failed. " + failures.joinToString(" | ") + hint)
     }
 
     private fun summarizeError(e: Exception): String {
         val text = (e.message ?: e.javaClass.simpleName).trim()
         val lines = text.lines()
         val errorLine = lines.lastOrNull { it.contains("ERROR", ignoreCase = true) }
-        return (errorLine ?: lines.lastOrNull { it.isNotBlank() } ?: text).trim().take(260)
+        return (errorLine ?: lines.lastOrNull { it.isNotBlank() } ?: text).trim().take(200)
     }
 
     fun cancelDownload(processId: String) {
