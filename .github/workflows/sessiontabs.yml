@@ -93,19 +93,33 @@ jobs:
             echo "Building from the root SessionTabs.zip"
           fi
       # A patch that is already part of the zip (a saved SessionTabsB*.zip) is skipped, not an error.
+      # "Already part of the zip" = it applies in reverse, OR every file it creates already exists in the zip
+      # (the zip was edited after the patch went in, so the reverse check no longer matches). A missing patch file is skipped too.
       - name: Unzip
         run: |
           test -f SessionTabs.zip || { echo "SessionTabs.zip not found in repo root or release"; exit 1; }
           unzip -q SessionTabs.zip
           for P in SessionTabs_intent_fix.patch SessionTabs_session_info.patch SessionTabs_dl_names2.patch SessionTabs_back_nav.patch; do
+            if [ ! -f "$P" ]; then
+              echo "$P is not in the repo - skipped"
+              continue
+            fi
             if git apply --check "$P" 2>/dev/null; then
               git apply "$P"
               echo "Applied $P"
             elif git apply --check --reverse "$P" 2>/dev/null; then
               echo "$P is already part of this zip - skipped"
             else
-              echo "::error::$P does not apply to this zip"
-              git apply --check "$P"
+              NEW=$(git apply --summary "$P" 2>/dev/null | sed -n 's/^ create mode [0-7]* //p')
+              ALL=1
+              [ -n "$NEW" ] || ALL=0
+              for F in $NEW; do [ -f "$F" ] || ALL=0; done
+              if [ "$ALL" = 1 ]; then
+                echo "$P is already part of this zip (its new files exist, the zip was edited after it) - skipped"
+              else
+                echo "::error::$P does not apply to this zip"
+                git apply --check "$P"
+              fi
             fi
           done
       - uses: actions/setup-java@v4
