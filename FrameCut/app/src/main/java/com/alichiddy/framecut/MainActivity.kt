@@ -158,6 +158,8 @@ private fun FrameCutScreen() {
     var youtubeMetadata by remember { mutableStateOf("") }
     var showVideoDetails by remember { mutableStateOf(false) }
     var showEditorSettings by remember { mutableStateOf(false) }
+    var showYouTubeSignIn by remember { mutableStateOf(false) }
+    var youtubeSignedIn by remember { mutableStateOf(YouTubeCookies.isSignedIn(context)) }
     var fullScreen by remember { mutableStateOf(false) }
     var fullControlsVisible by remember { mutableStateOf(true) }
     var fullControlHeightDp by remember { mutableFloatStateOf(44f) }
@@ -180,6 +182,15 @@ private fun FrameCutScreen() {
             videoUri = uri
             videoTitle = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected video"
             status = "Loading video metadata…"
+        }
+    }
+
+    val cookiePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val imported = YouTubeCookies.importFromUri(context, uri)
+            youtubeSignedIn = YouTubeCookies.isSignedIn(context)
+            status = if (imported) "YouTube cookies imported. Tap Read YouTube link again."
+                else "That file does not look like a YouTube cookies.txt with a signed-in session."
         }
     }
 
@@ -645,6 +656,37 @@ private fun FrameCutScreen() {
                         Text(if (isLoadingYouTube) "Reading YouTube link…" else "Read YouTube link")
                     }
 
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { showYouTubeSignIn = true },
+                            enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (youtubeSignedIn) "Sign in again" else "Sign in to YouTube") }
+                        OutlinedButton(
+                            onClick = { cookiePicker.launch(arrayOf("*/*")) },
+                            enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Import cookies.txt") }
+                    }
+                    if (youtubeSignedIn) {
+                        OutlinedButton(
+                            onClick = {
+                                YouTubeCookies.clear(context)
+                                youtubeSignedIn = false
+                                status = "Signed out of YouTube."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Sign out of YouTube") }
+                    }
+                    Text(
+                        if (youtubeSignedIn)
+                            "Signed in. AF now uses your YouTube account for age-restricted videos and YouTube's bot check. Use a spare Google account: automated downloads can get an account restricted."
+                        else
+                            "Sign in so AF can open age-restricted videos and pass YouTube's bot check. Use a spare Google account.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
                     Text(
                         "YTDLPDroid is the lightweight preview engine. The full yt-dlp + FFmpeg engine downloads the selected section in either mode. AF remembers this link and your download settings so the same job can be retried after reopening the app.",
                         fontSize = 12.sp,
@@ -908,6 +950,17 @@ private fun FrameCutScreen() {
             )
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showYouTubeSignIn) {
+        YouTubeSignInDialog(
+            onFinished = { savedCookies ->
+                showYouTubeSignIn = false
+                youtubeSignedIn = YouTubeCookies.isSignedIn(context)
+                status = if (savedCookies) "Signed in to YouTube. Tap Read YouTube link again."
+                    else "YouTube sign-in was not completed."
+            }
+        )
     }
 
     if (showEditorSettings) {
