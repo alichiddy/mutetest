@@ -25,12 +25,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -55,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,7 +67,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -163,6 +169,8 @@ private fun FrameCutScreen() {
     var showVideoDetails by remember { mutableStateOf(false) }
     var showEditorSettings by remember { mutableStateOf(false) }
     var showYouTubeSignIn by remember { mutableStateOf(false) }
+    val logLines = remember { mutableStateListOf<String>() }
+    var logExpanded by remember { mutableStateOf(true) }
     var youtubeSignedIn by remember { mutableStateOf(YouTubeCookies.isSignedIn(context)) }
     var fullScreen by remember { mutableStateOf(false) }
     var fullControlsVisible by remember { mutableStateOf(true) }
@@ -197,6 +205,27 @@ private fun FrameCutScreen() {
                 else "That file does not look like a YouTube cookies.txt with a signed-in session."
         }
     }
+
+    fun appendLog(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val line = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date()) + "  " + clean
+        // yt-dlp prints dozens of progress lines; keep only the latest one of a run.
+        val isProgress = clean.startsWith("[download]") && clean.contains("%")
+        if (isProgress && logLines.isNotEmpty() && logLines.last().contains("[download]") && logLines.last().contains("%")) {
+            logLines[logLines.size - 1] = line
+        } else {
+            logLines.add(line)
+        }
+        while (logLines.size > 400) logLines.removeAt(0)
+    }
+
+    DisposableEffect(Unit) {
+        YouTubeImport.logSink = { line -> mainHandler.post { appendLog(line) } }
+        onDispose { YouTubeImport.logSink = null }
+    }
+
+    LaunchedEffect(status) { appendLog(status) }
 
     fun seekTo(ms: Long) {
         val bounded = ms.coerceIn(0L, durationMs.coerceAtLeast(0L))
@@ -459,11 +488,14 @@ private fun FrameCutScreen() {
                     youtubeMetadata = try {
                         YouTubeImport.loadMetadata(context, url)
                     } catch (metadataError: Exception) {
-                        "Extended metadata unavailable: " + (metadataError.message ?: metadataError.javaClass.simpleName)
+                        val metadataText = metadataError.message ?: metadataError.javaClass.simpleName
+                        appendLog("Metadata failed:\n" + metadataText)
+                        "Extended metadata unavailable: " + metadataText
                     }
                 }
             } catch (e: Exception) {
-                status = "Could not read YouTube link: ${e.message ?: e.javaClass.simpleName}"
+                appendLog("ERROR while reading the link:\n" + (e.message ?: e.javaClass.simpleName))
+                status = "Could not read YouTube link. The full error is in the status log at the top."
             } finally {
                 isLoadingYouTube = false
             }
@@ -550,6 +582,7 @@ private fun FrameCutScreen() {
                 status = downloadStatus
             } catch (e: Exception) {
                 val errMsg = "YouTube download failed: ${e.message ?: e.javaClass.simpleName}"
+                appendLog("ERROR during the download:\n" + (e.message ?: e.javaClass.simpleName))
                 downloadStatus = errMsg
                 status = errMsg
             } finally {
@@ -559,9 +592,58 @@ private fun FrameCutScreen() {
         }
     }
 
+    val logScroll = rememberScrollState()
+    LaunchedEffect(logLines.size, logExpanded) {
+        delay(40L)
+        logScroll.scrollTo(logScroll.maxValue)
+    }
+    val logReport = buildLogHeader(
+        context, previewEngine, qualityHeight, subtitleLanguages,
+        includeManualSubtitles, includeAutoSubtitles, youtubeUrl, isRemotePreview, videoUri != null
+    ) + "\n\n" + logLines.joinToString("\n")
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+      Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // The status log is pinned above the scrolling page so it stays visible while you use the buttons.
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Status log", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE
+                        ) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AF status log", logReport))
+                        Toast.makeText(context, "Log copied", Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy") }
+                    TextButton(onClick = { logExpanded = !logExpanded }) {
+                        Text(if (logExpanded) "\u25B2" else "\u25BC")
+                    }
+                }
+                if (logExpanded) {
+                    Box(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(logScroll)) {
+                        SelectionContainer {
+                            Text(logReport, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                } else {
+                    Text(
+                        logLines.lastOrNull().orEmpty(),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        }
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -616,14 +698,14 @@ private fun FrameCutScreen() {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         OutlinedButton(
-                            onClick = { previewEngine = "light"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply() },
+                            onClick = { previewEngine = "light"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply(); appendLog("Preview engine setting: Lightweight (YTDLPDroid)") },
                             enabled = !isLoadingYouTube,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(if (previewEngine == "light") "✓ Lightweight" else "Lightweight")
                         }
                         OutlinedButton(
-                            onClick = { previewEngine = "full"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply() },
+                            onClick = { previewEngine = "full"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply(); appendLog("Preview engine setting: Full yt-dlp") },
                             enabled = !isLoadingYouTube,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -986,7 +1068,6 @@ private fun FrameCutScreen() {
             }
 
             Divider()
-            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             Text(
                 "YouTube downloads require the full yt-dlp + FFmpeg engine. Frame timing is estimated for variable-frame-rate videos. Only download videos you have permission to use.",
                 fontSize = 12.sp,
@@ -994,6 +1075,7 @@ private fun FrameCutScreen() {
             )
             Spacer(Modifier.height(16.dp))
         }
+      }
     }
 
     if (showYouTubeSignIn) {
@@ -1076,6 +1158,46 @@ private fun FrameCutScreen() {
             }
         }
     }
+}
+
+// Names the exact source this build was made from, so an error report shows which code is installed.
+private const val AF_SOURCE_TAG = "Gemini patch + YouTube sign-in merge, status log"
+
+@Suppress("DEPRECATION")
+private fun appVersionLabel(context: android.content.Context): String =
+    try {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        "AF " + (info.versionName ?: "?") + " (build " + info.longVersionCode + ")"
+    } catch (_: Exception) {
+        "AF (version unknown)"
+    }
+
+private fun buildLogHeader(
+    context: android.content.Context,
+    previewEngine: String,
+    qualityHeight: Int,
+    subtitleLanguages: String,
+    manualSubs: Boolean,
+    autoSubs: Boolean,
+    youtubeUrl: String,
+    isRemotePreview: Boolean,
+    hasLocalVideo: Boolean
+): String {
+    val engineName = if (previewEngine == "full") "Full yt-dlp" else "Lightweight (YTDLPDroid)"
+    return appVersionLabel(context) + " - " + AF_SOURCE_TAG + "\n" +
+        "Android " + android.os.Build.VERSION.RELEASE + " (SDK " + android.os.Build.VERSION.SDK_INT + "), " +
+        android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + "\n" +
+        "Preview engine setting: " + engineName + "\n" +
+        "Last preview used: " + YouTubeImport.lastPreviewEngine() + "\n" +
+        "Downloads use: Full yt-dlp + FFmpeg (always)\n" +
+        YouTubeImport.engineSummary(context) + "\n" +
+        "YouTube sign-in: " + (if (YouTubeCookies.isSignedIn(context)) "yes" else "no") + "\n" +
+        "Quality: " + (if (qualityHeight <= 0) "best" else qualityHeight.toString() + "p") +
+        " | Subtitles: " + subtitleLanguages.trim().ifBlank { "en" } +
+        " (manual " + (if (manualSubs) "on" else "off") + ", auto " + (if (autoSubs) "on" else "off") + ")\n" +
+        "Source: " + (if (isRemotePreview) "YouTube preview" else if (hasLocalVideo) "local video" else "none loaded") + "\n" +
+        "URL: " + youtubeUrl.trim().ifBlank { "(none)" } + "\n" +
+        "--------------------"
 }
 
 private fun isValidYouTubeUrl(raw: String): Boolean {
