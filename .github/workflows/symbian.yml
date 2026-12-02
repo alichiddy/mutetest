@@ -1,0 +1,24 @@
+name: Build Symbian SIS
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  sis:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the project zip if the repo holds one
+        run: |
+          zip=$(ls Browser808*.zip 2>/dev/null | head -1 || true)
+          if [ -n "$zip" ]; then mkdir -p _src && unzip -q -o "$zip" -d _src; fi
+      - name: Build Browser808.sis
+        run: |
+          pro=$(find . -name Browser808.pro | head -1)
+          dir=$(dirname "$pro")
+          chmod +x "$dir/build-symbian.sh"
+          "$dir/build-symbian.sh"
+          echo "SIS_DIR=$dir" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Browser808-sis
+          path: ${{ env.SIS_DIR }}/Browser808.sis
