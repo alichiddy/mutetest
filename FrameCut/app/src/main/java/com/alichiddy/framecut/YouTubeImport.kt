@@ -63,12 +63,38 @@ object YouTubeImport {
     @Volatile private var ytDlpUpdateChecked = false
     @Volatile private var ffmpegInitialized = false
     @Volatile private var cachedYtDlpVersion: String? = null
+    @Volatile private var cachedPythonLabel: String? = null
+    @Volatile private var lastPreviewEngineLabel: String = "no preview read yet"
     private var lightweightExtractor: YTDLPDroid? = null
     // yt-dlp rewrites the cookies file when it exits, so two yt-dlp runs must not overlap while signed in
     // (the metadata read starts in the background right after the preview).
     private val cookieJarLock = Any()
     private val cancelledIds = Collections.synchronizedSet(HashSet<String>())
     private val activeTransformers = ConcurrentHashMap<String, Transformer>()
+
+    /** Receives every engine event as one line; the screen shows them in its status log. */
+    @Volatile var logSink: ((String) -> Unit)? = null
+
+    private fun log(message: String) {
+        Log.i("FrameCutYouTube", message)
+        runCatching { logSink?.invoke(message) }
+    }
+
+    /** The yt-dlp version found on the last engine start, or null if the full engine has not started yet. */
+    fun ytDlpVersionOrNull(): String? = cachedYtDlpVersion
+
+    /** Which engine produced the last preview (Lightweight, Full, or Full after the Lightweight engine failed). */
+    fun lastPreviewEngine(): String = lastPreviewEngineLabel
+
+    /** Engine facts for the log header; reads only values that are already known. */
+    fun engineSummary(context: Context): String {
+        val quickJs = File(context.applicationInfo.nativeLibraryDir, "libqjs.so").isFile
+        return "yt-dlp: " + (cachedYtDlpVersion ?: "not started yet") +
+            " | Python: " + (cachedPythonLabel ?: "unknown") + "\n" +
+            "QuickJS runtime: " + (if (quickJs) "present" else "missing") +
+            " | FFmpeg: " + (if (ffmpegInitialized) "started" else "not started yet") +
+            " | Lightweight extractor: " + (if (lightweightExtractor != null) "created" else "not created yet")
+    }
 
     @Synchronized
     fun initializeFullEngine(context: Context, includeFfmpeg: Boolean) {
@@ -78,6 +104,7 @@ object YouTubeImport {
             downloaderInitialized = true
         }
         val pythonVersion = detectBundledPythonVersion(appContext)
+        cachedPythonLabel = pythonVersion?.let { it.first.toString() + "." + it.second }
         if (!ytDlpUpdateChecked) {
             val probeVersion = detectYtDlpVersion(appContext)
             if (probeVersion == null) {
@@ -104,11 +131,14 @@ object YouTubeImport {
                 val updateStatus = YoutubeDL.getInstance().updateYoutubeDL(appContext, updateChannel)
                 ytDlpUpdateChecked = true
                 Log.i("FrameCutYouTube", "yt-dlp update check complete: $updateStatus; Python=$pythonVersion")
+                log("Full engine: yt-dlp update check finished (" + updateStatus + ")")
             } catch (e: Throwable) {
                 // Keep the bundled version usable offline; retry the update on the next engine use.
                 Log.w("FrameCutYouTube", "Could not update yt-dlp; continuing with bundled version", e)
+                log("Full engine: could not update yt-dlp (" + (e.message ?: e.javaClass.simpleName) + "); using the bundled version")
             }
             cachedYtDlpVersion = detectYtDlpVersion(appContext)
+            log("Full engine ready: yt-dlp " + (cachedYtDlpVersion ?: "unknown") + ", Python " + (cachedPythonLabel ?: "unknown"))
         }
         if (includeFfmpeg && !ffmpegInitialized) {
             FFmpeg.getInstance().init(appContext)
@@ -212,15 +242,25 @@ object YouTubeImport {
         maxHeight: Int = 0
     ): YouTubePreview = withContext(Dispatchers.IO) {
         if (engine == "light") {
+            log("Preview: trying the Lightweight engine (YTDLPDroid)")
             try {
-                loadLightPreview(context, url, maxHeight)
+                val preview = loadLightPreview(context, url, maxHeight)
+                lastPreviewEngineLabel = "Lightweight (YTDLPDroid)"
+                log("Preview: the Lightweight engine worked")
+                preview
             } catch (e: Exception) {
                 if (e.message?.contains("Live streams", ignoreCase = true) == true) throw e
                 Log.w("FrameCutYouTube", "Lightweight preview failed; falling back to full engine", e)
-                loadFullPreview(context, url, maxHeight)
+                log("Preview: the Lightweight engine failed (" + summarizeError(e.message) + "); falling back to the Full yt-dlp engine")
+                val preview = loadFullPreview(context, url, maxHeight)
+                lastPreviewEngineLabel = "Full yt-dlp (the Lightweight engine failed first)"
+                preview
             }
         } else {
-            loadFullPreview(context, url, maxHeight)
+            log("Preview: using the Full yt-dlp engine")
+            val preview = loadFullPreview(context, url, maxHeight)
+            lastPreviewEngineLabel = "Full yt-dlp"
+            preview
         }
     }
 
@@ -268,6 +308,7 @@ object YouTubeImport {
         initializeFullEngine(context, includeFfmpeg = false)
         val cleanUrl = canonicalYouTubeUrl(url)
         val cookies = cookiePath(context)
+        log("Full engine: reading " + cleanUrl + " | signed in: " + (if (cookies != null) "yes" else "no"))
         val info = withClientFallback(signedIn = cookies != null) { client ->
             val request = YoutubeDLRequest(cleanUrl)
                 .addOption("--no-playlist")
@@ -296,6 +337,8 @@ object YouTubeImport {
             )
         ) ?: formats.firstOrNull { !it.url.isNullOrBlank() && !it.vcodec.isNullOrBlank() && it.vcodec != "none" }
 
+        log("Full engine: " + formats.size + " formats found; chosen video: " +
+            (chosenVideo?.let { "" + it.height + "p " + it.ext + " " + it.vcodec } ?: "none"))
         val source: MediaSource = if (chosenVideo != null && !chosenVideo.url.isNullOrBlank()) {
             val hasMuxedAudio = !chosenVideo.acodec.isNullOrBlank() && chosenVideo.acodec != "none"
             if (hasMuxedAudio) {
@@ -338,6 +381,7 @@ object YouTubeImport {
             .addOption("--no-playlist")
             .apply { applyRuntimeOptions(context, this, enableJsRuntime = true) }
         cookiePath(context)?.let { request.addOption("--cookies", it) }
+        log("Metadata: loading extended video details | signed in: " + (if (YouTubeCookies.isSignedIn(context)) "yes" else "no"))
         val info = synchronized(cookieJarLock) { YoutubeDL.getInstance().getInfo(request) }
         val lines = ArrayList<String>()
         fun add(label: String, value: String?) {
@@ -410,6 +454,10 @@ object YouTubeImport {
         val cookies = cookiePath(context)
         val signedIn = cookies != null
         val requestUrl = canonicalYouTubeUrl(url)
+        log("Download: " +
+            (if (hasSection) "section " + formatSectionTime(startMs) + " to " + formatSectionTime(endMs) else "whole video") +
+            " | quality: " + (if (maxHeight <= 0) "best" else maxHeight.toString() + "p") +
+            " | signed in: " + (if (signedIn) "yes" else "no") + " | " + requestUrl)
 
         val subtitleExtensions = setOf("vtt", "srt", "ass", "ssa", "lrc", "ttml")
         val ignoredExtensions = setOf("json", "txt", "jpg", "webp", "png", "part", "ytdl", "tmp")
@@ -502,6 +550,8 @@ object YouTubeImport {
             while (index < clients.size) {
                 val client = clients[index]
                 if (index > 0) onProgress(0f, "YouTube asked for sign-in; retrying with the " + client + " client…")
+                log("Download: yt-dlp attempt with client " + (client ?: "default") +
+                    (if (includeJsRuntime) " (QuickJS runtime options on)" else " (runtime options off)"))
                 try {
                     runYtDlp(buildRequest(template, selector, includeContinue, includeSection, includeJsRuntime, client))
                     return
@@ -514,10 +564,12 @@ object YouTubeImport {
                         (text.contains("js-runtimes") || text.contains("remote-components"))
                     ) {
                         // An older yt-dlp without --js-runtimes/--remote-components: retry without them.
+                        log("Download: this yt-dlp has no --js-runtimes/--remote-components; retrying without them")
                         includeJsRuntime = false
                         continue
                     }
                     if (isSignInWall(text)) {
+                        log("Download: client " + (client ?: "default") + " hit the YouTube sign-in wall")
                         if (firstWall == null) firstWall = summarizeError(text)
                         index++
                         continue
@@ -581,6 +633,7 @@ object YouTubeImport {
                     jobDirectory.listFiles()?.forEach { f ->
                         if (f.isFile && f.name.startsWith(safeName)) f.delete()
                     }
+                    log("Download: the stream section cut failed (" + summarizeError(sectionError?.message) + "); downloading the whole video to trim it locally")
                     onProgress(0f, "Stream section cut failed; downloading video to trim locally…")
                     val fullPrefix = "full_$safeName"
                     val fullTemplate = File(jobDirectory, "$fullPrefix.%(ext)s").absolutePath
@@ -593,6 +646,7 @@ object YouTubeImport {
                     val fullMedia = findMediaFile(fullPrefix) ?: throw (sectionError ?: IllegalStateException(
                         "The downloader did not produce a finished video."
                     ))
+                    log("Download: trimming locally with Media3 Transformer")
                     onProgress(95f, "Trimming selected section locally…")
                     val trimmedFile = File(jobDirectory, "$safeName.mp4")
                     trimLocalVideoWithTransformer(
@@ -637,6 +691,7 @@ object YouTubeImport {
                 }
 
             val displayName = mediaFile.name
+            log("Download: saved " + displayName + " to Downloads/AF")
             jobDirectory.deleteRecursively()
             DownloadedYouTubeClip(outputUri, displayName, subtitleNames)
         } finally {
@@ -786,11 +841,18 @@ object YouTubeImport {
             if (signedIn) listOf<String?>(null) else listOf<String?>(null, "tv", "web_embedded", "android_vr")
         var firstError: Exception? = null
         for (client in clients) {
+            log("Full engine: trying client " + (client ?: "default"))
             try {
-                return block(client)
+                val result = block(client)
+                log("Full engine: client " + (client ?: "default") + " worked")
+                return result
             } catch (e: Exception) {
-                if (!isSignInWall(e.message)) throw e
+                if (!isSignInWall(e.message)) {
+                    log("Full engine: client " + (client ?: "default") + " failed: " + summarizeError(e.message))
+                    throw e
+                }
                 if (firstError == null) firstError = e
+                log("Full engine: client " + (client ?: "default") + " hit the YouTube sign-in wall")
                 Log.w("FrameCutYouTube", "YouTube sign-in wall on client " + (client ?: "default"), e)
             }
         }

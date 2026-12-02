@@ -12,6 +12,9 @@
 # Preserve these classes so R8 cannot rename, merge, or otherwise rewrite that registry.
 -keep class org.apache.commons.compress.archivers.zip.** { *; }
 -keep class org.apache.commons.** { *; }
+# commons-compress references the optional XZ for Java library (org.tukaani.xz), which AF does not bundle.
+# Keeping all commons classes makes R8 report those references as missing classes, so silence them.
+-dontwarn org.tukaani.xz.**
 
 -keepclasseswithmembernames class * {
     native <methods>;
