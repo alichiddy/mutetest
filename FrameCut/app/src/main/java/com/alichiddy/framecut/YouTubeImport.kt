@@ -106,15 +106,12 @@ object YouTubeImport {
         val pythonVersion = detectBundledPythonVersion(appContext)
         cachedPythonLabel = pythonVersion?.let { it.first.toString() + "." + it.second }
         if (!ytDlpUpdateChecked) {
-            val probeVersion = detectYtDlpVersion(appContext)
-            if (probeVersion == null) {
-                // Recover if an earlier run cached a yt-dlp build incompatible with the bundled Python.
-                runCatching {
-                    File(appContext.noBackupFilesDir, YoutubeDL.baseName).deleteRecursively()
-                    appContext.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
-                        .edit().clear().apply()
-                    YoutubeDL.getInstance().init(appContext)
-                }
+            // The first version of this step deleted the whole youtubedl-android folder whenever this probe
+            // returned nothing. The library's init() does not extract again once it has started, so that
+            // removed Python's libraries (libandroid-support.so) and broke every later yt-dlp run. The
+            // probe can fail for harmless reasons, so it now only writes a log line.
+            if (detectYtDlpVersion(appContext) == null) {
+                log("Full engine: the yt-dlp version probe returned nothing (the library's own files are left untouched)")
             }
             try {
                 // yt-dlp 2026.10.26+ requires Python 3.11. The bundled runtime is
