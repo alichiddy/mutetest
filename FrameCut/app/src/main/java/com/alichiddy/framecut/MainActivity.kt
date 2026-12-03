@@ -1,4 +1,3 @@
-
 package a.f
 
 import android.content.ContentValues
@@ -74,6 +73,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FastForward
@@ -151,7 +171,7 @@ private fun FrameCutScreen() {
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var transformer by remember { mutableStateOf<Transformer?>(null) }
-    var directUrl by remember { mutableStateOf("") }
+    var linkInput by remember { mutableStateOf(settingsPrefs.getString("link_input", null) ?: settingsPrefs.getString("youtube_url", "") ?: "") }
     var youtubeUrl by remember { mutableStateOf(settingsPrefs.getString("youtube_url", "") ?: "") }
     var previewEngine by remember { mutableStateOf(settingsPrefs.getString("preview_engine", "light") ?: "light") }
     var isRemotePreview by remember { mutableStateOf(false) }
@@ -170,7 +190,9 @@ private fun FrameCutScreen() {
     var showEditorSettings by remember { mutableStateOf(false) }
     var showYouTubeSignIn by remember { mutableStateOf(false) }
     val logLines = remember { mutableStateListOf<String>() }
-    var logExpanded by remember { mutableStateOf(true) }
+    var showYouTubeOptions by remember { mutableStateOf(false) }
+    var showMoreTools by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
     var youtubeSignedIn by remember { mutableStateOf(YouTubeCookies.isSignedIn(context)) }
     var fullScreen by remember { mutableStateOf(false) }
     var fullControlsVisible by remember { mutableStateOf(true) }
@@ -243,7 +265,26 @@ private fun FrameCutScreen() {
     }
 
     DisposableEffect(player) {
-        onDispose { player.release() }
+        val playerListener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                val cause = error.cause
+                val text = "Player error " + error.errorCodeName + ": " + (error.message ?: "no message") +
+                    (if (cause != null) " | cause: " + (cause.message ?: cause.javaClass.simpleName) else "")
+                mainHandler.post {
+                    appendLog(text)
+                    status = "Playback problem. Pull the page down to see the status log."
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+        }
+        player.addListener(playerListener)
+        onDispose {
+            player.removeListener(playerListener)
+            player.release()
+        }
     }
 
     LaunchedEffect(videoUri) {
@@ -592,125 +633,491 @@ private fun FrameCutScreen() {
         }
     }
 
+    val focusManager = LocalFocusManager.current
+
+    fun loadDirectUrl(clean: String) {
+        isRemotePreview = false
+        videoUri = Uri.parse(clean)
+        videoTitle = clean.substringBefore('?').substringAfterLast('/').ifBlank { "Remote video" }
+        status = "Loading direct video URL…"
+    }
+
+    // One smart field: a YouTube link opens the YouTube preview, any other http(s) link is
+    // loaded as a direct video file, and the folder icon picks a file from the phone.
+    fun loadFromInput() {
+        if (isLoadingYouTube || isDownloadingYouTube) return
+        val raw = linkInput.trim()
+        focusManager.clearFocus()
+        when {
+            raw.isEmpty() -> status = "Paste a link, or tap the folder icon to pick a video from your phone."
+            isValidYouTubeUrl(raw) -> {
+                youtubeUrl = raw
+                settingsPrefs.edit().putString("youtube_url", raw).apply()
+                readYouTubeLink()
+            }
+            isUnsupportedSocialLink(raw) ->
+                status = "Instagram, TikTok and similar links are not supported yet. Paste a YouTube link or a direct video-file link, or pick a file."
+            raw.startsWith("https://") || raw.startsWith("http://") -> loadDirectUrl(raw)
+            else -> status = "That does not look like a link. Paste a full https:// link."
+        }
+    }
+
+    // The status log is the first block of the page and starts scrolled out of sight.
+    // Pull the page down (or tap the status bar) to bring it back, like Telegram's archived chats.
+    val logHeight = 230.dp
+    val logHeightPx = with(LocalDensity.current) { logHeight.roundToPx() }
+    val mainScroll = rememberScrollState(logHeightPx)
     val logScroll = rememberScrollState()
-    LaunchedEffect(logLines.size, logExpanded) {
+    LaunchedEffect(logLines.size) {
         delay(40L)
         logScroll.scrollTo(logScroll.maxValue)
+    }
+    LaunchedEffect(mainScroll, logHeightPx) {
+        snapshotFlow { mainScroll.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) {
+                val v = mainScroll.value
+                if (v in 1 until logHeightPx) {
+                    mainScroll.animateScrollTo(if (v > logHeightPx / 2) logHeightPx else 0)
+                }
+            }
+        }
     }
     val logReport = buildLogHeader(
         context, previewEngine, qualityHeight, subtitleLanguages,
         includeManualSubtitles, includeAutoSubtitles, youtubeUrl, isRemotePreview, videoUri != null
     ) + "\n\n" + logLines.joinToString("\n")
 
+    val statusIsError = status.contains("fail", ignoreCase = true) ||
+        status.contains("could not", ignoreCase = true) ||
+        status.contains("invalid", ignoreCase = true) ||
+        status.contains("error", ignoreCase = true) ||
+        status.contains("not supported", ignoreCase = true) ||
+        status.contains("problem", ignoreCase = true)
+    val busy = isLoadingYouTube || isDownloadingYouTube || isExporting
+    val busyProgress: Float? = when {
+        isDownloadingYouTube -> downloadProgress
+        isExporting -> exportProgress
+        else -> null
+    }
+    val ytLinkReady = isRemotePreview || isValidYouTubeUrl(linkInput)
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        // The status log is pinned above the scrolling page so it stays visible while you use the buttons.
-        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Status log", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        val clipboard = context.getSystemService(
-                            android.content.Context.CLIPBOARD_SERVICE
-                        ) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AF status log", logReport))
-                        Toast.makeText(context, "Log copied", Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy") }
-                    TextButton(onClick = { logExpanded = !logExpanded }) {
-                        Text(if (logExpanded) "\u25B2" else "\u25BC")
-                    }
+        // Always visible: latest status, progress percent and the three header buttons.
+        StatusStrip(
+            status = status,
+            isError = statusIsError,
+            busy = busy,
+            progress = busyProgress,
+            scroll = mainScroll,
+            logHeightPx = logHeightPx,
+            onToggleLog = {
+                scope.launch {
+                    if (mainScroll.value < logHeightPx / 2) mainScroll.animateScrollTo(logHeightPx)
+                    else mainScroll.animateScrollTo(0)
                 }
-                if (logExpanded) {
-                    Box(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(logScroll)) {
-                        SelectionContainer {
-                            Text(logReport, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            },
+            onYouTubeOptions = { showYouTubeOptions = true },
+            onEditorSettings = { showEditorSettings = true }
+        )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val viewportHeight = maxHeight
+            Column(Modifier.fillMaxWidth().verticalScroll(mainScroll)) {
+                // Page block 0: the status log (hidden until you pull down).
+                Box(Modifier.fillMaxWidth().height(logHeight).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Card(
+                        modifier = Modifier.fillMaxSize(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Status log", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text("swipe up to hide", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = {
+                                    val clipboard = context.getSystemService(
+                                        android.content.Context.CLIPBOARD_SERVICE
+                                    ) as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AF status log", logReport))
+                                    Toast.makeText(context, "Log copied", Toast.LENGTH_SHORT).show()
+                                }) { Text("Copy") }
+                            }
+                            Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(logScroll)) {
+                                SelectionContainer {
+                                    Text(logReport, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                }
+                            }
                         }
                     }
-                } else {
+                }
+
+                // Page block 1: the editor. It is always at least one screen tall so the log can fully hide.
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = viewportHeight).padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // One field for everything: link or file.
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = linkInput,
+                            onValueChange = { text ->
+                                val grew = text.length - linkInput.length
+                                linkInput = text
+                                settingsPrefs.edit().putString("link_input", text).apply()
+                                val t = text.trim()
+                                if (grew >= 8 && (t.startsWith("http://") || t.startsWith("https://"))) loadFromInput()
+                            },
+                            placeholder = { Text("Paste a video link, or tap the folder") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = { loadFromInput() }),
+                            trailingIcon = {
+                                IconButton(onClick = { picker.launch(arrayOf("video/*")) }) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = "Choose a video from your phone")
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { loadFromInput() },
+                            enabled = !isLoadingYouTube && !isDownloadingYouTube
+                        ) { Text(if (isLoadingYouTube) "…" else "Load") }
+                    }
+
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            videoTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isRemotePreview && youtubeMetadata.isNotBlank()) {
+                            TextButton(onClick = { showVideoDetails = !showVideoDetails }) {
+                                Text(if (showVideoDetails) "Hide details" else "Details")
+                            }
+                        }
+                    }
+                    if (isRemotePreview && youtubeMetadata.isNotBlank() && showVideoDetails) {
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text(youtubeMetadata, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+
+                    // Preview, position, and all frame buttons on ONE row.
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+                            if (videoUri != null || isRemotePreview) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        PlayerView(ctx).also { view ->
+                                            view.player = player
+                                            view.useController = false
+                                            view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        }
+                                    },
+                                    update = { it.player = player },
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Video preview appears here", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text(
+                                "${formatTime(positionMs)}  •  Frame ${frameIndex(positionMs, frameRate)}  •  ${formatFps(frameRate)} fps",
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                            if (durationMs > 0) {
+                                Slider(
+                                    value = positionMs.coerceIn(0L, durationMs).toFloat(),
+                                    onValueChange = { seekTo(it.roundToLong()) },
+                                    valueRange = 0f..durationMs.toFloat(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { seekFrames(-10) }, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.FastRewind, contentDescription = "Back ten frames")
+                                }
+                                IconButton(onClick = { seekFrames(-1) }, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous frame")
+                                }
+                                IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = "Play or pause"
+                                    )
+                                }
+                                IconButton(onClick = { seekFrames(1) }, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = "Next frame")
+                                }
+                                IconButton(onClick = { seekFrames(10) }, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.FastForward, contentDescription = "Forward ten frames")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        fullScreen = true
+                                        fullControlsVisible = true
+                                        if (!activity.isInMultiWindowMode) {
+                                            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen landscape") }
+                            }
+                            if (thumbnails.isNotEmpty()) {
+                                LazyRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    items(thumbnails) { thumb ->
+                                        Image(
+                                            bitmap = thumb.bitmap.asImageBitmap(),
+                                            contentDescription = "Frame at ${formatTime(thumb.timeMs)}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.width(64.dp).height(38.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable { seekTo(thumb.timeMs) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Trim: start and end side by side, each with "Set here" (from the playhead) and "Jump".
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Trim", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(
+                                    "Length ${formatTime(((parseTime(endText) ?: endMs) - (parseTime(startText) ?: startMs)).coerceAtLeast(0L))}",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedTextField(
+                                        value = startText,
+                                        onValueChange = { startText = it },
+                                        singleLine = true,
+                                        label = { Text("Start") },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = { captureStart() },
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Set here", fontSize = 13.sp, maxLines = 1) }
+                                        OutlinedButton(
+                                            onClick = { seekTo(startMs) },
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Jump", fontSize = 13.sp, maxLines = 1) }
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedTextField(
+                                        value = endText,
+                                        onValueChange = { endText = it },
+                                        singleLine = true,
+                                        label = { Text("End") },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = { captureEnd() },
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Set here", fontSize = 13.sp, maxLines = 1) }
+                                        OutlinedButton(
+                                            onClick = { seekTo(endMs) },
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Jump", fontSize = 13.sp, maxLines = 1) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Save: file name + audio, then ONE row with the action(s) that fit what is loaded.
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = outputName,
+                                    onValueChange = { outputName = it; settingsPrefs.edit().putString("output_name", it).apply() },
+                                    label = { Text("File name") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Audio", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Switch(
+                                        checked = keepAudio,
+                                        onCheckedChange = { keepAudio = it; settingsPrefs.edit().putBoolean("keep_audio", it).apply() }
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                if (videoUri != null || !ytLinkReady) {
+                                    Button(
+                                        onClick = { exportClip() },
+                                        enabled = videoUri != null && !isExporting && !isDownloadingYouTube,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(if (isExporting) "Exporting…" else "Export clip") }
+                                }
+                                if (ytLinkReady) {
+                                    Button(
+                                        onClick = {
+                                            if (!isRemotePreview && isValidYouTubeUrl(linkInput)) {
+                                                youtubeUrl = linkInput.trim()
+                                                settingsPrefs.edit().putString("youtube_url", youtubeUrl).apply()
+                                            }
+                                            downloadSelectedSection()
+                                        },
+                                        enabled = !isDownloadingYouTube && !isLoadingYouTube && !isExporting,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            when {
+                                                isDownloadingYouTube -> "Downloading…"
+                                                isRemotePreview -> "Download section"
+                                                else -> "Download video"
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            if (isDownloadingYouTube || isExporting) {
+                                val p = (if (isDownloadingYouTube) downloadProgress else exportProgress).coerceIn(0f, 1f)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    LinearProgressIndicator(progress = { p }, modifier = Modifier.weight(1f))
+                                    Text("${(p * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                                    TextButton(onClick = {
+                                        if (isDownloadingYouTube) {
+                                            downloadProcessId?.let { YouTubeImport.cancelDownload(it) }
+                                            downloadStatus = "Cancelling YouTube download…"
+                                            status = downloadStatus
+                                        } else {
+                                            transformer?.cancel()
+                                            transformer = null
+                                            isExporting = false
+                                            status = "Export cancelled."
+                                        }
+                                    }) { Text("Cancel") }
+                                }
+                            }
+                        }
+                    }
+
+                    // Everything that is rarely needed lives here, collapsed.
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { showMoreTools = !showMoreTools }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("More tools", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Icon(
+                                    if (showMoreTools) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null
+                                )
+                            }
+                            if (showMoreTools) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = frameNumberText,
+                                            onValueChange = { frameNumberText = it.filter(Char::isDigit) },
+                                            label = { Text("Go to frame #") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Button(onClick = {
+                                            val frame = frameNumberText.toLongOrNull()
+                                            if (frame != null) seekTo((frame * 1000.0 / frameRate.coerceAtLeast(1f)).roundToLong())
+                                        }) { Text("Go") }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(onClick = { seekTo(positionMs - 1000L) }, modifier = Modifier.weight(1f)) { Text("−1 s", maxLines = 1) }
+                                        OutlinedButton(onClick = { seekTo(positionMs + 1000L) }, modifier = Modifier.weight(1f)) { Text("+1 s", maxLines = 1) }
+                                        OutlinedButton(onClick = { seekTo(0L) }, modifier = Modifier.weight(1f)) { Text("Start", maxLines = 1) }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            startMs = 500_000L
+                                            endMs = 582_000L
+                                            startText = "00:08:20.000"
+                                            endText = "00:09:42.000"
+                                            seekTo(startMs)
+                                            status = "Test range selected: 08:20–09:42"
+                                        },
+                                        enabled = durationMs >= 582_000L,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Set test range: 08:20–09:42") }
+                                    Text(
+                                        "Frame duration is estimated from source metadata; if the source is variable-frame-rate, frame timestamps can vary.",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Text(
-                        logLines.lastOrNull().orEmpty(),
+                        "YouTube downloads require the full yt-dlp + FFmpeg engine. Only download videos you have permission to use.",
                         fontSize = 11.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
-        }
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("AF", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text("Frame-by-frame video trimming • local and YouTube preview", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { showEditorSettings = true }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Editor settings")
-                }
-            }
+      }
+    }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.weight(1f)) {
-                    Text("Choose video")
-                }
-                OutlinedButton(
-                    onClick = {
-                        val clean = directUrl.trim()
-                        if (clean.contains("youtube.com") || clean.contains("youtu.be")) {
-                            status = "YouTube watch links are web pages, not direct video files. Import a video file you have permission to edit."
-                        } else if (clean.startsWith("https://") || clean.startsWith("http://")) {
-                            isRemotePreview = false
-                            videoUri = Uri.parse(clean)
-                            videoTitle = clean.substringAfterLast('/').ifBlank { "Remote video" }
-                            status = "Loading direct video URL…"
-                        } else {
-                            status = "Enter a direct HTTP(S) video-file URL."
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Load direct URL") }
-            }
-            OutlinedTextField(
-                value = directUrl,
-                onValueChange = { directUrl = it },
-                label = { Text("Direct video URL (MP4 or supported stream)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Card {
-                Column(
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("YouTube import", fontWeight = FontWeight.Bold)
-                    Text("Choose how AF reads and previews the YouTube link.")
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+    if (showYouTubeOptions) {
+        AlertDialog(
+            onDismissRequest = { showYouTubeOptions = false },
+            title = { Text("YouTube options") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Preview engine", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = { previewEngine = "light"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply(); appendLog("Preview engine setting: Lightweight (YTDLPDroid)") },
                             enabled = !isLoadingYouTube,
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (previewEngine == "light") "✓ Lightweight" else "Lightweight")
-                        }
+                        ) { Text(if (previewEngine == "light") "✓ Lightweight" else "Lightweight", maxLines = 1, fontSize = 13.sp) }
                         OutlinedButton(
                             onClick = { previewEngine = "full"; settingsPrefs.edit().putString("preview_engine", previewEngine).apply(); appendLog("Preview engine setting: Full yt-dlp") },
                             enabled = !isLoadingYouTube,
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (previewEngine == "full") "✓ Full yt-dlp" else "Full yt-dlp")
-                        }
+                        ) { Text(if (previewEngine == "full") "✓ Full yt-dlp" else "Full yt-dlp", maxLines = 1, fontSize = 13.sp) }
                     }
 
                     Text("Video quality", fontWeight = FontWeight.SemiBold)
@@ -731,7 +1138,7 @@ private fun FrameCutScreen() {
                     OutlinedTextField(
                         value = subtitleLanguages,
                         onValueChange = { subtitleLanguages = it; settingsPrefs.edit().putString("subtitle_languages", it).apply() },
-                        label = { Text("Subtitle languages (e.g. en,es,fr or all)") },
+                        label = { Text("Languages (en,es,fr or all)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -744,34 +1151,20 @@ private fun FrameCutScreen() {
                         Switch(checked = includeAutoSubtitles, onCheckedChange = { includeAutoSubtitles = it; settingsPrefs.edit().putBoolean("auto_subtitles", it).apply() })
                     }
 
-                    OutlinedTextField(
-                        value = youtubeUrl,
-                        onValueChange = { youtubeUrl = it; settingsPrefs.edit().putString("youtube_url", it).apply() },
-                        label = { Text("YouTube video URL") },
-                        placeholder = { Text("https://youtu.be/...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Button(
-                        onClick = { readYouTubeLink() },
-                        enabled = !isLoadingYouTube && !isDownloadingYouTube,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (isLoadingYouTube) "Reading YouTube link…" else "Read YouTube link")
-                    }
-
+                    Text("Account", fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
-                            onClick = { showYouTubeSignIn = true },
+                            onClick = { showYouTubeOptions = false; showYouTubeSignIn = true },
                             enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.weight(1f)
-                        ) { Text(if (youtubeSignedIn) "Sign in again" else "Sign in to YouTube") }
+                        ) { Text(if (youtubeSignedIn) "Sign in again" else "Sign in", maxLines = 1, fontSize = 13.sp) }
                         OutlinedButton(
                             onClick = { cookiePicker.launch(arrayOf("*/*")) },
                             enabled = !isLoadingYouTube && !isDownloadingYouTube,
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.weight(1f)
-                        ) { Text("Import cookies.txt") }
+                        ) { Text("Import cookies.txt", maxLines = 1, fontSize = 13.sp) }
                     }
                     if (youtubeSignedIn) {
                         OutlinedButton(
@@ -785,297 +1178,21 @@ private fun FrameCutScreen() {
                     }
                     Text(
                         if (youtubeSignedIn)
-                            "Signed in. AF now uses your YouTube account for age-restricted videos and YouTube's bot check. Use a spare Google account: automated downloads can get an account restricted."
+                            "Signed in. AF uses your YouTube account for age-restricted videos and YouTube's bot check. Use a spare Google account: automated downloads can get an account restricted."
                         else
                             "Sign in so AF can open age-restricted videos and pass YouTube's bot check. Use a spare Google account.",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
                     Text(
-                        "YTDLPDroid is the lightweight preview engine. The full yt-dlp + FFmpeg engine downloads the selected section in either mode. AF remembers this link and your download settings so the same job can be retried after reopening the app.",
-                        fontSize = 12.sp,
+                        "YTDLPDroid is the lightweight preview engine. The full yt-dlp + FFmpeg engine downloads the selected section in either mode.",
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-
-            Text(videoTitle, fontWeight = FontWeight.SemiBold)
-            if (isRemotePreview && youtubeMetadata.isNotBlank()) {
-                OutlinedButton(onClick = { showVideoDetails = !showVideoDetails }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showVideoDetails) "Hide video details" else "Show video details")
-                }
-                if (showVideoDetails) {
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(youtubeMetadata, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-                    if (videoUri != null || isRemotePreview) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).also { view ->
-                                    view.player = player
-                                    view.useController = false
-                                    view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            },
-                            update = { it.player = player },
-                            modifier = Modifier.fillMaxWidth().height(210.dp)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(210.dp)
-                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("Video preview appears here", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("${formatTime(positionMs)}  •  Frame ${frameIndex(positionMs, frameRate)}  •  ${formatFps(frameRate)} fps")
-                    if (durationMs > 0) {
-                        Slider(
-                            value = positionMs.coerceIn(0L, durationMs).toFloat(),
-                            onValueChange = { seekTo(it.roundToLong()) },
-                            valueRange = 0f..durationMs.toFloat(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-
-            Card {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                        IconButton(onClick = { seekFrames(-1) }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Previous frame") }
-                        IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
-                            Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or pause")
-                        }
-                        IconButton(onClick = { seekFrames(1) }) { Icon(Icons.Default.SkipNext, contentDescription = "Next frame") }
-                        IconButton(onClick = { seekFrames(-10) }) { Icon(Icons.Default.FastRewind, contentDescription = "Back ten frames") }
-                        IconButton(onClick = { seekFrames(10) }) { Icon(Icons.Default.FastForward, contentDescription = "Forward ten frames") }
-                        IconButton(onClick = {
-                            fullScreen = true
-                            fullControlsVisible = true
-                            if (!activity.isInMultiWindowMode) {
-                                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            }
-                        }) { Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen landscape") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { captureStart() }, modifier = Modifier.weight(1f)) { Text("Set start: ${formatTime(startMs)}") }
-                        OutlinedButton(onClick = { captureEnd() }, modifier = Modifier.weight(1f)) { Text("Set end: ${formatTime(endMs)}") }
-                    }
-                }
-            }
-
-            Card {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Frame stepping", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { seekFrames(-10) }, modifier = Modifier.weight(1f)) { Text("−10") }
-                        OutlinedButton(onClick = { seekFrames(-1) }, modifier = Modifier.weight(1f)) { Text("◀ 1 frame") }
-                        OutlinedButton(onClick = { seekFrames(1) }, modifier = Modifier.weight(1f)) { Text("1 frame ▶") }
-                        OutlinedButton(onClick = { seekFrames(10) }, modifier = Modifier.weight(1f)) { Text("+10") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = frameNumberText,
-                            onValueChange = { frameNumberText = it.filter(Char::isDigit) },
-                            label = { Text("Go to frame #") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(onClick = {
-                            val frame = frameNumberText.toLongOrNull()
-                            if (frame != null) seekTo((frame * 1000.0 / frameRate.coerceAtLeast(1f)).roundToLong())
-                        }) { Text("Go") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { seekTo(positionMs - 1000L) }, modifier = Modifier.weight(1f)) { Text("−1 second") }
-                        OutlinedButton(onClick = { seekTo(positionMs + 1000L) }, modifier = Modifier.weight(1f)) { Text("+1 second") }
-                        OutlinedButton(onClick = { seekTo(0L) }, modifier = Modifier.weight(1f)) { Text("Beginning") }
-                    }
-                    Text("Frame duration is estimated from source metadata; if the source is variable-frame-rate, frame timestamps can vary.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            if (thumbnails.isNotEmpty()) {
-                Text("Timeline thumbnails", fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(thumbnails) { thumb ->
-                        Card(
-                            modifier = Modifier.width(112.dp),
-                            onClick = { seekTo(thumb.timeMs) }
-                        ) {
-                            Column {
-                                Image(
-                                    bitmap = thumb.bitmap.asImageBitmap(),
-                                    contentDescription = "Frame at ${formatTime(thumb.timeMs)}",
-                                    modifier = Modifier.fillMaxWidth().height(68.dp)
-                                )
-                                Text(formatTime(thumb.timeMs), fontSize = 11.sp, modifier = Modifier.padding(5.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            Card {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Exact trim range", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Start", fontSize = 12.sp)
-                            OutlinedTextField(
-                                value = startText,
-                                onValueChange = { startText = it },
-                                singleLine = true,
-                                label = { Text("HH:MM:SS.mmm") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedButton(onClick = { seekTo(startMs) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Preview start")
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("End", fontSize = 12.sp)
-                            OutlinedTextField(
-                                value = endText,
-                                onValueChange = { endText = it },
-                                singleLine = true,
-                                label = { Text("HH:MM:SS.mmm") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedButton(onClick = { seekTo(endMs) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Preview end")
-                            }
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            startMs = 500_000L
-                            endMs = 582_000L
-                            startText = "00:08:20.000"
-                            endText = "00:09:42.000"
-                            seekTo(startMs)
-                            status = "Test range selected: 08:20–09:42"
-                        },
-                        enabled = durationMs >= 582_000L,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Set test range: 08:20–09:42") }
-                    Text("Selected length: ${formatTime(((parseTime(endText) ?: endMs) - (parseTime(startText) ?: startMs)).coerceAtLeast(0L))}", color = MaterialTheme.colorScheme.primary)
-                }
-            }
-
-            if (isRemotePreview || isValidYouTubeUrl(youtubeUrl)) {
-                Card {
-                    Column(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            if (isRemotePreview) "YouTube section download" else "YouTube download",
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            if (isRemotePreview) {
-                                "Only the selected time range is requested. If remote stream cutting is unavailable, AF downloads and trims the clip locally."
-                            } else {
-                                "Download the full YouTube video directly, or tap Read YouTube link first to preview and pick a time range."
-                            },
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = { downloadSelectedSection() },
-                            enabled = !isDownloadingYouTube && !isLoadingYouTube && !isExporting,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                when {
-                                    isDownloadingYouTube -> "Downloading…"
-                                    isRemotePreview -> "Download / resume selected section"
-                                    else -> "Download YouTube video"
-                                }
-                            )
-                        }
-                        if (isDownloadingYouTube) {
-                            Slider(
-                                value = downloadProgress.coerceIn(0f, 1f),
-                                onValueChange = {},
-                                enabled = false
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    downloadProcessId?.let { YouTubeImport.cancelDownload(it) }
-                                    downloadStatus = "Cancelling YouTube download…"
-                                    status = downloadStatus
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Cancel download")
-                            }
-                        }
-                        if (downloadStatus.isNotBlank()) {
-                            Text(
-                                downloadStatus,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            Card {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Export options", fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = outputName,
-                        onValueChange = { outputName = it; settingsPrefs.edit().putString("output_name", it).apply() },
-                        label = { Text("Output filename") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Keep original audio", modifier = Modifier.weight(1f))
-                        Switch(checked = keepAudio, onCheckedChange = { keepAudio = it; settingsPrefs.edit().putBoolean("keep_audio", it).apply() })
-                    }
-                    Button(
-                        onClick = { exportClip() },
-                        enabled = videoUri != null && !isExporting,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (isExporting) "Exporting…" else "Export selected clip") }
-                    if (isExporting) {
-                        Slider(value = exportProgress.coerceIn(0f, 1f), onValueChange = {}, enabled = false)
-                        OutlinedButton(
-                            onClick = {
-                                transformer?.cancel()
-                                transformer = null
-                                isExporting = false
-                                status = "Export cancelled."
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Cancel export") }
-                    }
-                }
-            }
-
-            Divider()
-            Text(
-                "YouTube downloads require the full yt-dlp + FFmpeg engine. Frame timing is estimated for variable-frame-rate videos. Only download videos you have permission to use.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(16.dp))
-        }
-      }
+            },
+            confirmButton = { TextButton(onClick = { showYouTubeOptions = false }) { Text("Done") } }
+        )
     }
 
     if (showYouTubeSignIn) {
@@ -1160,8 +1277,74 @@ private fun FrameCutScreen() {
     }
 }
 
+@Composable
+private fun StatusStrip(
+    status: String,
+    isError: Boolean,
+    busy: Boolean,
+    progress: Float?,
+    scroll: ScrollState,
+    logHeightPx: Int,
+    onToggleLog: () -> Unit,
+    onYouTubeOptions: () -> Unit,
+    onEditorSettings: () -> Unit
+) {
+    val logShown = scroll.value < logHeightPx / 2
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { onToggleLog() }.padding(start = 12.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text("AF", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(
+                    status,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (progress != null) {
+                Text(
+                    "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+            IconButton(onClick = onToggleLog) {
+                Icon(
+                    if (logShown) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (logShown) "Hide status log" else "Show status log"
+                )
+            }
+            IconButton(onClick = onYouTubeOptions) {
+                Icon(Icons.Default.Tune, contentDescription = "YouTube options")
+            }
+            IconButton(onClick = onEditorSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Editor settings")
+            }
+        }
+        if (busy) {
+            if (progress != null && progress > 0f) {
+                LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+private fun isUnsupportedSocialLink(raw: String): Boolean {
+    val host = Uri.parse(raw.trim()).host?.lowercase(Locale.US).orEmpty()
+    val names = listOf("instagram.com", "tiktok.com", "facebook.com", "fb.watch", "twitter.com", "x.com")
+    return names.any { host == it || host.endsWith("." + it) }
+}
+
 // Names the exact source this build was made from, so an error report shows which code is installed.
-private const val AF_SOURCE_TAG = "Gemini patch + YouTube sign-in merge, status log"
+private const val AF_SOURCE_TAG = "UI redesign: one link/file field, pull-down log, compact editor"
 
 @Suppress("DEPRECATION")
 private fun appVersionLabel(context: android.content.Context): String =
