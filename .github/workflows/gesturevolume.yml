@@ -37,17 +37,46 @@ jobs:
           Y=$(gh release view gv -R "$R" --json assets --jq '[.assets[] | select(.name | endswith(".yml"))] | sort_by(.createdAt) | last | .name // empty' 2>/dev/null || true)
           if [ -n "$Y" ] && [ "$HAS_PAT" = "true" ]; then
             gh release download gv -R "$R" --pattern "$Y" --output new.yml --clobber
-            if ! cmp -s new.yml .github/workflows/gesturevolume.yml; then
-              cp new.yml .github/workflows/gesturevolume.yml
+            INSTALLED=true
+            if ! grep -qF 'Install a new workflow file uploaded to the gv release' new.yml; then
+              # Safety net: a file without this install step is not this workflow (an old one, or another project's), and
+              # installing it would replace the real workflow. It is not installed; it is only removed from the release.
+              echo "::warning::$Y is not the GestureVolume workflow (it has no install step), so it was not installed and is removed from the release. To replace the workflow with it on purpose, use Put my ticked ymls in the GitHub manager."
+            elif ! cmp -s new.yml .github/workflows/gesturevolume.yml; then
+              INSTALLED=false
+              BR="${GITHUB_REF_NAME:-main}"
               git config user.name "gv-bot"; git config user.email "gv-bot@users.noreply.github.com"
-              git add .github/workflows/gesturevolume.yml
-              git commit -m "Update gesturevolume.yml from phone upload"
-              git push
+              # The branch has usually moved on since this run started: the phone app adds the zip and a sources/ copy to it right
+              # after it starts a build, and other projects' builds push too. So the file is committed on top of the newest tip,
+              # built with a temporary index, which leaves this checkout (and the GestureVolume.zip just downloaded into it) alone.
+              install_yml() (
+                git fetch -q origin "$BR" || exit 1
+                TIP=$(git rev-parse FETCH_HEAD) || exit 1
+                export GIT_INDEX_FILE="$RUNNER_TEMP/yml-install.index"
+                rm -f "$GIT_INDEX_FILE"
+                git read-tree "$TIP" || exit 1
+                git update-index --add --cacheinfo "100644,$(git hash-object -w new.yml),.github/workflows/gesturevolume.yml" || exit 1
+                TREE=$(git write-tree --missing-ok) || exit 1
+                unset GIT_INDEX_FILE
+                if [ "$TREE" = "$(git rev-parse "${TIP}^{tree}")" ]; then echo "The branch already has this gesturevolume.yml."; exit 0; fi
+                C=$(git commit-tree "$TREE" -p "$TIP" -m "Update gesturevolume.yml from phone upload") || exit 1
+                git push origin "$C:refs/heads/$BR"
+              )
+              for TRY in 1 2 3 4 5 6; do
+                if install_yml; then INSTALLED=true; break; fi
+                echo "Install attempt $TRY did not go through, trying again."
+                sleep $((TRY * 3))
+              done
             fi
             rm -f new.yml
-            for A in $(gh release view gv -R "$R" --json assets --jq '.assets[].name'); do
-              case "$A" in *.yml) gh release delete-asset gv "$A" -R "$R" -y || true;; esac
-            done
+            if [ "$INSTALLED" = "true" ]; then
+              for A in $(gh release view gv -R "$R" --json assets --jq '.assets[].name'); do
+                case "$A" in *.yml) gh release delete-asset gv "$A" -R "$R" -y || true;; esac
+              done
+            else
+              # Not fatal: the build goes on, and the yml stays on the release to be tried again at the next build.
+              echo "::warning::The new gesturevolume.yml could not be installed. It stays on the gv release and is tried again at the next build."
+            fi
           fi
       - name: Extract the canonical B364 project
         run: |
