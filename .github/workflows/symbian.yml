@@ -2,6 +2,9 @@ name: Build Symbian SIS
 on:
   workflow_dispatch:
   push:
+    paths:
+      - 'Browser808*.zip'
+      - '.github/workflows/symbian.yml'
 jobs:
   sis:
     runs-on: ubuntu-22.04
