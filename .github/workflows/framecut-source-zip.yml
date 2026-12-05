@@ -1,0 +1,41 @@
+name: FrameCut full source zip
+
+# Packages the complete FrameCut project (including the signing keystore and the
+# build workflow) as a downloadable Actions artifact. It runs only when this file
+# is pushed to the framecut-ui-redesign branch, and it does not build or replace the APK.
+on:
+  push:
+    branches:
+      - framecut-ui-redesign
+    paths:
+      - '.github/workflows/framecut-source-zip.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the files that must be in the package
+        run: |
+          set -euo pipefail
+          test -s FrameCut/debug.keystore
+          test -f FrameCut/app/build.gradle
+          test -f FrameCut/app/src/main/java/com/alichiddy/framecut/MainActivity.kt
+          test -f .github/workflows/framecut.yml
+          echo "Commit: $GITHUB_SHA"
+          find FrameCut .github/workflows/framecut.yml -type f | sort
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FrameCut-full-source
+          path: |
+            FrameCut
+            .github/workflows/framecut.yml
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
