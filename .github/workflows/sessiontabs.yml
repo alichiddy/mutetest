@@ -4,16 +4,36 @@ on:
   push:
     paths:
       - 'SessionTabs.zip'
-      - 'SessionTabs_intent_fix.patch'
-      - 'SessionTabs_session_info.patch'
-      - 'SessionTabs_dl_names.patch'
-      - 'SessionTabs_dl_names2.patch'
-      - 'SessionTabs_back_nav.patch'
       - 'SessionTabs_build.trigger'
 permissions:
   contents: write
 jobs:
+  # A push that only DELETES SessionTabs.zip or SessionTabs_build.trigger (cleaning up from the phone)
+  # must not start a build. Without this, every deleted file started its own full build.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.chk.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Was a trigger file added or changed?
+        id: chk
+        run: |
+          GO=true
+          if [ "${{ github.event_name }}" = "push" ]; then
+            B="${{ github.event.before }}"
+            if git cat-file -e "${B}^{commit}" 2>/dev/null; then
+              CH=$(git diff --diff-filter=AMR --name-only "$B" "${{ github.sha }}" -- SessionTabs.zip SessionTabs_build.trigger)
+              if [ -z "$CH" ]; then GO=false; fi
+            fi
+          fi
+          echo "go=$GO" >> "$GITHUB_OUTPUT"
+          echo "Build this push: $GO"
   build:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
