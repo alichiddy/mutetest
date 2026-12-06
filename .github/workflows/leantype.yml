@@ -7,7 +7,28 @@ on:
 permissions:
   contents: write
 jobs:
+  # A push that only DELETES files (cleaning up from the phone) must not start the work below.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.chk.outputs.go }}
+    steps:
+      - id: chk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          GO=true
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            if CH=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[] | select(.status != "removed") | .filename'); then
+              echo "$CH" | grep -qE '^LeanTypeA\.zip$' || GO=false
+            fi
+          fi
+          echo "go=$GO" >> "$GITHUB_OUTPUT"
+          echo "Run this push: $GO"
   build:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
