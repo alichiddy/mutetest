@@ -183,6 +183,11 @@ public class MainActivity extends Activity {
             rename.setOnClickListener(v -> renameLocation(index));
             row.addView(rename, weightParams());
 
+            Button share = new Button(this);
+            share.setText("Share");
+            share.setOnClickListener(v -> shareLocation(item));
+            card.addView(share, params());
+
             Button open = new Button(this);
             open.setText("Open map");
             open.setOnClickListener(v -> openMap(item));
@@ -243,9 +248,24 @@ public class MainActivity extends Activity {
     }
 
     private void saveAndForward(LocationItem item, String originalText) {
-        item.text = originalText;
-        item.label = "Location " + (history.size() + 1);
-        history.add(0, item);
+        item.text = originalText == null ? "" : originalText.trim();
+
+        LocationItem existing = findDuplicate(item);
+        if (existing != null) {
+            // Keep one history entry per physical location. Refresh its source text
+            // and recency instead of inserting another copy.
+            if (!item.text.isEmpty()) existing.text = item.text;
+            existing.time = System.currentTimeMillis();
+            history.remove(existing);
+            history.add(0, existing);
+            item = existing;
+            Toast.makeText(this, "This location is already saved; updated the existing entry.", Toast.LENGTH_SHORT).show();
+        } else {
+            item.label = "Location " + (history.size() + 1);
+            item.time = System.currentTimeMillis();
+            history.add(0, item);
+        }
+
         saveHistory();
         renderHistory();
 
@@ -255,6 +275,27 @@ public class MainActivity extends Activity {
         } else {
             sendToFlow(item);
         }
+    }
+
+    // Treat coordinates within 8 metres as the same saved location. This also
+    // absorbs tiny coordinate changes introduced by different map share formats.
+    private LocationItem findDuplicate(LocationItem candidate) {
+        for (LocationItem saved : history) {
+            if (distanceMeters(candidate.lat, candidate.lon, saved.lat, saved.lon) <= 8.0) {
+                return saved;
+            }
+        }
+        return null;
+    }
+
+    private double distanceMeters(double lat1, double lon1, double lat2, double lon2) {
+        double earthRadius = 6371000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return earthRadius * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
     }
 
     private String extractHttpUrl(String text) {
@@ -329,29 +370,78 @@ public class MainActivity extends Activity {
             return;
         }
         try {
+            String sharedText = item.text == null ? "" : item.text.trim();
+            String coordinates = String.format(Locale.US, "%.6f,%.6f", item.lat, item.lon);
+            if (sharedText.isEmpty()) sharedText = coordinates;
+            else if (!sharedText.contains(coordinates)) sharedText = coordinates + "\n" + sharedText;
+
+            // Automate exposes START_FLOW intent extras through the Flow
+            // beginning block's Payload output. Send typed top-level values and
+            // a nested payload Bundle so flows can consume either shape.
+            Bundle payload = new Bundle();
+            payload.putString("sharedText", sharedText);
+            payload.putDouble("latitude", item.lat);
+            payload.putDouble("longitude", item.lon);
+            payload.putString("label", item.label);
+            payload.putBoolean("gps", true);
+
             Intent start = new Intent(AUTOMATE_ACTION);
             start.setClassName(AUTOMATE_PACKAGE, AUTOMATE_PACKAGE + ".StartServiceReceiver");
             start.setData(Uri.parse(flowUri.trim()));
-            start.putExtra("sharedText", item.text);
-            start.putExtra("latitude", item.lat);
-            start.putExtra("longitude", item.lon);
-            start.putExtra("label", item.label);
-            start.putExtra("gps", true);
+            start.putExtras(payload);
+            start.putExtra("payload", payload);
+            start.putExtra(Intent.EXTRA_TEXT, sharedText);
+            start.putExtra("lat", item.lat);
+            start.putExtra("lon", item.lon);
             sendBroadcast(start);
-            Toast.makeText(this, "Automate start request sent.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Location payload sent to Automate.", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             Toast.makeText(this, "Couldn't start the selected Automate flow: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    // Mirrors the previous bridge: send the original location text through
+    // Android's share sheet so Automate can receive it with Content shared.
+    private void shareLocation(LocationItem item) {
+        String sharedText = item.text == null ? "" : item.text.trim();
+        String coordinates = String.format(Locale.US, "%.6f,%.6f", item.lat, item.lon);
+        if (sharedText.isEmpty()) sharedText = coordinates;
+        else if (!sharedText.contains(coordinates)) sharedText = sharedText + "\n" + coordinates;
+
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, sharedText);
+        send.putExtra(Intent.EXTRA_SUBJECT, item.label == null ? "Location" : item.label);
+        startActivity(Intent.createChooser(send, "Choose Automate or another app"));
     }
 
     private void openMap(LocationItem item) {
         Uri uri = Uri.parse(String.format(Locale.US, "geo:%.6f,%.6f?q=%.6f,%.6f(%s)",
                 item.lat, item.lon, item.lat, item.lon, Uri.encode(item.label)));
         Intent map = new Intent(Intent.ACTION_VIEW, uri);
+
+        // A L also registers for geo: so it can receive incoming shares. Never
+        // allow Open map to resolve back to this same activity.
+        android.content.pm.ResolveInfo externalHandler = null;
+        for (android.content.pm.ResolveInfo candidate :
+                getPackageManager().queryIntentActivities(map, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)) {
+            if (candidate.activityInfo != null
+                    && !getPackageName().equals(candidate.activityInfo.packageName)) {
+                externalHandler = candidate;
+                break;
+            }
+        }
+
+        if (externalHandler == null) {
+            Toast.makeText(this, "No other map app is installed to open this location.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        map.setClassName(externalHandler.activityInfo.packageName, externalHandler.activityInfo.name);
         try {
             startActivity(map);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No map app can open this location.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "The selected map app could not open this location.", Toast.LENGTH_LONG).show();
         }
     }
 
