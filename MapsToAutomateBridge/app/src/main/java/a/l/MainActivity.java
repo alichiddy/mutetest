@@ -311,11 +311,11 @@ public class MainActivity extends Activity {
         rename.setOnClickListener(v -> renameLocation(history.indexOf(item)));
         actions.addView(rename, weightParams());
 
-        Button copyAll = iconButton("⧉", "Copy both coordinates");
+        Button copyAll = iconButton("📋", "Copy both coordinates");
         copyAll.setOnClickListener(v -> copyCoordinates(item));
         actions.addView(copyAll, weightParams());
 
-        Button move = iconButton("▣", "Move to folder");
+        Button move = iconButton("📁", "Move to folder");
         move.setOnClickListener(v -> showMoveFolderDialog(item));
         actions.addView(move, weightParams());
 
@@ -323,7 +323,7 @@ public class MainActivity extends Activity {
         map.setOnClickListener(v -> openMap(item));
         actions.addView(map, weightParams());
 
-        Button delete = iconButton("×", "Delete location");
+        Button delete = iconButton("🗑", "Delete location");
         delete.setOnClickListener(v -> deleteLocation(item));
         actions.addView(delete, weightParams());
 
