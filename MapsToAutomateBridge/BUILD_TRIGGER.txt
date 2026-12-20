@@ -1,0 +1,1 @@
+Trigger the Maps to Automate build workflow after its workflow file has been installed.
