@@ -3,8 +3,10 @@ package a.l;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -412,7 +414,14 @@ public class MainActivity extends Activity {
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_TEXT, sharedText);
         send.putExtra(Intent.EXTRA_SUBJECT, item.label == null ? "Location" : item.label);
-        startActivity(Intent.createChooser(send, "Choose Automate or another app"));
+        Intent chooser = Intent.createChooser(send, "Choose Automate or another app");
+        // A L can receive shared text too; exclude itself so Share cannot loop
+        // back into this activity and re-process the same location.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                    new ComponentName[] { new ComponentName(this, MainActivity.class) });
+        }
+        startActivity(chooser);
     }
 
     private void openMap(LocationItem item) {
