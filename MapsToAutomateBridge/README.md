@@ -35,3 +35,5 @@ Alias: `alrelease`
 GitHub Actions runs `clean assembleRelease` only, verifies the APK signature and application ID, and uploads a single release APK artifact.
 
 Release workflow note: this source builds the signed release variant only; it does not produce a debug APK.
+
+The release workflow uses the Android SDK command-line tools installed on the GitHub runner and resolves `sdkmanager` from its SDK directory.
