@@ -497,7 +497,19 @@ public class MainActivity extends Activity {
     private void loadHistory() {
         try {
             JSONArray a = new JSONArray(prefs().getString(KEY_HISTORY, "[]"));
-            for (int i = 0; i < a.length(); i++) history.add(LocationItem.fromJson(a.getJSONObject(i)));
+            boolean deduplicated = false;
+            for (int i = 0; i < a.length(); i++) {
+                LocationItem loaded = LocationItem.fromJson(a.getJSONObject(i));
+                LocationItem existing = findDuplicate(loaded);
+                if (existing == null) {
+                    history.add(loaded);
+                } else {
+                    // Preserve a favorite flag from any older duplicate entry.
+                    existing.favorite = existing.favorite || loaded.favorite;
+                    deduplicated = true;
+                }
+            }
+            if (deduplicated) saveHistory();
         } catch (Exception ignored) {
             history.clear();
         }
