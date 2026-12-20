@@ -3,7 +3,7 @@
 **Application label:** A L  
 **Package/application ID:** `a.l`
 
-A L receives supported WhatsApp/Google Maps location shares and Android `geo:` intents, extracts coordinates, stores the location in local history, and starts the selected Automate flow automatically. No per-location forwarding button or share chooser is used once the flow is configured.
+A L receives supported WhatsApp/Google Maps location shares and Android `geo:` intents, extracts coordinates, stores unique locations in local history, and can send a location payload directly to the selected Automate flow. Each saved location also has a Share action that opens Android's share chooser so Automate or another app can receive the original location text.
 
 ## Configure Automate once
 
@@ -18,7 +18,7 @@ A L sends an explicit broadcast to Automate's `StartServiceReceiver` using actio
 
 ## History
 
-Each recognized location is stored on the device. You can rename it, favorite/unfavorite it, open it in a map app, or send it again to the selected flow. The selected Flow URI can be changed at any time.
+Each recognized location is stored on the device. Coordinates within 8 metres of a saved location update that existing entry instead of creating a duplicate. You can rename it, favorite/unfavorite it, open it in an external map app, send it again to the selected flow, or share its text through Android's share chooser. A L excludes itself when resolving Open map and reports when no external map app is installed. The selected Flow URI can be changed at any time.
 
 Coordinate patterns include `geo:lat,lon`, common Google Maps `q=`, `query=`, `ll=`, and `center=` parameters, and `@lat,lon` map URLs. When a shared link does not expose coordinates directly, A L attempts to resolve its HTTP redirect and inspect the resulting map URL/page. Not every short-link format is guaranteed to reveal coordinates.
 
