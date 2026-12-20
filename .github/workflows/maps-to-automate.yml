@@ -26,7 +26,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           set -e
-          sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
           sdkmanager --sdk_root="$ANDROID_HOME" \
             "platforms;android-35" \
             "build-tools;35.0.0"
