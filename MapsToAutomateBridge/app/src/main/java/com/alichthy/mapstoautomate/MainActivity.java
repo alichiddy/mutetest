@@ -12,12 +12,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * WhatsApp -> Maps to Automate -> Android share sheet -> Automate.
- * The original shared text is forwarded unchanged to Automate.
+ * Receives shared text and Android map intents, then forwards the original
+ * URI/text to Automate through Android's share sheet.
  */
 public class MainActivity extends Activity {
     private String sharedText = "";
     private TextView preview;
+    private TextView info;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,13 +41,13 @@ public class MainActivity extends Activity {
         root.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("Send Google Maps location to Automate");
+        title.setText("Send map location to Automate");
         title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title, matchWrap());
 
-        TextView info = new TextView(this);
-        info.setText("The original WhatsApp share text will be forwarded unchanged. Choose your Automate flow in the next screen.");
+        info = new TextView(this);
+        info.setText("The location URI or shared text will be forwarded unchanged. Choose Automate in the next screen.");
         info.setTextSize(15);
         info.setPadding(0, dp(14), 0, dp(14));
         root.addView(info, matchWrap());
@@ -66,7 +67,7 @@ public class MainActivity extends Activity {
         root.addView(forward, bp);
 
         TextView hint = new TextView(this);
-        hint.setText("If Automate is missing, start your Automate flow with its Content shared block first.");
+        hint.setText("In Automate, receive this value with the Content shared block.");
         hint.setTextSize(13);
         hint.setPadding(0, dp(14), 0, 0);
         root.addView(hint, matchWrap());
@@ -76,29 +77,43 @@ public class MainActivity extends Activity {
 
     private void acceptIntent(Intent intent) {
         if (intent == null) return;
+
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        Uri data = intent.getData();
+
+        // A map app intent normally carries its location in Intent.getData(),
+        // not in EXTRA_TEXT. Prefer that URI for ACTION_VIEW.
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) && data != null) {
+            text = data.toString();
+            if (info != null) {
+                info.setText("Android delivered this map location URI. It will be forwarded unchanged to Automate.");
+            }
+        } else if (text == null && data != null) {
+            text = data.toString();
+        }
+
         if (text == null) {
             Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (stream != null) text = stream.toString();
         }
-        if (text == null) text = "";
-        sharedText = text.trim();
+
+        sharedText = text == null ? "" : text.trim();
         if (preview != null) {
             preview.setText(sharedText.isEmpty()
-                    ? "No shared text was received. Share the Google Maps message from WhatsApp again."
+                    ? "No location URI or shared text was received."
                     : sharedText);
         }
     }
 
     private void forwardToShareSheet() {
         if (sharedText.isEmpty()) {
-            Toast.makeText(this, "No Google Maps link was received.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "No map location was received.", Toast.LENGTH_LONG).show();
             return;
         }
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_TEXT, sharedText);
-        startActivity(Intent.createChooser(send, "Choose the Automate flow"));
+        startActivity(Intent.createChooser(send, "Choose Automate"));
     }
 
     private LinearLayout.LayoutParams matchWrap() {
