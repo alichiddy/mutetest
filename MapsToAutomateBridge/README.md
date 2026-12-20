@@ -33,3 +33,5 @@ Alias: `alrelease`
 ## Build
 
 GitHub Actions runs `clean assembleRelease` only, verifies the APK signature and application ID, and uploads a single release APK artifact.
+
+Release workflow note: this source builds the signed release variant only; it does not produce a debug APK.
