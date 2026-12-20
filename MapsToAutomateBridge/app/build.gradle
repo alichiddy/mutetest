@@ -1,16 +1,48 @@
+import java.util.Properties
+
 plugins {
     id 'com.android.application'
 }
 
+Properties signing = new Properties()
+File signingFile = rootProject.file('signing.properties')
+if (!signingFile.exists()) {
+    throw new GradleException('Missing signing.properties. Keep it together with app/a-l-release.jks.')
+}
+signingFile.withInputStream { signing.load(it) }
+
+String storePath = signing.getProperty('storeFile', 'app/a-l-release.jks')
+String storePass = signing.getProperty('storePassword', '')
+String aliasName = signing.getProperty('keyAlias', 'alrelease')
+String keyPass = signing.getProperty('keyPassword', '')
+
 android {
-    namespace 'com.alichthy.mapstoautomate'
+    namespace 'a.l'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.alichthy.mapstoautomate'
+        applicationId 'a.l'
         minSdk 23
         targetSdk 28
         versionCode 1
         versionName '1.0'
+    }
+
+    signingConfigs {
+        permanent {
+            storeFile rootProject.file(storePath)
+            storePassword storePass
+            keyAlias aliasName
+            keyPassword keyPass
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.permanent
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
     }
 }

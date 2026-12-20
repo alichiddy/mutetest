@@ -1,7 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <queries>
+        <package android:name="com.llamalab.automate" />
+    </queries>
     <application
         android:allowBackup="false"
-        android:label="Maps to Automate"
+        android:label="A L"
+        android:icon="@drawable/ic_al_launcher"
+        android:roundIcon="@drawable/ic_al_launcher"
         android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"
@@ -12,14 +18,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- Receive Android map-location intents such as geo:lat,lng. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="geo" />
             </intent-filter>
-            <!-- Also accept Google Maps navigation intents when sent implicitly. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
