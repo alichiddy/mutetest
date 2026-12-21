@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'MapsToAutomateBridge/**'
+      - '.github/workflows/maps-to-automate.yml'
 
 permissions:
   contents: read
@@ -69,5 +70,16 @@ jobs:
         with:
           name: A-L-Release-APK
           path: A_L_release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Package A L source ZIP
+        run: |
+          set -euo pipefail
+          cd MapsToAutomateBridge
+          zip -qr ../A_L_source.zip . -x 'app/build/*' '.gradle/*'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: A-L-Source-ZIP
+          path: A_L_source.zip
           if-no-files-found: error
           retention-days: 30
