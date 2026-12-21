@@ -1,20 +1,28 @@
-# A L — WhatsApp location bridge for Automate
+# A L — saved-location bridge for Automate
 
 **Application label:** A L  
 **Package/application ID:** `a.l`
 
-A L receives supported WhatsApp/Google Maps location shares and Android `geo:` intents, extracts coordinates, stores unique locations in local history, and can send a location payload directly to the selected Automate flow. Each saved location also has a Share action that opens Android's share chooser so Automate or another app can receive the original location text.
+A L receives supported WhatsApp/Google Maps location shares and Android `geo:` intents, extracts coordinates, and stores unique locations in local history. Each saved location can be sent directly to an Automate flow, shared through Android's share chooser, or opened in a map app.
 
-## Configure Automate once
+## Connect the saved-location Send button
 
-1. Import `WhatsApp Location to Miqat - A L Payload.flo` into Automate.
+1. Import `MOCK GPS V.1.00 - A L Payload.flo` into Automate.
 2. Open that flow's **Flow beginning** block and copy its **Flow URI** from Current values.
-3. Open A L, tap **Choose / change Automate flow**, and paste the Flow URI.
-4. Open/share a supported location with A L. It will save the location and start the chosen flow.
+3. In A L, tap the gear icon, paste that Flow URI, and save it.
+4. Tap the **Send** arrow on any saved location card.
 
-The included payload flow was built from the original `WhatsApp Location to Miqat.flo`. It keeps both original `Location mock` blocks (GPS and network) and the original Hail launch intent. The Flow beginning block reads `sharedText`, `latitude`, and `longitude` from the incoming intent extras through its Payload dictionary.
+A L starts the configured flow using Automate's `com.llamalab.automate.intent.action.START_FLOW` broadcast. It sends the selected card's exact `latitude` and `longitude` values both as top-level extras and inside a payload Bundle. The flow reads those values from the Flow beginning block's Payload dictionary. The Send button therefore starts the flow with the location belonging to the card you pressed.
 
-A L sends an explicit broadcast to Automate's `StartServiceReceiver` using action `com.llamalab.automate.intent.action.START_FLOW`, the selected Flow URI, and payload extras. This is Automate's external flow-start mechanism.
+The A L-compatible MOCK GPS flow:
+- Checks that the incoming payload contains latitude and longitude.
+- Checks whether GPS is enabled.
+- Sends a `high-accuracy` mock fix, then sends 300 GPS mock updates with a one-second delay per update (approximately five minutes).
+- Does not ask you to enter coordinates, confirm them, or choose a duration.
+
+The five-minute cycle ends after the 300 update passes. The Automate `Location mock` block sends mock location fixes; this flow does not include a separate provider-reset/restore-real-location action. The flow was generated and round-trip decoded against Automate 1.54.0, but its runtime behavior still needs verification on the phone.
+
+The older `WhatsApp Location to Miqat - A L Payload.flo` is retained as a separate example flow and is not the flow to select for this MOCK GPS integration.
 
 ## History
 
@@ -32,7 +40,7 @@ Alias: `alrelease`
 
 ## Build
 
-GitHub Actions runs `clean assembleRelease` only, verifies the APK signature and application ID, and uploads a single release APK artifact.
+GitHub Actions runs `clean assembleRelease` only, verifies the APK signature and application ID, and uploads the release APK and source ZIP artifacts.
 
 Release workflow note: this source builds the signed release variant only; it does not produce a debug APK.
 
