@@ -18,12 +18,12 @@ android {
 
     signingConfigs {
         release {
-            def stableKey = file("${rootProject.projectDir}/../FrameCut/debug.keystore")
+            def stableKey = file("${rootProject.projectDir}/signing/release.keystore")
             if (!stableKey.exists()) throw new GradleException("The existing permanent repository signing key is missing.")
             storeFile stableKey
-            storePassword System.getenv("CLIPFORGE_STORE_PASSWORD") ?: project.findProperty("stableStorePassword") ?: ""
+            storePassword System.getenv("CLIPFORGE_STORE_PASSWORD") ?: ""
             keyAlias System.getenv("CLIPFORGE_KEY_ALIAS") ?: "af-release"
-            keyPassword System.getenv("CLIPFORGE_KEY_PASSWORD") ?: project.findProperty("stableKeyPassword") ?: ""
+            keyPassword System.getenv("CLIPFORGE_KEY_PASSWORD") ?: ""
             if (!storePassword || !keyPassword) throw new GradleException("Signing credentials were not supplied to the release build.")
         }
     }
