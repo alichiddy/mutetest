@@ -204,16 +204,30 @@ private fun ClipForgeScreen() {
             onDispose { }
         } else {
             val listener = object : Player.Listener {
+                private fun syncStartFrameFromPlayerPosition() {
+                    val landedFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
+                    val newStart = landedFrame.coerceIn(0, (activeIndex.frameCount - 2).coerceAtLeast(0))
+                    startFrame = newStart
+                    if (endFrame < newStart + 1) endFrame = (newStart + 1).coerceAtMost(activeIndex.frameCount - 1)
+                }
+
                 override fun onEvents(player: Player, events: Player.Events) {
                     if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
                         val landedFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
                         if (programmaticSeekFrame == landedFrame) {
                             programmaticSeekFrame = null
                         } else {
-                            val newStart = landedFrame.coerceIn(0, (activeIndex.frameCount - 2).coerceAtLeast(0))
-                            startFrame = newStart
-                            if (endFrame < newStart + 1) endFrame = (newStart + 1).coerceAtMost(activeIndex.frameCount - 1)
+                            syncStartFrameFromPlayerPosition()
                         }
+                    }
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (!playWhenReady &&
+                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST &&
+                        programmaticSeekFrame == null
+                    ) {
+                        syncStartFrameFromPlayerPosition()
                     }
                 }
             }
