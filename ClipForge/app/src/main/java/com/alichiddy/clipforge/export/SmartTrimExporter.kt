@@ -1,5 +1,7 @@
 package com.alichiddy.clipforge.export
 
+import com.alichiddy.clipforge.DebugReport
+
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MediaItem
@@ -66,29 +68,38 @@ object SmartTrimExporter {
                         val optimized = result.optimizationResult == Media3ExportResult.OPTIMIZATION_SUCCEEDED ||
                             result.optimizationResult == Media3ExportResult.OPTIMIZATION_ABANDONED_KEYFRAME_PLACEMENT_OPTIMAL_FOR_TRIM
                         val videoProcess = result.videoConversionProcess
-                        val safeVideoProcess =
-                            videoProcess == Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED ||
-                            videoProcess == Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED_AND_TRANSCODED
+                        // A pure transmux is safe even if Media3 reports a non-success
+                        // optimization status. Mixed processing requires confirmed trim optimization.
+                        val safeVideoProcess = when (videoProcess) {
+                            Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED -> true
+                            Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED_AND_TRANSCODED -> optimized
+                            else -> false
+                        }
+                        DebugReport.record(
+                            "SmartTrim",
+                            "Media3 result: optimizationResult=${result.optimizationResult}, videoConversionProcess=$videoProcess, videoFrameCount=${result.videoFrameCount}, expectedFrameCount=$expectedFrameCount, audioConversionProcess=${result.audioConversionProcess}"
+                        )
 
-                        if (!optimized || !safeVideoProcess) {
+                        if (!safeVideoProcess) {
+                            DebugReport.record("SmartTrim", "Rejected unsafe conversion process=$videoProcess; optimized=$optimized")
                             output.delete()
-                            if (continuation.isActive) continuation.resumeWithException(
-                                IllegalStateException("Smart trim could not preserve the middle video stream. A full-video re-encode was prevented.")
-                            )
+                            val details = "Smart trim could not preserve the middle video stream. Media3 optimization=${result.optimizationResult}, video process=$videoProcess. A full-video re-encode was prevented."
+                            DebugReport.record("SmartTrim", details)
+                            if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
                             return
                         }
                         if (result.videoFrameCount != expectedFrameCount) {
                             output.delete()
-                            if (continuation.isActive) continuation.resumeWithException(
-                                IllegalStateException("Frame-count verification failed: requested $expectedFrameCount frames, exported ${result.videoFrameCount}. The output was rejected.")
-                            )
+                            val details = "Frame-count verification failed: requested $expectedFrameCount frames, exported ${result.videoFrameCount}. The output was rejected."
+                            DebugReport.record("SmartTrim", details)
+                            if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
                             return
                         }
                         if (sourceBytes > 0L && output.length() > sourceBytes) {
                             output.delete()
-                            if (continuation.isActive) continuation.resumeWithException(
-                                IllegalStateException("The smart-trim output would be larger than the original file, so it was rejected.")
-                            )
+                            val details = "The smart-trim output (${output.length()} bytes) would be larger than the original ($sourceBytes bytes), so it was rejected."
+                            DebugReport.record("SmartTrim", details)
+                            if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
                             return
                         }
 
@@ -108,6 +119,7 @@ object SmartTrimExporter {
                         exportException: ExportException
                     ) {
                         output.delete()
+                        DebugReport.record("SmartTrim", "Media3 onError: code=${exportException.errorCodeName}, message=${exportException.message}", exportException)
                         if (continuation.isActive) continuation.resumeWithException(exportException)
                     }
                 })
