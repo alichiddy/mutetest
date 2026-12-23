@@ -9,3 +9,5 @@ Build with JDK 17, Android SDK 35 and Gradle 8.9 using gradle clean test assembl
 The permanent signing keystore and signing.properties are included in the source archive to preserve update compatibility. Keep them unchanged. This repository is public, so anyone who downloads the archive can sign APKs as this application. Do not reuse this key for another app. Android still requires user confirmation when installing an APK.
 
 First-release limits: latest 100 workflow runs; multiple file deletion in the currently open directory only; no recursive folder deletion, release asset download, file editing/creation, advanced filters or complete job-log viewer yet.
+
+Application ID: `a.gm`. Launcher and in-app name: `A GM`. Workflow timestamps are displayed in the device's local time zone and locale.
