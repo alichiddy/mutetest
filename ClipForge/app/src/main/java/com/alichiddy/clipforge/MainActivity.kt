@@ -80,7 +80,7 @@ private fun ClipForgeScreen() {
     var frameIndex by remember { mutableStateOf<FrameIndex?>(null) }
     var startFrame by remember { mutableStateOf(0) }
     var endFrame by remember { mutableStateOf(0) }
-    var currentFrame by remember { mutableStateOf(0) }
+    var programmaticSeekFrame by remember { mutableStateOf<Int?>(null) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var pendingMode by remember { mutableStateOf(ExportMode.TRIM) }
     var adjustVolume by remember { mutableStateOf(false) }
@@ -189,7 +189,6 @@ private fun ClipForgeScreen() {
             frameIndex = infoAndIndex.second
             startFrame = 0
             endFrame = (infoAndIndex.second.frameCount - 1).coerceAtLeast(0)
-            currentFrame = 0
             status = "${infoAndIndex.first.width}×${infoAndIndex.first.height} · ${"%.3f".format(infoAndIndex.first.frameRate)} nominal fps · ${infoAndIndex.second.frameCount} indexed frames"
             DebugReport.record("Indexer", "Success: ${infoAndIndex.first.width}x${infoAndIndex.first.height}, durationMs=${infoAndIndex.first.durationMs}, fps=${infoAndIndex.first.frameRate}, frames=${infoAndIndex.second.frameCount}")
         } catch (e: Exception) {
@@ -207,7 +206,14 @@ private fun ClipForgeScreen() {
             val listener = object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
                     if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
-                        currentFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
+                        val landedFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
+                        if (programmaticSeekFrame == landedFrame) {
+                            programmaticSeekFrame = null
+                        } else {
+                            val newStart = landedFrame.coerceIn(0, (activeIndex.frameCount - 2).coerceAtLeast(0))
+                            startFrame = newStart
+                            if (endFrame < newStart + 1) endFrame = (newStart + 1).coerceAtMost(activeIndex.frameCount - 1)
+                        }
                     }
                 }
             }
@@ -240,7 +246,7 @@ private fun ClipForgeScreen() {
     fun seekToFrame(frame: Int) {
         val activeIndex = frameIndex ?: return
         val safeFrame = frame.coerceIn(0, activeIndex.frameCount - 1)
-        currentFrame = safeFrame
+        programmaticSeekFrame = safeFrame
         player?.let {
             it.pause()
             it.seekTo(activeIndex.timeUs(safeFrame) / 1000L)
@@ -275,18 +281,10 @@ private fun ClipForgeScreen() {
             }
         }
         if (info != null && index != null && frameCount > 1) {
-            Text("Playhead", style = MaterialTheme.typography.titleLarge)
-            Text("Frame: $currentFrame / ${frameCount - 1}")
-            Slider(
-                value = currentFrame.toFloat(),
-                onValueChange = { seekToFrame(it.roundToInt()) },
-                valueRange = 0f..(frameCount - 1).toFloat(),
-                steps = 0
-            )
             Text("Frame selection", style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { seekToFrame(currentFrame - 1) }, enabled = currentFrame > 0) { Text("−1 frame") }
-                OutlinedButton(onClick = { seekToFrame(currentFrame + 1) }, enabled = currentFrame < frameCount - 1) { Text("+1 frame") }
+                OutlinedButton(onClick = { seekToFrame(startFrame - 1) }, enabled = startFrame > 0) { Text("−1 frame") }
+                OutlinedButton(onClick = { seekToFrame(startFrame + 1) }, enabled = startFrame < frameCount - 2) { Text("+1 frame") }
             }
             Text("Start frame: $startFrame")
             if (frameCount > 2) {
