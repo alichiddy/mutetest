@@ -3,11 +3,11 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'GitHubManager-source.zip'
+      - 'GitHubManager/**'
       - '.github/workflows/github-manager.yml'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -18,6 +18,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - name: Install Android SDK packages
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
@@ -25,24 +27,34 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Extract source archive
-        run: unzip -q GitHubManager-source.zip -d source
       - name: Build and test signed release
-        working-directory: source/GitHubManager
+        working-directory: GitHubManager
         run: gradle --no-daemon clean test assembleRelease
       - name: Verify APK signature and package
-        working-directory: source/GitHubManager
+        working-directory: GitHubManager
         run: |
           APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
           apksigner verify --verbose "$APK"
           aapt dump badging "$APK" | grep -F "package: name='com.alichiddy.githubmanager'"
           apksigner verify --print-certs "$APK" | tee "$GITHUB_WORKSPACE/github-manager-signature.txt"
+      - name: Create and commit complete source ZIP
+        run: |
+          rm -f GitHubManager-source.zip
+          zip -r -X GitHubManager-source.zip GitHubManager -x 'GitHubManager/.gradle/*' 'GitHubManager/app/build/*' '**/build/*' 'GitHubManager/local.properties'
+          test -s GitHubManager-source.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add GitHubManager-source.zip
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish GitHub Manager source archive"
+            git push
+          fi
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
           name: GitHubManager-APK
-          path: source/GitHubManager/app/build/outputs/apk/release/*.apk
+          path: GitHubManager/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload source ZIP
@@ -52,8 +64,7 @@ jobs:
           path: GitHubManager-source.zip
           if-no-files-found: error
           retention-days: 30
-      - name: Publish build summary
+      - name: Publish summary
         run: |
-          echo '## GitHub Manager release' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Signed release APK and complete source ZIP uploaded.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Source ZIP contains the permanent signing key.' >> "$GITHUB_STEP_SUMMARY"
+          echo '## GitHub Manager' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Signed release APK and complete source ZIP uploaded.' >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,11 @@
+GitHub Manager for Android
+
+Native Android GitHub client. Features: encrypted fine-grained PAT storage; latest Actions run; auto refresh when opened; filtering and multi-select deletion of workflow runs; run/job/artifact inspection; artifact ZIP downloads and APK installation handoff; repository file browsing and multi-file deletion in the current folder; workflow dispatch/enable/disable; release listing.
+
+Token permissions: Metadata read, Actions read/write, Contents read/write. Restrict the token to the target repository. The token is encrypted with Android Keystore AES-GCM and is not logged.
+
+Build with JDK 17, Android SDK 35 and Gradle 8.9 using gradle clean test assembleRelease.
+
+The permanent signing keystore and signing.properties are included in the source archive to preserve update compatibility. Keep them unchanged. This repository is public, so anyone who downloads the archive can sign APKs as this application. Do not reuse this key for another app. Android still requires user confirmation when installing an APK.
+
+First-release limits: latest 100 workflow runs; multiple file deletion in the currently open directory only; no recursive folder deletion, release asset download, file editing/creation, advanced filters or complete job-log viewer yet.
