@@ -11,3 +11,8 @@ The permanent signing keystore and signing.properties are included in the source
 First-release limits: latest 100 workflow runs; multiple file deletion in the currently open directory only; no recursive folder deletion, release asset download, file editing/creation, advanced filters or complete job-log viewer yet.
 
 Application ID: `a.gm`. Launcher and in-app name: `A GM`. Workflow timestamps are displayed in the device's local time zone and locale.
+
+
+## GitHub link opening
+
+A GM can receive GitHub HTTPS links and route repository Actions, individual workflow runs, workflows, releases, and repository folder links to the corresponding in-app screen. Because GitHub controls github.com, Android may require selecting A GM from the Open with chooser and setting it as the preferred app; verified automatic App Links require GitHub to host this app's domain-association file.
