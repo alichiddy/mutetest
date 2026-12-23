@@ -60,7 +60,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        DebugReport.record("App", "ClipForge started")
+        DebugReport.record("App", "A CF started; applicationId=a.cf")
         setContent { MaterialTheme { Surface { ClipForgeScreen() } } }
     }
 }
@@ -89,10 +89,7 @@ private fun ClipForgeScreen() {
     val videoPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             videoUri = uri
             audioUri = null
@@ -105,10 +102,7 @@ private fun ClipForgeScreen() {
     val audioPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             audioUri = uri
             status = "Replacement audio selected."
@@ -130,14 +124,14 @@ private fun ClipForgeScreen() {
                 busy = true
                 DebugReport.record("Export", "Starting mode=$pendingMode startFrame=$start endFrame=$end gain=$gain applyGain=$applyGain")
                 status = if (pendingMode == ExportMode.TRIM) {
-                    "Smart-trimming selected frames…"
+                    "Trimming selected frames with MP4 edit list…"
                 } else if (applyGain) {
                     "Processing replacement audio at $gain%…"
                 } else {
                     "Replacing audio with direct stream copy…"
                 }
-                val temp = File(context.cacheDir, "clipforge-export-${System.currentTimeMillis()}.mp4")
-                val processedAudio = File(context.cacheDir, "clipforge-audio-${System.currentTimeMillis()}.mp4")
+                val temp = File(context.cacheDir, "acf-export-${System.currentTimeMillis()}.mp4")
+                val processedAudio = File(context.cacheDir, "acf-audio-${System.currentTimeMillis()}.mp4")
                 try {
                     val result = withContext(Dispatchers.IO) {
                         when (pendingMode) {
@@ -147,9 +141,7 @@ private fun ClipForgeScreen() {
                                 require(end >= start) { "The end frame must not precede the start frame." }
                                 val startUs = index.timeUs(start)
                                 val endUs = index.boundaryAfter(end, info.durationMs * 1000L)
-                                SmartTrimExporter.export(
-                                    context, requireNotNull(sourceVideo), temp, startUs, endUs, end - start + 1
-                                )
+                                SmartTrimExporter.export(context, requireNotNull(sourceVideo), temp, startUs, endUs, end - start + 1)
                             }
                             ExportMode.REPLACE_AUDIO -> {
                                 val video = requireNotNull(sourceVideo)
@@ -157,9 +149,7 @@ private fun ClipForgeScreen() {
                                 val replacement = if (applyGain) {
                                     AudioGainTranscoder.export(context, audio, processedAudio, gain)
                                     Uri.fromFile(processedAudio)
-                                } else {
-                                    audio
-                                }
+                                } else audio
                                 StreamCopyExporter.replaceAudio(context, video, replacement, temp)
                             }
                         }
@@ -241,9 +231,8 @@ private fun ClipForgeScreen() {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("ClipForge", style = MaterialTheme.typography.headlineMedium)
+        Text("A CF", style = MaterialTheme.typography.headlineMedium)
         Text("Frame-accurate editing with lossless-first export", style = MaterialTheme.typography.bodyMedium)
-
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { videoPicker.launch(arrayOf("video/*")) }, enabled = !busy) {
                 Text(if (videoUri == null) "Choose video" else "Change video")
@@ -252,7 +241,6 @@ private fun ClipForgeScreen() {
                 Text("Choose audio")
             }
         }
-
         if (player != null) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().height(220.dp),
@@ -264,19 +252,13 @@ private fun ClipForgeScreen() {
                 Text("Video preview appears here after you select a file.", Modifier.padding(20.dp))
             }
         }
-
         if (info != null && index != null && frameCount > 1) {
             Text("Frame selection", style = MaterialTheme.typography.titleLarge)
             Text("Current frame: $currentFrame / ${frameCount - 1}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { seekToFrame(currentFrame - 1) }, enabled = currentFrame > 0) {
-                    Text("−1 frame")
-                }
-                OutlinedButton(onClick = { seekToFrame(currentFrame + 1) }, enabled = currentFrame < frameCount - 1) {
-                    Text("+1 frame")
-                }
+                OutlinedButton(onClick = { seekToFrame(currentFrame - 1) }, enabled = currentFrame > 0) { Text("−1 frame") }
+                OutlinedButton(onClick = { seekToFrame(currentFrame + 1) }, enabled = currentFrame < frameCount - 1) { Text("+1 frame") }
             }
-
             Text("Start frame: $startFrame")
             if (frameCount > 2) {
                 Slider(
@@ -301,20 +283,18 @@ private fun ClipForgeScreen() {
                     steps = 0
                 )
             }
-
             Text("The app indexes actual video-frame timestamps, including variable-frame-rate timing.")
-            Text("MP4 smart trim processes only the minimum boundary material and copies the remaining compressed video. Full-video re-encoding is rejected.")
+            Text("MP4 edit-list trim copies the existing compressed video. Some players may ignore the edit-list pre-roll and show a few earlier frames.")
             Button(
                 onClick = {
                     pendingMode = ExportMode.TRIM
-                    outputPicker.launch("ClipForge-cut.mp4")
+                    outputPicker.launch("A-CF-cut.mp4")
                 },
                 enabled = !busy && videoUri != null && endFrame >= startFrame + 1
             ) { Text("Export selected frames") }
         } else if (videoUri != null) {
             Text("Indexing frames…")
         }
-
         if (audioUri != null) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -325,12 +305,7 @@ private fun ClipForgeScreen() {
                     }
                     if (adjustVolume) {
                         Text("Volume: ${volumePercent.roundToInt()}%")
-                        Slider(
-                            value = volumePercent,
-                            onValueChange = { volumePercent = it },
-                            valueRange = 0f..200f,
-                            steps = 39
-                        )
+                        Slider(value = volumePercent, onValueChange = { volumePercent = it }, valueRange = 0f..200f, steps = 39)
                     }
                     Text(
                         if (adjustVolume && volumePercent.roundToInt() != 100) {
@@ -342,21 +317,20 @@ private fun ClipForgeScreen() {
                     Button(
                         onClick = {
                             pendingMode = ExportMode.REPLACE_AUDIO
-                            outputPicker.launch("ClipForge-audio-replaced.mp4")
+                            outputPicker.launch("A-CF-audio-replaced.mp4")
                         },
                         enabled = !busy && videoUri != null
                     ) { Text(if (adjustVolume && volumePercent.roundToInt() != 100) "Replace audio + apply volume" else "Replace audio (fast direct copy)") }
                 }
             }
         }
-
         if (busy) Text("Working…")
         Text(status, style = MaterialTheme.typography.bodySmall)
         OutlinedButton(
             onClick = {
                 val report = DebugReport.snapshot()
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard.setPrimaryClip(ClipData.newPlainText("ClipForge debug report", report))
+                clipboard.setPrimaryClip(ClipData.newPlainText("A CF debug report", report))
                 Toast.makeText(context, "Copied ${report.lineSequence().count()} diagnostic lines", Toast.LENGTH_LONG).show()
             },
             modifier = Modifier.fillMaxWidth()
