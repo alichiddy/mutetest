@@ -1,6 +1,8 @@
 package com.alichiddy.clipforge
 
 import android.net.Uri
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -58,6 +60,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DebugReport.record("App", "ClipForge started")
         setContent { MaterialTheme { Surface { ClipForgeScreen() } } }
     }
 }
@@ -96,6 +99,7 @@ private fun ClipForgeScreen() {
             frameIndex = null
             mediaInfo = null
             status = "Video selected. Indexing its frames…"
+            DebugReport.record("Picker", "Selected video URI: $uri")
         }
     }
     val audioPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
@@ -108,6 +112,7 @@ private fun ClipForgeScreen() {
             }
             audioUri = uri
             status = "Replacement audio selected."
+            DebugReport.record("Picker", "Selected replacement audio URI: $uri")
         }
     }
 
@@ -123,6 +128,7 @@ private fun ClipForgeScreen() {
             val applyGain = adjustVolume && gain != 100
             scope.launch {
                 busy = true
+                DebugReport.record("Export", "Starting mode=$pendingMode startFrame=$start endFrame=$end gain=$gain applyGain=$applyGain")
                 status = if (pendingMode == ExportMode.TRIM) {
                     "Smart-trimming selected frames…"
                 } else if (applyGain) {
@@ -164,8 +170,10 @@ private fun ClipForgeScreen() {
                         } ?: error("Could not open the selected output location.")
                     }
                     status = "Export completed. ${result.note}"
+                    DebugReport.record("Export", "Completed: ${result.note}; bytes=${temp.length()}")
                     Toast.makeText(context, "Saved video", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
+                    DebugReport.record("Export", "FAILED: ${e.message ?: e.javaClass.simpleName}", e)
                     status = "Export failed: ${e.message ?: e.javaClass.simpleName}"
                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 } finally {
@@ -180,6 +188,7 @@ private fun ClipForgeScreen() {
     LaunchedEffect(videoUri) {
         val uri = videoUri ?: return@LaunchedEffect
         status = "Reading metadata and indexing every video frame…"
+        DebugReport.record("Indexer", "Started indexing video URI: $uri")
         try {
             val infoAndIndex = withContext(Dispatchers.IO) {
                 MediaInspector.inspect(context, uri) to FrameIndexReader.read(context, uri)
@@ -190,7 +199,9 @@ private fun ClipForgeScreen() {
             endFrame = (infoAndIndex.second.frameCount - 1).coerceAtLeast(0)
             currentFrame = 0
             status = "${infoAndIndex.first.width}×${infoAndIndex.first.height} · ${"%.3f".format(infoAndIndex.first.frameRate)} nominal fps · ${infoAndIndex.second.frameCount} indexed frames"
+            DebugReport.record("Indexer", "Success: ${infoAndIndex.first.width}x${infoAndIndex.first.height}, durationMs=${infoAndIndex.first.durationMs}, fps=${infoAndIndex.first.frameRate}, frames=${infoAndIndex.second.frameCount}")
         } catch (e: Exception) {
+            DebugReport.record("Indexer", "FAILED: ${e.message}", e)
             status = "Video indexing failed: ${e.message}"
         }
     }
@@ -341,6 +352,15 @@ private fun ClipForgeScreen() {
 
         if (busy) Text("Working…")
         Text(status, style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(
+            onClick = {
+                val report = DebugReport.snapshot()
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("ClipForge debug report", report))
+                Toast.makeText(context, "Copied ${report.lineSequence().count()} diagnostic lines", Toast.LENGTH_LONG).show()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Copy debug report (last 200 lines)") }
         Spacer(Modifier.height(16.dp))
     }
 }
