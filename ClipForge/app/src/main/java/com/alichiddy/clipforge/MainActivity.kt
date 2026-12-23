@@ -179,7 +179,7 @@ private fun ClipForgeScreen() {
         if (player != null) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().height(220.dp),
-                factory = { viewContext -> PlayerView(viewContext).apply { useController = true; player = this@ClipForgeScreenPlayer(player) } },
+                factory = { viewContext -> PlayerView(viewContext).apply { useController = true; this.player = player } },
                 update = { it.player = player }
             )
         } else {
