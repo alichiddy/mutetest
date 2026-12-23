@@ -1,7 +1,6 @@
 package com.alichiddy.clipforge.export
 
 import com.alichiddy.clipforge.DebugReport
-
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MediaItem
@@ -19,8 +18,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
- * MP4 smart trim: Media3 transcodes only the minimum boundary material and transmuxes the rest.
- * Any fallback to a full video transcode is rejected. Output larger than the source is rejected.
+ * MP4 edit-list trim. Media3 1.8 adds a trim-only path that transmuxes existing samples
+ * and uses an MP4 edit list for frame-level pre-roll instead of encoding a replacement GOP.
  */
 @UnstableApi
 object SmartTrimExporter {
@@ -35,17 +34,13 @@ object SmartTrimExporter {
         require(startUs >= 0L && endExclusiveUs > startUs) { "Invalid frame range." }
         val mime = context.contentResolver.getType(source).orEmpty()
         require(mime == "video/mp4" || mime == "application/mp4") {
-            "Exact smart trimming currently requires an MP4 source. No full-video re-encode was attempted."
+            "Frame-accurate edit-list trimming currently requires an MP4 source. No full-video re-encode was attempted."
         }
-
         val sourceBytes = try {
             context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length } ?: -1L
-        } catch (_: Exception) {
-            -1L
-        }
-
+        } catch (_: Exception) { -1L }
         require(sourceBytes > 0L) { "Cannot verify the original file size; refusing a trim whose size guarantee cannot be checked." }
-        DebugReport.record("SmartTrim", "Start: mime=$mime, sourceBytes=$sourceBytes, startUs=$startUs, endExclusiveUs=$endExclusiveUs, expectedFrames=$expectedFrameCount")
+        DebugReport.record("SmartTrim", "Edit-list trim start: Media3=1.8.0, mime=$mime, sourceBytes=$sourceBytes, startUs=$startUs, endExclusiveUs=$endExclusiveUs, expectedFrames=$expectedFrameCount")
 
         val startMs = (startUs / 1000.0).toLong()
         val endMs = (endExclusiveUs / 1000L).coerceAtLeast(startMs + 1L)
@@ -62,78 +57,61 @@ object SmartTrimExporter {
 
         return withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
-            val transformer = Transformer.Builder(context)
-                .experimentalSetTrimOptimizationEnabled(true)
-                .addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: Composition, result: Media3ExportResult) {
-                        val optimized = result.optimizationResult == Media3ExportResult.OPTIMIZATION_SUCCEEDED ||
-                            result.optimizationResult == Media3ExportResult.OPTIMIZATION_ABANDONED_KEYFRAME_PLACEMENT_OPTIMAL_FOR_TRIM
-                        val videoProcess = result.videoConversionProcess
-                        // A pure transmux is safe even if Media3 reports a non-success
-                        // optimization status. Mixed processing requires confirmed trim optimization.
-                        val safeVideoProcess = when (videoProcess) {
-                            Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED -> true
-                            Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED_AND_TRANSCODED -> optimized
-                            else -> false
+                val transformer = Transformer.Builder(context)
+                    .experimentalSetMp4EditListTrimEnabled(true)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, result: Media3ExportResult) {
+                            val videoProcess = result.videoConversionProcess
+                            DebugReport.record(
+                                "SmartTrim",
+                                "Media3 edit-list result: optimization=${result.optimizationResult}, videoProcess=$videoProcess, frames=${result.videoFrameCount}, expected=$expectedFrameCount, audioProcess=${result.audioConversionProcess}, encoder=${result.videoEncoderName}, mime=${result.videoMimeType}, outputBytes=${output.length()}"
+                            )
+                            if (videoProcess != Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED) {
+                                output.delete()
+                                val details = "Edit-list trim did not produce a direct video stream copy (video process=$videoProcess). Export rejected; no full-video re-encode is accepted."
+                                DebugReport.record("SmartTrim", details)
+                                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
+                                return
+                            }
+                            if (result.videoFrameCount != expectedFrameCount) {
+                                output.delete()
+                                val details = "Frame-count verification failed: requested $expectedFrameCount frames, Media3 reported ${result.videoFrameCount}. Export rejected."
+                                DebugReport.record("SmartTrim", details)
+                                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
+                                return
+                            }
+                            if (output.length() <= 0L || output.length() > sourceBytes) {
+                                val outputBytes = output.length()
+                                output.delete()
+                                val details = "Trim output size check failed: output=$outputBytes bytes, original=$sourceBytes bytes. Export rejected."
+                                DebugReport.record("SmartTrim", details)
+                                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
+                                return
+                            }
+                            val note = "MP4 edit-list trim completed using direct compressed-video stream copy. No video re-encoding was used. The MP4 may retain a short pre-roll keyframe needed for frame-accurate playback."
+                            DebugReport.record("SmartTrim", note)
+                            if (continuation.isActive) continuation.resume(
+                                ExportResult(output, true, true, startUs, endExclusiveUs, note)
+                            )
                         }
-                        DebugReport.record(
-                            "SmartTrim",
-                            "Media3 result: optimizationResult=${result.optimizationResult}, videoConversionProcess=$videoProcess, videoFrameCount=${result.videoFrameCount}, expectedFrameCount=$expectedFrameCount, audioConversionProcess=${result.audioConversionProcess}"
-                        )
-
-                        if (!safeVideoProcess) {
-                            DebugReport.record("SmartTrim", "Rejected unsafe conversion process=$videoProcess; optimized=$optimized")
+                        override fun onError(
+                            composition: Composition,
+                            result: Media3ExportResult,
+                            exportException: ExportException
+                        ) {
                             output.delete()
-                            val details = "Smart trim could not preserve the middle video stream. Media3 optimization=${result.optimizationResult}, video process=$videoProcess. A full-video re-encode was prevented."
-                            DebugReport.record("SmartTrim", details)
-                            if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
-                            return
+                            DebugReport.record("SmartTrim", "Media3 onError: code=${exportException.errorCodeName}, message=${exportException.message}", exportException)
+                            if (continuation.isActive) continuation.resumeWithException(exportException)
                         }
-                        if (result.videoFrameCount != expectedFrameCount) {
-                            output.delete()
-                            val details = "Frame-count verification failed: requested $expectedFrameCount frames, exported ${result.videoFrameCount}. The output was rejected."
-                            DebugReport.record("SmartTrim", details)
-                            if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
-                            return
-                        }
-                        if (sourceBytes > 0L && output.length() > sourceBytes) {
-                            val outputBytes = output.length()
-                            output.delete()
-                            val details = "The smart-trim output ($outputBytes bytes) would be larger than the original ($sourceBytes bytes), so it was rejected."
-                            DebugReport.record("SmartTrim", details)
-                            if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
-                            return
-                        }
-
-                        val note = if (videoProcess == Media3ExportResult.CONVERSION_PROCESS_TRANSMUXED) {
-                            "Exact trim completed with direct compressed-video stream copy; no video re-encoding was needed."
-                        } else {
-                            "Exact trim completed using boundary-only video processing and direct stream copy for the remaining video. Full-video re-encoding was prevented."
-                        }
-                        if (continuation.isActive) continuation.resume(
-                            ExportResult(output, true, true, startUs, endExclusiveUs, note)
-                        )
-                    }
-
-                    override fun onError(
-                        composition: Composition,
-                        result: Media3ExportResult,
-                        exportException: ExportException
-                    ) {
-                        output.delete()
-                        DebugReport.record("SmartTrim", "Media3 onError: code=${exportException.errorCodeName}, message=${exportException.message}", exportException)
-                        if (continuation.isActive) continuation.resumeWithException(exportException)
-                    }
-                })
-                .build()
-
-            continuation.invokeOnCancellation { /* Transformer work is allowed to finish; output is discarded by caller. */ }
-            try {
-                transformer.start(editedItem, output.absolutePath)
-            } catch (e: Exception) {
-                output.delete()
-                if (continuation.isActive) continuation.resumeWithException(e)
-            }
+                    })
+                    .build()
+                continuation.invokeOnCancellation { }
+                try {
+                    transformer.start(editedItem, output.absolutePath)
+                } catch (e: Exception) {
+                    output.delete()
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
             }
         }
     }
