@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -38,12 +39,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.alichiddy.clipforge.audio.AudioGainTranscoder
+import com.alichiddy.clipforge.export.SmartTrimExporter
 import com.alichiddy.clipforge.export.StreamCopyExporter
+import com.alichiddy.clipforge.media.FrameIndex
+import com.alichiddy.clipforge.media.FrameIndexReader
 import com.alichiddy.clipforge.media.MediaInfo
 import com.alichiddy.clipforge.media.MediaInspector
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class ExportMode { TRIM, REPLACE_AUDIO }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun ClipForgeScreen() {
     val context = LocalContext.current
@@ -64,26 +72,42 @@ private fun ClipForgeScreen() {
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var mediaInfo by remember { mutableStateOf<MediaInfo?>(null) }
-    var startMs by remember { mutableStateOf(0f) }
-    var endMs by remember { mutableStateOf(0f) }
+    var frameIndex by remember { mutableStateOf<FrameIndex?>(null) }
+    var startFrame by remember { mutableStateOf(0) }
+    var endFrame by remember { mutableStateOf(0) }
+    var currentFrame by remember { mutableStateOf(0) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var pendingMode by remember { mutableStateOf(ExportMode.TRIM) }
+    var adjustVolume by remember { mutableStateOf(false) }
+    var volumePercent by remember { mutableStateOf(100f) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Choose a video to begin.") }
 
     val videoPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             videoUri = uri
             audioUri = null
-            status = "Video selected. Reading metadata…"
+            frameIndex = null
+            mediaInfo = null
+            status = "Video selected. Indexing its frames…"
         }
     }
     val audioPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             audioUri = uri
-            status = "Replacement audio selected. Original video packets will be copied."
+            status = "Replacement audio selected."
         }
     }
 
@@ -91,20 +115,47 @@ private fun ClipForgeScreen() {
         if (destination != null) {
             val sourceVideo = videoUri
             val sourceAudio = audioUri
+            val selectedIndex = frameIndex
+            val selectedInfo = mediaInfo
+            val start = startFrame
+            val end = endFrame
+            val gain = volumePercent.roundToInt()
+            val applyGain = adjustVolume && gain != 100
             scope.launch {
                 busy = true
-                status = "Exporting with direct stream copy…"
+                status = if (pendingMode == ExportMode.TRIM) {
+                    "Smart-trimming selected frames…"
+                } else if (applyGain) {
+                    "Processing replacement audio at $gain%…"
+                } else {
+                    "Replacing audio with direct stream copy…"
+                }
                 val temp = File(context.cacheDir, "clipforge-export-${System.currentTimeMillis()}.mp4")
+                val processedAudio = File(context.cacheDir, "clipforge-audio-${System.currentTimeMillis()}.mp4")
                 try {
                     val result = withContext(Dispatchers.IO) {
                         when (pendingMode) {
-                            ExportMode.TRIM -> StreamCopyExporter.trimVideo(
-                                context, requireNotNull(sourceVideo), temp,
-                                startMs.toLong(), endMs.toLong()
-                            )
-                            ExportMode.REPLACE_AUDIO -> StreamCopyExporter.replaceAudio(
-                                context, requireNotNull(sourceVideo), requireNotNull(sourceAudio), temp
-                            )
+                            ExportMode.TRIM -> {
+                                val index = requireNotNull(selectedIndex) { "Frame index is not ready." }
+                                val info = requireNotNull(selectedInfo) { "Video information is not ready." }
+                                require(end >= start) { "The end frame must not precede the start frame." }
+                                val startUs = index.timeUs(start)
+                                val endUs = index.boundaryAfter(end, info.durationMs * 1000L)
+                                SmartTrimExporter.export(
+                                    context, requireNotNull(sourceVideo), temp, startUs, endUs
+                                )
+                            }
+                            ExportMode.REPLACE_AUDIO -> {
+                                val video = requireNotNull(sourceVideo)
+                                val audio = requireNotNull(sourceAudio)
+                                val replacement = if (applyGain) {
+                                    AudioGainTranscoder.export(context, audio, processedAudio, gain)
+                                    Uri.fromFile(processedAudio)
+                                } else {
+                                    audio
+                                }
+                                StreamCopyExporter.replaceAudio(context, video, replacement, temp)
+                            }
                         }
                     }
                     withContext(Dispatchers.IO) {
@@ -119,6 +170,7 @@ private fun ClipForgeScreen() {
                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 } finally {
                     temp.delete()
+                    processedAudio.delete()
                     busy = false
                 }
             }
@@ -127,15 +179,19 @@ private fun ClipForgeScreen() {
 
     LaunchedEffect(videoUri) {
         val uri = videoUri ?: return@LaunchedEffect
-        status = "Reading video metadata…"
+        status = "Reading metadata and indexing every video frame…"
         try {
-            val info = withContext(Dispatchers.IO) { MediaInspector.inspect(context, uri) }
-            mediaInfo = info
-            startMs = 0f
-            endMs = info.durationMs.toFloat().coerceAtLeast(1f)
-            status = "${info.width}×${info.height} · ${"%.3f".format(info.frameRate)} fps · ${info.durationMs} ms"
+            val infoAndIndex = withContext(Dispatchers.IO) {
+                MediaInspector.inspect(context, uri) to FrameIndexReader.read(context, uri)
+            }
+            mediaInfo = infoAndIndex.first
+            frameIndex = infoAndIndex.second
+            startFrame = 0
+            endFrame = (infoAndIndex.second.frameCount - 1).coerceAtLeast(0)
+            currentFrame = 0
+            status = "${infoAndIndex.first.width}×${infoAndIndex.first.height} · ${"%.3f".format(infoAndIndex.first.frameRate)} nominal fps · ${infoAndIndex.second.frameCount} indexed frames"
         } catch (e: Exception) {
-            status = "Metadata error: ${e.message}"
+            status = "Video indexing failed: ${e.message}"
         }
     }
 
@@ -157,15 +213,25 @@ private fun ClipForgeScreen() {
     }
 
     val info = mediaInfo
-    val duration = info?.durationMs?.toFloat()?.coerceAtLeast(1f) ?: 1f
-    val frameMs = info?.frameDurationMs?.toFloat() ?: (1000f / 30f)
+    val index = frameIndex
+    val frameCount = index?.frameCount ?: 0
+
+    fun seekToFrame(frame: Int) {
+        val activeIndex = frameIndex ?: return
+        val safeFrame = frame.coerceIn(0, activeIndex.frameCount - 1)
+        currentFrame = safeFrame
+        player?.let {
+            it.pause()
+            it.seekTo(activeIndex.timeUs(safeFrame) / 1000L)
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("ClipForge", style = MaterialTheme.typography.headlineMedium)
-        Text("Lossless-first video cutting and audio replacement", style = MaterialTheme.typography.bodyMedium)
+        Text("Frame-accurate editing with lossless-first export", style = MaterialTheme.typography.bodyMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { videoPicker.launch(arrayOf("video/*")) }, enabled = !busy) {
@@ -188,50 +254,83 @@ private fun ClipForgeScreen() {
             }
         }
 
-        if (info != null) {
-            Text("Cut range", style = MaterialTheme.typography.titleLarge)
-            Text("Start: ${startMs.toLong()} ms")
-            Slider(
-                value = startMs.coerceIn(0f, duration),
-                onValueChange = { startMs = it.coerceAtMost(endMs - 1f) },
-                valueRange = 0f..duration
-            )
-            Text("End: ${endMs.toLong()} ms")
-            Slider(
-                value = endMs.coerceIn(1f, duration),
-                onValueChange = { endMs = it.coerceAtLeast(startMs + 1f) },
-                valueRange = 1f..duration
-            )
+        if (info != null && index != null && frameCount > 1) {
+            Text("Frame selection", style = MaterialTheme.typography.titleLarge)
+            Text("Current frame: $currentFrame / ${frameCount - 1}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { player?.let { it.seekTo((it.currentPosition - frameMs).toLong().coerceAtLeast(0L)) } }) {
+                OutlinedButton(onClick = { seekToFrame(currentFrame - 1) }, enabled = currentFrame > 0) {
                     Text("−1 frame")
                 }
-                OutlinedButton(onClick = { player?.let { it.seekTo((it.currentPosition + frameMs).toLong().coerceAtMost(info.durationMs)) } }) {
+                OutlinedButton(onClick = { seekToFrame(currentFrame + 1) }, enabled = currentFrame < frameCount - 1) {
                     Text("+1 frame")
                 }
             }
-            Text("Frame stepping uses the reported frame rate. The export engine currently stream-copies from a keyframe boundary; arbitrary non-keyframe exact cuts are not claimed as frame-accurate.")
+
+            Text("Start frame: $startFrame")
+            Slider(
+                value = startFrame.toFloat(),
+                onValueChange = {
+                    startFrame = it.roundToInt().coerceIn(0, (endFrame - 1).coerceAtLeast(0))
+                    seekToFrame(startFrame)
+                },
+                valueRange = 0f..(frameCount - 2).coerceAtLeast(0).toFloat(),
+                steps = (frameCount - 3).coerceAtLeast(0)
+            )
+            Text("End frame (inclusive): $endFrame")
+            Slider(
+                value = endFrame.toFloat(),
+                onValueChange = {
+                    endFrame = it.roundToInt().coerceIn(startFrame + 1, frameCount - 1)
+                    seekToFrame(endFrame)
+                },
+                valueRange = (startFrame + 1).toFloat()..(frameCount - 1).toFloat(),
+                steps = (frameCount - startFrame - 3).coerceAtLeast(0)
+            )
+
+            Text("The app indexes actual video-frame timestamps, including variable-frame-rate timing.")
+            Text("MP4 smart trim processes only the minimum boundary material and copies the remaining compressed video. Full-video re-encoding is rejected.")
             Button(
                 onClick = {
                     pendingMode = ExportMode.TRIM
                     outputPicker.launch("ClipForge-cut.mp4")
                 },
-                enabled = !busy && videoUri != null && endMs > startMs
-            ) { Text("Export cut (no video re-encode)") }
+                enabled = !busy && videoUri != null && endFrame >= startFrame + 1
+            ) { Text("Export selected frames") }
+        } else if (videoUri != null) {
+            Text("Indexing frames…")
         }
 
         if (audioUri != null) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Audio replacement", style = MaterialTheme.typography.titleLarge)
-                    Text("Volume is left completely untouched. No normalization, gain, filters or audio processing are applied.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Checkbox(checked = adjustVolume, onCheckedChange = { adjustVolume = it })
+                        Text("Adjust replacement audio volume")
+                    }
+                    if (adjustVolume) {
+                        Text("Volume: ${volumePercent.roundToInt()}%")
+                        Slider(
+                            value = volumePercent,
+                            onValueChange = { volumePercent = it },
+                            valueRange = 0f..200f,
+                            steps = 39
+                        )
+                    }
+                    Text(
+                        if (adjustVolume && volumePercent.roundToInt() != 100) {
+                            "The chosen gain is applied to audio only. The original video stream is still copied directly."
+                        } else {
+                            "At 100% (default), no gain, normalization, filters or audio processing run. The new audio is copied directly for the fastest replacement."
+                        }
+                    )
                     Button(
                         onClick = {
                             pendingMode = ExportMode.REPLACE_AUDIO
                             outputPicker.launch("ClipForge-audio-replaced.mp4")
                         },
                         enabled = !busy && videoUri != null
-                    ) { Text("Replace audio (direct copy)") }
+                    ) { Text(if (adjustVolume && volumePercent.roundToInt() != 100) "Replace audio + apply volume" else "Replace audio (fast direct copy)") }
                 }
             }
         }
