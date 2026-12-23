@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: github-manager-${{ github.ref }}
+  group: github-manager-\${{ github.ref }}
   cancel-in-progress: true
 jobs:
   release:
@@ -50,8 +50,6 @@ jobs:
           git add GitHubManager-source.zip
           if ! git diff --cached --quiet; then
             git commit -m "Publish GitHub Manager source archive"
-            # The main branch may advance while CI is building. Rebase the
-            # archive-only commit onto the latest main before pushing.
             pushed=false
             for attempt in 1 2 3 4 5; do
               git fetch origin main
@@ -83,12 +81,17 @@ jobs:
           retention-days: 30
       - name: Publish APK as a direct GitHub Release download
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: \${{ github.token }}
         run: |
-          VERSION=$(grep -o "versionName '[^']*'" GitHubManager/app/build.gradle | head -n 1 | cut -d "'" -f 2)
-          TAG="github-manager-v$VERSION"
           APK="$(find GitHubManager/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
+          VERSION="$(aapt dump badging "$APK" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+          if [[ ! "$VERSION" =~ ^[0-9]+([.][0-9A-Za-z-]+)*$ ]]; then
+            echo "Invalid or missing APK versionName: '$VERSION'" >&2
+            exit 1
+          fi
+          TAG="github-manager-v$VERSION"
+          echo "Publishing GitHub Manager version $VERSION as $TAG"
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "GitHub Manager v$VERSION" --notes "Signed GitHub Manager Android release."
           fi
