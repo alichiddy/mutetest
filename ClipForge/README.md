@@ -1,39 +1,48 @@
-# ClipForge — lossless-first video and audio editor
+# ClipForge — frame-indexed video editor
 
-A new Android application written from scratch. It is not based on the retired FrameCut source.
+ClipForge is a new Android application written from scratch. It is independent of the retired FrameCut project.
 
 ## Architecture map
 
-- `app/src/main/java/com/alichiddy/clipforge/ui/` — screens and user interaction only.
-- `.../media/MediaInfo.kt` — frame-rate, duration and track metadata.
-- `.../export/StreamCopyExporter.kt` — direct MediaExtractor → MediaMuxer stream-copy pipeline.
-- `.../export/ExportCoordinator.kt` — export routing and destination handling.
-- `app/build.gradle` — package identity, release signing and size optimization.
-- `.github/workflows/clipforge.yml` — build, validation, APK artifact and source ZIP publication.
+- `app/src/main/java/com/alichiddy/clipforge/MainActivity.kt` — screen composition, pickers and user interaction only.
+- `media/MediaInfo.kt` — source dimensions, duration, rotation and nominal frame rate.
+- `media/FrameIndex.kt` — scans actual presentation timestamps so frame selection is indexed by frames, including variable-frame-rate sources.
+- `export/SmartTrimExporter.kt` — MP4 smart trim; rejects full-video transcode fallback, checks the exact exported frame count, and rejects an output larger than the original source.
+- `export/StreamCopyExporter.kt` — direct compressed-packet copy and audio replacement muxing.
+- `audio/PcmGainProcessor.kt` — opt-in PCM gain stage; never instantiated by the untouched-volume path.
+- `audio/AudioGainTranscoder.kt` — separate audio-only processing path when the user explicitly changes volume.
+- `app/build.gradle` — package identity, persistent release signing and R8/resource optimization.
+- `.github/workflows/clipforge.yml` — signed release build, signature verification, source ZIP creation/commit, artifacts and GitHub release assets.
 
-## Non-negotiable export rules
+## Export guarantees and limits
 
-1. Video cutting must not silently re-encode the video stream.
-2. Audio replacement must copy the original video stream unchanged.
-3. When volume is untouched, the audio replacement path must not apply gain, normalization, filters or unnecessary processing.
-4. Volume processing is a separate, explicitly opted-in path.
-5. The app must report when a requested cut cannot be performed exactly by stream copy. MP4 stream-copy cuts generally need a decodable keyframe boundary; arbitrary frame boundaries require a boundary-only re-encode or another codec-aware smart-cut implementation. The app must never claim frame accuracy when it has only performed a keyframe cut.
-6. Audio codecs not supported by the MP4 muxer must be rejected or explicitly converted only in an opted-in compatibility path; never silently re-encode.
+### Video cutting
+- The UI indexes actual video-frame timestamps and selects inclusive start/end frames.
+- MP4 smart trim uses Media3 trim optimization: it attempts to process only the minimum boundary material and transmux the rest.
+- A full-video re-encode fallback is rejected.
+- The output is rejected if its frame count differs from the selected frame count.
+- The output is rejected if it is larger than the original source file.
+- Exact smart trim is currently restricted to MP4 inputs. Other containers are not silently re-encoded.
 
-## Build and signing
+Some codecs require boundary processing for arbitrary non-keyframe cuts. Therefore, exact frame cuts may process a small boundary section; the remaining compressed video is copied. A strict promise of zero re-encoding for arbitrary frames is not technically possible for inter-frame codecs.
+
+### Audio replacement
+- At the default 100% setting, audio replacement uses direct packet copying. No volume processor, normalization, filters or audio re-encoding is invoked.
+- The original video packets are copied directly into the output MP4.
+- The optional volume control is disabled by default. Only when the user enables it and moves away from 100% is the replacement audio processed and re-encoded; the video stream remains direct-copy.
+- The output file size can vary with the replacement audio's bitrate and duration. The original video stream is not re-encoded during audio replacement.
+
+## Signing and release
 
 - Release APK only; `debuggable false`.
 - R8 and resource shrinking enabled.
-- Uses the repository's existing persistent AF signing identity via the existing keystore. Credentials are supplied as GitHub Actions secrets, not embedded in source.
-- GitHub Actions creates `sources/ClipForge.zip` and publishes it as an artifact alongside the signed APK.
+- Uses the repository's existing persistent AF signing identity. The workflow copies the existing keystore into the project before building and uses the existing credentials, so updates keep the same signing identity.
+- Workflow produces `sources/ClipForge.zip` and commits it to the repository after a successful signed build.
+- The same source ZIP and signed APK are uploaded as GitHub Actions artifacts and attached to the `clipforge` GitHub release.
 
-Required repository Actions secrets:
-- `CLIPFORGE_STORE_PASSWORD`
-- `CLIPFORGE_KEY_PASSWORD`
-- `CLIPFORGE_KEY_ALIAS` (optional; defaults to the existing `af-release` alias)
+## Build
 
-The release workflow verifies the APK signature and rejects debug-signed output.
-
-## Current implementation scope
-
-The initial project establishes the UI, media inspection, frame stepping, lossless stream-copy trim, and audio-track replacement as separate modules. Arbitrary non-keyframe exact cuts and opt-in volume DSP are deliberately isolated follow-up modules; they must not be represented as implemented until their export tests pass.
+Open the repository's **Actions → Build ClipForge** workflow. A successful run publishes:
+- `ClipForge.apk`
+- `ClipForge-source.zip`
+- `sources/ClipForge.zip` in the repository
