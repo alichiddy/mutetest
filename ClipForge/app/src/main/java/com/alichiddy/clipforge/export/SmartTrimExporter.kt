@@ -3,6 +3,9 @@ package com.alichiddy.clipforge.export
 import com.alichiddy.clipforge.DebugReport
 import android.content.Context
 import android.net.Uri
+import com.alichiddy.clipforge.media.FrameIndexReader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
@@ -79,13 +82,6 @@ object SmartTrimExporter {
                                 if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
                                 return
                             }
-                            if (result.videoFrameCount != expectedFrameCount) {
-                                output.delete()
-                                val details = "Frame-count verification failed: requested $expectedFrameCount frames, Media3 reported ${result.videoFrameCount}. Export rejected."
-                                DebugReport.record("SmartTrim", details)
-                                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
-                                return
-                            }
                             if (output.length() <= 0L || output.length() > sourceBytes) {
                                 val outputBytes = output.length()
                                 output.delete()
@@ -94,11 +90,34 @@ object SmartTrimExporter {
                                 if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
                                 return
                             }
-                            val note = "MP4 edit-list trim completed using direct compressed-video stream copy. No video re-encoding was used. The MP4 may retain a short pre-roll keyframe needed for frame-accurate playback."
-                            DebugReport.record("SmartTrim", note)
-                            if (continuation.isActive) continuation.resume(
-                                ExportResult(output, true, true, startUs, endExclusiveUs, note)
-                            )
+                            // Media3's videoFrameCount counts encoded samples, including the keyframe
+                            // pre-roll intentionally retained before an MP4 edit-list trim point.
+                            // Verify the visible timeline through MediaExtractor, which applies the edit list.
+                            CoroutineScope(Dispatchers.IO).launch {
+                                try {
+                                    val visibleFrames = FrameIndexReader.read(context, Uri.fromFile(output)).frameCount
+                                    DebugReport.record(
+                                        "SmartTrim",
+                                        "Edit-list frame verification: muxedSamples=${result.videoFrameCount}, visibleFrames=$visibleFrames, expected=$expectedFrameCount"
+                                    )
+                                    if (visibleFrames != expectedFrameCount) {
+                                        output.delete()
+                                        val details = "Visible frame-count verification failed: requested $expectedFrameCount frames, output presents $visibleFrames frames (Media3 muxed samples=${result.videoFrameCount}). Export rejected."
+                                        DebugReport.record("SmartTrim", details)
+                                        if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
+                                        return@launch
+                                    }
+                                    val note = "MP4 edit-list trim completed using direct compressed-video stream copy. No video re-encoding was used. Visible frame count verified; the MP4 retains keyframe pre-roll for edit-list playback."
+                                    DebugReport.record("SmartTrim", note)
+                                    if (continuation.isActive) continuation.resume(
+                                        ExportResult(output, true, true, startUs, endExclusiveUs, note)
+                                    )
+                                } catch (e: Exception) {
+                                    output.delete()
+                                    DebugReport.record("SmartTrim", "Edit-list frame verification failed: ${e.message}", e)
+                                    if (continuation.isActive) continuation.resumeWithException(e)
+                                }
+                            }
                         }
                         override fun onError(
                             composition: Composition,
