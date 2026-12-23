@@ -274,7 +274,7 @@ private fun ClipForgeScreen() {
                     seekToFrame(startFrame)
                 },
                 valueRange = 0f..(frameCount - 2).coerceAtLeast(0).toFloat(),
-                steps = (frameCount - 3).coerceAtLeast(0)
+                steps = 0
             )
             Text("End frame (inclusive): $endFrame")
             Slider(
@@ -284,7 +284,7 @@ private fun ClipForgeScreen() {
                     seekToFrame(endFrame)
                 },
                 valueRange = (startFrame + 1).toFloat()..(frameCount - 1).toFloat(),
-                steps = (frameCount - startFrame - 3).coerceAtLeast(0)
+                steps = 0
             )
 
             Text("The app indexes actual video-frame timestamps, including variable-frame-rate timing.")
