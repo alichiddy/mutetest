@@ -13,7 +13,9 @@ import androidx.media3.transformer.Transformer
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 @UnstableApi
 object AudioGainTranscoder {
@@ -36,7 +38,8 @@ object AudioGainTranscoder {
             .setEffects(effects)
             .build()
 
-        return suspendCancellableCoroutine { continuation ->
+        return withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine { continuation ->
             val transformer = Transformer.Builder(context)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, result: ExportResult) {
@@ -75,6 +78,7 @@ object AudioGainTranscoder {
             } catch (e: Exception) {
                 output.delete()
                 if (continuation.isActive) continuation.resumeWithException(e)
+            }
             }
         }
     }
