@@ -85,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(awk -F"'" '/versionName/ {print $2; exit}' GitHubManager/app/build.gradle)
+          VERSION=$(grep -o "versionName '[^']*'" GitHubManager/app/build.gradle | head -n 1 | cut -d "'" -f 2)
           TAG="github-manager-v$VERSION"
           APK="$(find GitHubManager/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
