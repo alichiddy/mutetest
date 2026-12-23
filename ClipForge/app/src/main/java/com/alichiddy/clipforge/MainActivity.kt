@@ -297,8 +297,22 @@ private fun ClipForgeScreen() {
         if (info != null && index != null && frameCount > 1) {
             Text("Frame selection", style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { seekToFrame(startFrame - 1) }, enabled = startFrame > 0) { Text("−1 frame") }
-                OutlinedButton(onClick = { seekToFrame(startFrame + 1) }, enabled = startFrame < frameCount - 2) { Text("+1 frame") }
+                OutlinedButton(
+                    onClick = {
+                        val targetFrame = (startFrame - 1).coerceAtLeast(0)
+                        startFrame = targetFrame
+                        seekToFrame(targetFrame)
+                    },
+                    enabled = startFrame > 0
+                ) { Text("−1 frame") }
+                OutlinedButton(
+                    onClick = {
+                        val targetFrame = (startFrame + 1).coerceAtMost(frameCount - 2)
+                        startFrame = targetFrame
+                        seekToFrame(targetFrame)
+                    },
+                    enabled = startFrame < frameCount - 2
+                ) { Text("+1 frame") }
             }
             Text("Start frame: $startFrame")
             if (frameCount > 2) {
