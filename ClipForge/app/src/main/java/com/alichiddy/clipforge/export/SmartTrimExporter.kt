@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.DefaultMuxer
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult as Media3ExportResult
 import androidx.media3.transformer.Transformer
@@ -58,6 +59,7 @@ object SmartTrimExporter {
         return withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
                 val transformer = Transformer.Builder(context)
+                    .setMuxerFactory(DefaultMuxer.Factory())
                     .experimentalSetMp4EditListTrimEnabled(true)
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, result: Media3ExportResult) {
