@@ -269,7 +269,7 @@ private fun ClipForgeScreen() {
         player?.let {
             // Default ExoPlayer seeking may land on a nearby sync sample. EXACT is
             // required for frame stepping so +1/-1 do not jump or appear stuck.
-            it.seekParameters = SeekParameters.EXACT
+            it.setSeekParameters(SeekParameters.EXACT)
             it.pause()
             val targetTimeMs = (activeIndex.timeUs(safeFrame) + 500L) / 1000L
             DebugReport.record("FrameSeek", "Seeking frame=$safeFrame timeMs=$targetTimeMs")
