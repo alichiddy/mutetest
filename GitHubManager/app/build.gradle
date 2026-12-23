@@ -1,8 +1,8 @@
 import java.util.Properties
 plugins { id 'com.android.application' }
 def signing = new Properties(); file('../signing.properties').withInputStream { signing.load(it) }
-android { namespace 'com.alichiddy.githubmanager'; compileSdk 35
- defaultConfig { applicationId 'com.alichiddy.githubmanager'; minSdk 23; targetSdk 35; versionCode 4; versionName '1.3' }
+android { namespace 'a.gm'; compileSdk 35
+ defaultConfig { applicationId 'a.gm'; minSdk 23; targetSdk 35; versionCode 5; versionName '1.4' }
  signingConfigs { permanent { storeFile file('../'+signing.storeFile); storePassword signing.storePassword; keyAlias signing.keyAlias; keyPassword signing.keyPassword } }
  buildTypes { release { signingConfig signingConfigs.permanent; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'proguard-rules.pro' } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }
