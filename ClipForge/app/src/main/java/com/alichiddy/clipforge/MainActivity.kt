@@ -99,7 +99,7 @@ private fun ClipForgeScreen() {
             frameIndex = null
             mediaInfo = null
             status = "Video selected. Indexing its frames…"
-            DebugReport.record("Picker", "Selected video URI: $uri")
+            DebugReport.record("Picker", "Selected video; URI scheme=${uri.scheme}")
         }
     }
     val audioPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
@@ -112,7 +112,7 @@ private fun ClipForgeScreen() {
             }
             audioUri = uri
             status = "Replacement audio selected."
-            DebugReport.record("Picker", "Selected replacement audio URI: $uri")
+            DebugReport.record("Picker", "Selected replacement audio; URI scheme=${uri.scheme}")
         }
     }
 
@@ -188,7 +188,7 @@ private fun ClipForgeScreen() {
     LaunchedEffect(videoUri) {
         val uri = videoUri ?: return@LaunchedEffect
         status = "Reading metadata and indexing every video frame…"
-        DebugReport.record("Indexer", "Started indexing video URI: $uri")
+        DebugReport.record("Indexer", "Started indexing selected video; URI scheme=${uri.scheme}")
         try {
             val infoAndIndex = withContext(Dispatchers.IO) {
                 MediaInspector.inspect(context, uri) to FrameIndexReader.read(context, uri)
