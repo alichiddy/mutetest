@@ -7,7 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.DefaultMuxer
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult as Media3ExportResult
 import androidx.media3.transformer.Transformer
@@ -41,7 +41,7 @@ object SmartTrimExporter {
             context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length } ?: -1L
         } catch (_: Exception) { -1L }
         require(sourceBytes > 0L) { "Cannot verify the original file size; refusing a trim whose size guarantee cannot be checked." }
-        DebugReport.record("SmartTrim", "Edit-list trim start: Media3=1.8.0, mime=$mime, sourceBytes=$sourceBytes, startUs=$startUs, endExclusiveUs=$endExclusiveUs, expectedFrames=$expectedFrameCount")
+        DebugReport.record("SmartTrim", "Edit-list trim start: Media3=1.9.4, mime=$mime, sourceBytes=$sourceBytes, startUs=$startUs, endExclusiveUs=$endExclusiveUs, expectedFrames=$expectedFrameCount")
 
         val startMs = (startUs / 1000.0).toLong()
         val endMs = (endExclusiveUs / 1000L).coerceAtLeast(startMs + 1L)
@@ -58,8 +58,12 @@ object SmartTrimExporter {
 
         return withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
+                val muxerFactory = InAppMp4Muxer.Factory()
+                val supportsEditList = muxerFactory.supportsWritingNegativeTimestampsInEditList()
+                DebugReport.record("SmartTrim", "Muxer=${muxerFactory.javaClass.name}, supportsNegativeEditListTimestamps=$supportsEditList")
+                check(supportsEditList) { "The selected MP4 muxer does not support negative edit-list timestamps." }
                 val transformer = Transformer.Builder(context)
-                    .setMuxerFactory(DefaultMuxer.Factory())
+                    .setMuxerFactory(muxerFactory)
                     .experimentalSetMp4EditListTrimEnabled(true)
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, result: Media3ExportResult) {
