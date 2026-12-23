@@ -38,7 +38,7 @@ jobs:
           APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
           apksigner verify --verbose "$APK"
-          aapt dump badging "$APK" | grep -F "package: name='com.alichiddy.githubmanager'"
+          aapt dump badging "$APK" | grep -F "package: name='a.gm'"
           apksigner verify --print-certs "$APK" | tee "$GITHUB_WORKSPACE/github-manager-signature.txt"
       - name: Create and commit complete source ZIP
         run: |
