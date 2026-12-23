@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: github-manager-\${{ github.ref }}
+  group: github-manager-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   release:
@@ -81,7 +81,7 @@ jobs:
           retention-days: 30
       - name: Publish APK as a direct GitHub Release download
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK="$(find GitHubManager/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
