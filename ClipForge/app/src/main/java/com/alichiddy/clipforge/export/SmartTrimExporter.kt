@@ -42,6 +42,8 @@ object SmartTrimExporter {
             -1L
         }
 
+        require(sourceBytes > 0L) { "Cannot verify the original file size; refusing a trim whose size guarantee cannot be checked." }
+
         val startMs = (startUs / 1000.0).toLong()
         val endMs = (endExclusiveUs / 1000L).coerceAtLeast(startMs + 1L)
         val mediaItem = MediaItem.Builder()
