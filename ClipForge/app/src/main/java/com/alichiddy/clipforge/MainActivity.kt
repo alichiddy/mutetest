@@ -267,25 +267,29 @@ private fun ClipForgeScreen() {
             }
 
             Text("Start frame: $startFrame")
-            Slider(
-                value = startFrame.toFloat(),
-                onValueChange = {
-                    startFrame = it.roundToInt().coerceIn(0, (endFrame - 1).coerceAtLeast(0))
-                    seekToFrame(startFrame)
-                },
-                valueRange = 0f..(frameCount - 2).coerceAtLeast(0).toFloat(),
-                steps = 0
-            )
+            if (frameCount > 2) {
+                Slider(
+                    value = startFrame.toFloat(),
+                    onValueChange = {
+                        startFrame = it.roundToInt().coerceIn(0, (endFrame - 1).coerceAtLeast(0))
+                        seekToFrame(startFrame)
+                    },
+                    valueRange = 0f..(frameCount - 2).toFloat(),
+                    steps = 0
+                )
+            }
             Text("End frame (inclusive): $endFrame")
-            Slider(
-                value = endFrame.toFloat(),
-                onValueChange = {
-                    endFrame = it.roundToInt().coerceIn(startFrame + 1, frameCount - 1)
-                    seekToFrame(endFrame)
-                },
-                valueRange = (startFrame + 1).toFloat()..(frameCount - 1).toFloat(),
-                steps = 0
-            )
+            if (frameCount > 2) {
+                Slider(
+                    value = endFrame.toFloat(),
+                    onValueChange = {
+                        endFrame = it.roundToInt().coerceIn(startFrame + 1, frameCount - 1)
+                        seekToFrame(endFrame)
+                    },
+                    valueRange = (startFrame + 1).toFloat()..(frameCount - 1).toFloat(),
+                    steps = 0
+                )
+            }
 
             Text("The app indexes actual video-frame timestamps, including variable-frame-rate timing.")
             Text("MP4 smart trim processes only the minimum boundary material and copies the remaining compressed video. Full-video re-encoding is rejected.")
