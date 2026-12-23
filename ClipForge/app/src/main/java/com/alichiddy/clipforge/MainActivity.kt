@@ -45,6 +45,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.PlayerView
 import com.alichiddy.clipforge.audio.AudioGainTranscoder
 import com.alichiddy.clipforge.export.SmartTrimExporter
@@ -213,8 +214,12 @@ private fun ClipForgeScreen() {
 
                 override fun onEvents(player: Player, events: Player.Events) {
                     if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
-                        val landedFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
-                        if (programmaticSeekFrame == landedFrame) {
+                        val requestedFrame = programmaticSeekFrame
+                        if (requestedFrame != null) {
+                            // A programmatic frame step owns the selection. Do not let an
+                            // intermediate player position overwrite it while seeking.
+                            val landedFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
+                            DebugReport.record("FrameSeek", "Requested=$requestedFrame landed=$landedFrame positionMs=${player.currentPosition}")
                             programmaticSeekFrame = null
                         } else {
                             syncStartFrameFromPlayerPosition()
@@ -262,8 +267,13 @@ private fun ClipForgeScreen() {
         val safeFrame = frame.coerceIn(0, activeIndex.frameCount - 1)
         programmaticSeekFrame = safeFrame
         player?.let {
+            // Default ExoPlayer seeking may land on a nearby sync sample. EXACT is
+            // required for frame stepping so +1/-1 do not jump or appear stuck.
+            it.seekParameters = SeekParameters.EXACT
             it.pause()
-            it.seekTo(activeIndex.timeUs(safeFrame) / 1000L)
+            val targetTimeMs = (activeIndex.timeUs(safeFrame) + 500L) / 1000L
+            DebugReport.record("FrameSeek", "Seeking frame=$safeFrame timeMs=$targetTimeMs")
+            it.seekTo(targetTimeMs)
         }
     }
 
