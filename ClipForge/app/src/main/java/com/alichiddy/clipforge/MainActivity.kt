@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -196,6 +198,24 @@ private fun ClipForgeScreen() {
         }
     }
 
+    DisposableEffect(player, frameIndex) {
+        val activePlayer = player
+        val activeIndex = frameIndex
+        if (activePlayer == null || activeIndex == null) {
+            onDispose { }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
+                        currentFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
+                    }
+                }
+            }
+            activePlayer.addListener(listener)
+            onDispose { activePlayer.removeListener(listener) }
+        }
+    }
+
     DisposableEffect(videoUri) {
         val uri = videoUri
         if (uri == null) {
@@ -243,7 +263,9 @@ private fun ClipForgeScreen() {
         }
         if (player != null) {
             AndroidView(
-                modifier = Modifier.fillMaxWidth().height(220.dp),
+                modifier = Modifier.fillMaxWidth().aspectRatio(
+                    if (info != null && info.height > 0) info.width.toFloat() / info.height.toFloat() else 9f / 16f
+                ),
                 factory = { viewContext -> PlayerView(viewContext).apply { useController = true; this.player = player } },
                 update = { it.player = player }
             )
@@ -253,8 +275,15 @@ private fun ClipForgeScreen() {
             }
         }
         if (info != null && index != null && frameCount > 1) {
+            Text("Playhead", style = MaterialTheme.typography.titleLarge)
+            Text("Frame: $currentFrame / ${frameCount - 1}")
+            Slider(
+                value = currentFrame.toFloat(),
+                onValueChange = { seekToFrame(it.roundToInt()) },
+                valueRange = 0f..(frameCount - 1).toFloat(),
+                steps = 0
+            )
             Text("Frame selection", style = MaterialTheme.typography.titleLarge)
-            Text("Current frame: $currentFrame / ${frameCount - 1}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { seekToFrame(currentFrame - 1) }, enabled = currentFrame > 0) { Text("−1 frame") }
                 OutlinedButton(onClick = { seekToFrame(currentFrame + 1) }, enabled = currentFrame < frameCount - 1) { Text("+1 frame") }
