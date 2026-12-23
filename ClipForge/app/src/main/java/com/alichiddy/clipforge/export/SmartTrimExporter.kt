@@ -13,7 +13,9 @@ import androidx.media3.transformer.Transformer
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 /**
  * MP4 smart trim: Media3 transcodes only the minimum boundary material and transmuxes the rest.
@@ -53,7 +55,8 @@ object SmartTrimExporter {
             .build()
         val editedItem = EditedMediaItem.Builder(mediaItem).build()
 
-        return suspendCancellableCoroutine { continuation ->
+        return withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine { continuation ->
             val transformer = Transformer.Builder(context)
                 .experimentalSetTrimOptimizationEnabled(true)
                 .addListener(object : Transformer.Listener {
@@ -107,6 +110,7 @@ object SmartTrimExporter {
             } catch (e: Exception) {
                 output.delete()
                 if (continuation.isActive) continuation.resumeWithException(e)
+            }
             }
         }
     }
