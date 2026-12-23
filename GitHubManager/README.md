@@ -1,4 +1,4 @@
-GitHub Manager for Android
+A GM for Android
 
 Native Android GitHub client. Features: encrypted fine-grained PAT storage; latest Actions run; auto refresh when opened; filtering and multi-select deletion of workflow runs; run/job/artifact inspection; artifact ZIP downloads and APK installation handoff; repository file browsing and multi-file deletion in the current folder; workflow dispatch/enable/disable; release listing.
 
