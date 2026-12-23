@@ -205,7 +205,7 @@ private fun ClipForgeScreen() {
         } else {
             val listener = object : Player.Listener {
                 private fun syncStartFrameFromPlayerPosition() {
-                    val landedFrame = activeIndex.nearestFrame(player.currentPosition * 1000L)
+                    val landedFrame = activeIndex.nearestFrame(activePlayer.currentPosition * 1000L)
                     val newStart = landedFrame.coerceIn(0, (activeIndex.frameCount - 2).coerceAtLeast(0))
                     startFrame = newStart
                     if (endFrame < newStart + 1) endFrame = (newStart + 1).coerceAtMost(activeIndex.frameCount - 1)
