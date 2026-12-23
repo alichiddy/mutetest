@@ -50,7 +50,22 @@ jobs:
           git add GitHubManager-source.zip
           if ! git diff --cached --quiet; then
             git commit -m "Publish GitHub Manager source archive"
-            git push
+            # The main branch may advance while CI is building. Rebase the
+            # archive-only commit onto the latest main before pushing.
+            pushed=false
+            for attempt in 1 2 3 4 5; do
+              git fetch origin main
+              git rebase origin/main
+              if git push origin HEAD:main; then
+                pushed=true
+                break
+              fi
+              sleep 2
+            done
+            if [ "$pushed" != true ]; then
+              echo "Could not publish source ZIP after 5 push attempts." >&2
+              exit 1
+            fi
           fi
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
