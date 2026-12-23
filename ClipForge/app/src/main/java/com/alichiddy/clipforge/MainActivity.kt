@@ -142,7 +142,7 @@ private fun ClipForgeScreen() {
                                 val startUs = index.timeUs(start)
                                 val endUs = index.boundaryAfter(end, info.durationMs * 1000L)
                                 SmartTrimExporter.export(
-                                    context, requireNotNull(sourceVideo), temp, startUs, endUs
+                                    context, requireNotNull(sourceVideo), temp, startUs, endUs, end - start + 1
                                 )
                             }
                             ExportMode.REPLACE_AUDIO -> {
