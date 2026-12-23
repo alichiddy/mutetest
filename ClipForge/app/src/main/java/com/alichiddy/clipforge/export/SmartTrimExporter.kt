@@ -45,6 +45,7 @@ object SmartTrimExporter {
         }
 
         require(sourceBytes > 0L) { "Cannot verify the original file size; refusing a trim whose size guarantee cannot be checked." }
+        DebugReport.record("SmartTrim", "Start: mime=$mime, sourceBytes=$sourceBytes, startUs=$startUs, endExclusiveUs=$endExclusiveUs, expectedFrames=$expectedFrameCount")
 
         val startMs = (startUs / 1000.0).toLong()
         val endMs = (endExclusiveUs / 1000L).coerceAtLeast(startMs + 1L)
@@ -96,8 +97,9 @@ object SmartTrimExporter {
                             return
                         }
                         if (sourceBytes > 0L && output.length() > sourceBytes) {
+                            val outputBytes = output.length()
                             output.delete()
-                            val details = "The smart-trim output (${output.length()} bytes) would be larger than the original ($sourceBytes bytes), so it was rejected."
+                            val details = "The smart-trim output ($outputBytes bytes) would be larger than the original ($sourceBytes bytes), so it was rejected."
                             DebugReport.record("SmartTrim", details)
                             if (continuation.isActive) continuation.resumeWithException(IllegalStateException(details))
                             return
