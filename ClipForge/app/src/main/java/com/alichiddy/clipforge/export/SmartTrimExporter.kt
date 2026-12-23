@@ -27,7 +27,8 @@ object SmartTrimExporter {
         source: Uri,
         output: File,
         startUs: Long,
-        endExclusiveUs: Long
+        endExclusiveUs: Long,
+        expectedFrameCount: Int
     ): ExportResult {
         require(startUs >= 0L && endExclusiveUs > startUs) { "Invalid frame range." }
         val mime = context.contentResolver.getType(source).orEmpty()
@@ -42,7 +43,7 @@ object SmartTrimExporter {
         }
 
         val startMs = (startUs / 1000.0).toLong()
-        val endMs = kotlin.math.ceil(endExclusiveUs / 1000.0).toLong().coerceAtLeast(startMs + 1L)
+        val endMs = (endExclusiveUs / 1000L).coerceAtLeast(startMs + 1L)
         val mediaItem = MediaItem.Builder()
             .setUri(source)
             .setClippingConfiguration(
@@ -71,6 +72,13 @@ object SmartTrimExporter {
                             output.delete()
                             if (continuation.isActive) continuation.resumeWithException(
                                 IllegalStateException("Smart trim could not preserve the middle video stream. A full-video re-encode was prevented.")
+                            )
+                            return
+                        }
+                        if (result.videoFrameCount != expectedFrameCount) {
+                            output.delete()
+                            if (continuation.isActive) continuation.resumeWithException(
+                                IllegalStateException("Frame-count verification failed: requested $expectedFrameCount frames, exported ${result.videoFrameCount}. The output was rejected.")
                             )
                             return
                         }
