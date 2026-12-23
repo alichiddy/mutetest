@@ -64,6 +64,18 @@ jobs:
           path: GitHubManager-source.zip
           if-no-files-found: error
           retention-days: 30
+      - name: Publish APK as a direct GitHub Release download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="github-manager-v1.2"
+          APK="$(find GitHubManager/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "GitHub Manager v1.2" --notes "Signed GitHub Manager Android release."
+          fi
+          gh release upload "$TAG" "$APK#GitHubManager.apk" --clobber -R "$GITHUB_REPOSITORY"
+          echo "Direct APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/GitHubManager.apk" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish summary
         run: |
           echo '## GitHub Manager' >> "$GITHUB_STEP_SUMMARY"
