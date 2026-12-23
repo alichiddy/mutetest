@@ -1,4 +1,4 @@
-name: Build ClipForge
+name: Build A CF
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: clipforge-release
+  group: a-cf-release
   cancel-in-progress: false
 
 jobs:
@@ -20,7 +20,6 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,7 +53,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Validate project layout
+      - name: Validate project layout and generate launcher resources
         run: |
           set -euo pipefail
           test -f ClipForge/settings.gradle
@@ -64,7 +63,8 @@ jobs:
           test -f ClipForge/app/src/main/java/com/alichiddy/clipforge/MainActivity.kt
           test -f ClipForge/app/src/main/java/com/alichiddy/clipforge/export/StreamCopyExporter.kt
           test -f ClipForge/app/src/main/java/com/alichiddy/clipforge/media/MediaInfo.kt
-          echo "Feature-based source layout verified."
+          test -f ClipForge/app/src/main/res/drawable/ic_launcher_foreground.xml
+          echo "Feature-based source layout and launcher icon verified."
 
       - name: Run unit tests and build signed release APK
         env:
@@ -73,7 +73,7 @@ jobs:
           CLIPFORGE_KEY_ALIAS: af-release
         run: gradle -p ClipForge --no-daemon clean testReleaseUnitTest assembleRelease
 
-      - name: Verify release package and signature
+      - name: Verify A CF release package and signature
         shell: bash
         run: |
           set -euo pipefail
@@ -81,43 +81,42 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$APK" | grep -qx false
-          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$APK" | grep -qx com.alichiddy.clipforge
-          echo "Signed, non-debuggable ClipForge release APK verified."
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$APK" | grep -qx a.cf
+          echo "Signed, non-debuggable A CF release APK verified."
 
       - name: Create repository source ZIP
         run: |
           set -euo pipefail
           mkdir -p sources
-          rm -f sources/ClipForge.zip
-          zip -qr sources/ClipForge.zip ClipForge \
-            -x 'ClipForge/.gradle/*' 'ClipForge/app/build/*'
-          unzip -l sources/ClipForge.zip | grep -q 'ClipForge/signing/release.keystore'
-          test -s sources/ClipForge.zip
+          rm -f sources/ACF.zip
+          zip -qr sources/ACF.zip ClipForge -x 'ClipForge/.gradle/*' 'ClipForge/app/build/*'
+          unzip -l sources/ACF.zip | grep -q 'ClipForge/signing/release.keystore'
+          test -s sources/ACF.zip
 
       - name: Commit source ZIP to repository
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sources/ClipForge.zip
+          git add sources/ACF.zip
           if git diff --cached --quiet; then
             echo "Source ZIP is unchanged."
           else
-            git commit -m "Publish ClipForge source ZIP"
+            git commit -m "Publish A CF source ZIP"
             git push
           fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ClipForge-release
+          name: A-CF-release
           path: ClipForge/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ClipForge-source
-          path: sources/ClipForge.zip
+          name: A-CF-source
+          path: sources/ACF.zip
           if-no-files-found: error
           compression-level: 9
 
@@ -125,10 +124,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view clipforge -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create clipforge --title "ClipForge releases" --notes "Signed release APK and matching source ZIP." -R "$GITHUB_REPOSITORY"
+          if ! gh release view a-cf -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create a-cf --title "A CF releases" --notes "Signed release APK and matching source ZIP." -R "$GITHUB_REPOSITORY"
           fi
-          gh release upload clipforge \
-            "ClipForge/app/build/outputs/apk/release/app-release.apk#ClipForge.apk" \
-            "sources/ClipForge.zip#ClipForge-source.zip" \
-            --clobber -R "$GITHUB_REPOSITORY"
+          gh release upload a-cf             "ClipForge/app/build/outputs/apk/release/app-release.apk#A-CF.apk"             "sources/ACF.zip#A-CF-source.zip"             --clobber -R "$GITHUB_REPOSITORY"
