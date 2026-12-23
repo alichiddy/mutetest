@@ -14,6 +14,18 @@ data class FrameIndex(val presentationTimesUs: List<Long>) {
         val next = frameInclusive + 1
         return if (next < presentationTimesUs.size) presentationTimesUs[next] else durationUs
     }
+
+    fun nearestFrame(timeUs: Long): Int {
+        var low = 0
+        var high = presentationTimesUs.lastIndex
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (presentationTimesUs[mid] < timeUs) low = mid + 1 else high = mid
+        }
+        if (low == 0) return 0
+        val before = low - 1
+        return if (timeUs - presentationTimesUs[before] <= presentationTimesUs[low] - timeUs) before else low
+    }
 }
 
 object FrameIndexReader {
