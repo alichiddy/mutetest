@@ -35,36 +35,223 @@ public class MainActivity extends Activity {
         Session(Uri u, OutputStream o) { uri=u; out=o; }
     }
 
+    private android.widget.FrameLayout tabHost;
+    private android.widget.LinearLayout tabsRow;
+    private final java.util.ArrayList<Tab> tabs = new java.util.ArrayList<>();
+    private final java.util.ArrayList<HistoryEntry> history = new java.util.ArrayList<>();
+    private int selectedTab = 0;
+    private static final String PREFS = "ab_browser_state";
+    private static final String KEY_TABS = "tabs";
+    private static final String KEY_SELECTED = "selected";
+    private static final String KEY_HISTORY = "history";
+    private static final int MAX_TABS = 20;
+    private static final int MAX_HISTORY = 300;
+
+    private static class Tab {
+        WebView view;
+        String url = "https://www.google.com/";
+        String title = "New tab";
+        Tab(WebView v) { view = v; }
+    }
+    private static class HistoryEntry {
+        String url, title;
+        long time;
+        HistoryEntry(String u, String t, long when) { url=u; title=t; time=when; }
+    }
+
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        buildLayout();
+        loadSavedState();
+        if (tabs.isEmpty()) createTab("https://www.google.com/", true);
+        else {
+            for (int i=0;i<tabs.size();i++) {
+                Tab t=tabs.get(i);
+                createWebView(t);
+                if (t.url==null || t.url.isEmpty()) t.url="https://www.google.com/";
+                t.view.loadUrl(t.url);
+            }
+            selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
+            showSelectedTab();
+        }
+        refreshTabs();
+    }
+
+    private void buildLayout() {
         LinearLayout root=new LinearLayout(this); root.setOrientation(1);
-        LinearLayout row=new LinearLayout(this); row.setPadding(6,6,6,2);
+        LinearLayout addressRow=new LinearLayout(this); addressRow.setPadding(6,5,6,2);
         address=new EditText(this); address.setSingleLine(true); address.setTextSize(14);
         address.setHint("Search or enter website address"); address.setImeOptions(EditorInfo.IME_ACTION_GO);
-        row.addView(address,new LinearLayout.LayoutParams(0,dp(46),1));
-        Button go=btn("Go"); row.addView(go,new LinearLayout.LayoutParams(dp(58),dp(46))); root.addView(row);
+        addressRow.addView(address,new LinearLayout.LayoutParams(0,dp(46),1));
+        Button go=btn("Go"); addressRow.addView(go,new LinearLayout.LayoutParams(dp(58),dp(46)));
+        root.addView(addressRow);
+        android.widget.HorizontalScrollView tabScroll=new android.widget.HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
+        tabScroll.addView(tabsRow); root.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         LinearLayout nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), downloads=btn("↓");
-        for(Button x:new Button[]{back,forward,reload,downloads}) nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
+        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓");
+        for(Button x:new Button[]{back,forward,reload,historyButton,downloads})
+            nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
         root.addView(nav);
-        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal); progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
-        web=new WebView(this); root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
-        status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3); status.setText("Ready"); root.addView(status);
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
+        tabHost=new android.widget.FrameLayout(this);
+        root.addView(tabHost,new LinearLayout.LayoutParams(-1,0,1));
+        status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
+        status.setText("Ready"); root.addView(status);
         setContentView(root);
         go.setOnClickListener(v->navigate(address.getText().toString()));
-        address.setOnEditorActionListener((v,a,e)->{if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}return false;});
-        back.setOnClickListener(v->{if(web.canGoBack())web.goBack();});
-        forward.setOnClickListener(v->{if(web.canGoForward())web.goForward();});
-        reload.setOnClickListener(v->web.reload());
-        downloads.setOnClickListener(v->{try{startActivity(new android.content.Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));}catch(Exception ex){toast("Files are saved in Downloads");}});
-        setupWeb();
-        if(b!=null)web.restoreState(b); else web.loadUrl("https://www.google.com/");
+        address.setOnEditorActionListener((v,a,e)->{
+            if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}
+            return false;
+        });
+        back.setOnClickListener(v->{if(web!=null&&web.canGoBack())web.goBack();});
+        forward.setOnClickListener(v->{if(web!=null&&web.canGoForward())web.goForward();});
+        reload.setOnClickListener(v->{if(web!=null)web.reload();});
+        historyButton.setOnClickListener(v->showHistory());
+        downloads.setOnClickListener(v->{
+            try{startActivity(new android.content.Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));}
+            catch(Exception ex){toast("Files are saved in Downloads");}
+        });
+    }
+
+    private void loadSavedState() {
+        android.content.SharedPreferences p=getSharedPreferences(PREFS,MODE_PRIVATE);
+        selectedTab=p.getInt(KEY_SELECTED,0);
+        try {
+            org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_TABS,"[]"));
+            for(int i=0;i<a.length()&&i<MAX_TABS;i++){
+                org.json.JSONObject o=a.optJSONObject(i); if(o==null)continue;
+                Tab t=new Tab(null);
+                t.url=o.optString("url","https://www.google.com/");
+                t.title=o.optString("title","New tab");
+                tabs.add(t);
+            }
+        } catch(Exception ignored) {}
+        try {
+            org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_HISTORY,"[]"));
+            for(int i=0;i<a.length()&&i<MAX_HISTORY;i++){
+                org.json.JSONObject o=a.optJSONObject(i); if(o==null)continue;
+                history.add(new HistoryEntry(o.optString("url",""),o.optString("title",""),
+                    o.optLong("time",0)));
+            }
+        } catch(Exception ignored) {}
+    }
+
+    private void persistState() {
+        try {
+            org.json.JSONArray a=new org.json.JSONArray();
+            for(Tab t:tabs){
+                if(t.view!=null&&t.view.getUrl()!=null)t.url=t.view.getUrl();
+                org.json.JSONObject o=new org.json.JSONObject();
+                o.put("url",t.url); o.put("title",t.title); a.put(o);
+            }
+            org.json.JSONArray h=new org.json.JSONArray();
+            int from=Math.max(0,history.size()-MAX_HISTORY);
+            for(int i=from;i<history.size();i++){
+                HistoryEntry e=history.get(i); org.json.JSONObject o=new org.json.JSONObject();
+                o.put("url",e.url); o.put("title",e.title); o.put("time",e.time); h.put(o);
+            }
+            getSharedPreferences(PREFS,MODE_PRIVATE).edit()
+                .putString(KEY_TABS,a.toString()).putInt(KEY_SELECTED,selectedTab)
+                .putString(KEY_HISTORY,h.toString()).apply();
+        } catch(Exception e) { android.util.Log.w("ABBrowser","Could not save browser state",e); }
+    }
+
+    private void createTab(String url, boolean load) {
+        if(tabs.size()>=MAX_TABS){toast("Maximum 20 tabs");return;}
+        Tab t=new Tab(null); t.url=url; tabs.add(t); selectedTab=tabs.size()-1;
+        createWebView(t); showSelectedTab(); refreshTabs();
+        if(load)t.view.loadUrl(url);
+        persistState();
+    }
+
+    private void createWebView(Tab t) {
+        WebView v=new WebView(this); t.view=v;
+        tabHost.addView(v,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        web=v; setupWeb();
+        v.setVisibility(View.GONE);
+        if(tabs.indexOf(t)==selectedTab)v.setVisibility(View.VISIBLE);
+    }
+
+    private void showSelectedTab() {
+        if(tabs.isEmpty()){web=null;return;}
+        selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
+        for(int i=0;i<tabs.size();i++){
+            Tab t=tabs.get(i);
+            if(t.view!=null)t.view.setVisibility(i==selectedTab?View.VISIBLE:View.GONE);
+        }
+        web=tabs.get(selectedTab).view;
+        if(web!=null&&web.getUrl()!=null)address.setText(web.getUrl());
+        refreshTabs();
+        persistState();
+    }
+
+    private void refreshTabs() {
+        if(tabsRow==null)return;
+        tabsRow.removeAllViews();
+        for(int i=0;i<tabs.size();i++){
+            final int index=i; Tab t=tabs.get(i);
+            String label=t.title==null||t.title.trim().isEmpty()?"Tab "+(i+1):t.title;
+            if(label.length()>14)label=label.substring(0,13)+"…";
+            Button b=btn((i==selectedTab?"● ":"")+label+" ×");
+            b.setTextSize(11); b.setMinWidth(dp(72));
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                i==selectedTab?0xFFD5E5F8:0xFFECECEC));
+            b.setOnClickListener(v->{selectedTab=index;showSelectedTab();});
+            b.setOnLongClickListener(v->{closeTab(index);return true;});
+            tabsRow.addView(b,new LinearLayout.LayoutParams(-2,dp(38)));
+        }
+        Button add=btn("+"); add.setTextSize(19);
+        add.setOnClickListener(v->createTab("https://www.google.com/",true));
+        tabsRow.addView(add,new LinearLayout.LayoutParams(dp(46),dp(38)));
+    }
+
+    private void closeTab(int index) {
+        if(index<0||index>=tabs.size())return;
+        Tab t=tabs.remove(index);
+        if(t.view!=null){tabHost.removeView(t.view);t.view.stopLoading();t.view.destroy();t.view=null;}
+        if(tabs.isEmpty())createTab("https://www.google.com/",true);
+        else {
+            if(index<selectedTab)selectedTab--;
+            else if(index==selectedTab)selectedTab=Math.min(index,tabs.size()-1);
+            showSelectedTab();
+        }
+        persistState();
+    }
+
+    private void showHistory() {
+        if(history.isEmpty()){toast("No browsing history yet");return;}
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+        for(int i=history.size()-1;i>=0;i--){
+            HistoryEntry e=history.get(i);
+            labels.add((e.title==null||e.title.isEmpty()?e.url:e.title)+"\n"+e.url);
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Browsing history")
+            .setItems(labels.toArray(new String[0]),(d,which)->{
+                int index=history.size()-1-which;
+                if(index>=0&&index<history.size()){
+                    String u=history.get(index).url;
+                    if(web!=null)web.loadUrl(u);
+                }
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void recordHistory(String url,String title) {
+        if(url==null||(!url.startsWith("http://")&&!url.startsWith("https://")))return;
+        if(!history.isEmpty()&&url.equals(history.get(history.size()-1).url)){
+            HistoryEntry e=history.get(history.size()-1);e.title=title;e.time=System.currentTimeMillis();
+        } else history.add(new HistoryEntry(url,title,System.currentTimeMillis()));
+        while(history.size()>MAX_HISTORY)history.remove(0);
+        persistState();
     }
 
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private Button btn(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setPadding(0,0,0,0);return b;}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private void navigate(String raw){
+        if(web==null)return;
         String s=raw==null?"":raw.trim(); if(s.isEmpty())return;
         if(!s.matches("(?i)^[a-z][a-z0-9+.-]*://.*")&&!s.startsWith("about:")){
             s=s.contains(".")&&!s.contains(" ")?"https://"+s:"https://www.google.com/search?q="+Uri.encode(s);
@@ -81,11 +268,22 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);
         web.setWebChromeClient(new WebChromeClient(){
-            @Override public void onProgressChanged(WebView v,int p){progress.setProgress(p);progress.setVisibility(p>=100?View.GONE:View.VISIBLE);}
-            @Override public void onReceivedTitle(WebView v,String t){if(t!=null)setTitle(t+" — A B");}
+            @Override public void onProgressChanged(WebView v,int p){
+                if(v==web){progress.setProgress(p);progress.setVisibility(p>=100?View.GONE:View.VISIBLE);}
+            }
+            @Override public void onReceivedTitle(WebView v,String t){
+                if(t!=null){
+                    Tab tab=findTab(v); if(tab!=null){tab.title=t;if(v==web)setTitle(t+" — A B");refreshTabs();persistState();}
+                }
+            }
         });
         web.setWebViewClient(new WebViewClient(){
-            @Override public void onPageFinished(WebView v,String url){address.setText(url);status.setText("Loaded · Blob downloads enabled");}
+            @Override public void onPageFinished(WebView v,String url){
+                Tab tab=findTab(v);
+                if(tab!=null){tab.url=url;String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);}
+                if(v==web){address.setText(url);status.setText("Loaded · Blob downloads enabled");refreshTabs();}
+                persistState();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 String scheme=r.getUrl().getScheme();return !("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme));
             }
@@ -160,6 +358,10 @@ public class MainActivity extends Activity {
         Session x=sessions.remove(id);if(x==null)return;try{x.out.close();}catch(Exception ignored){}
         try{getContentResolver().delete(x.uri,null,null);}catch(Exception ignored){}
     }
+    private Tab findTab(WebView v){
+        for(Tab t:tabs)if(t.view==v)return t;
+        return null;
+    }
     private void httpDownload(String url,String ua,String cd,String mime){
         try{
             DownloadManager.Request r=new DownloadManager.Request(Uri.parse(url));r.setTitle("A B download");
@@ -172,7 +374,18 @@ public class MainActivity extends Activity {
             ((DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(r);toast("Download started");
         }catch(Exception e){toast("Download failed: "+e.getMessage());}
     }
-    @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);if(web!=null)web.saveState(b);}
-    @Override protected void onDestroy(){for(String id:sessions.keySet())discard(id);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override public void onBackPressed(){
+        if(web!=null&&web.canGoBack())web.goBack();
+        else if(tabs.size()>1)closeTab(selectedTab);
+        else super.onBackPressed();
+    }
+    @Override protected void onPause(){persistState();super.onPause();}
+    @Override protected void onStop(){persistState();super.onStop();}
+    @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
+    @Override protected void onDestroy(){
+        persistState();
+        for(String id:sessions.keySet())discard(id);
+        for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
+        web=null;super.onDestroy();
+    }
 }
