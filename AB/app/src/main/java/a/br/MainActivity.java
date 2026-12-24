@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
             @Override public void onReceivedTitle(WebView v,String t){if(t!=null)setTitle(t+" — A B");}
         });
         web.setWebViewClient(new WebViewClient(){
-            @Override public void onPageFinished(WebView v,String url){address.setText(url);status.setText("Loaded · Blob downloads enabled");installBlobHook();}
+            @Override public void onPageFinished(WebView v,String url){address.setText(url);status.setText("Loaded · Blob downloads enabled");}
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 String scheme=r.getUrl().getScheme();return !("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme));
             }
@@ -93,9 +93,14 @@ public class MainActivity extends Activity {
         web.setDownloadListener((url,ua,cd,mime,len)->httpDownload(url,ua,cd,mime));
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
             WebViewCompat.addWebMessageListener(web,"ABBridge",java.util.Collections.singleton("*"),(v,msg,origin,main,reply)->{
-                if(!main||origin==null||!("https".equalsIgnoreCase(origin.getScheme())||"http".equalsIgnoreCase(origin.getScheme())))return;
+                if(origin==null)return;
+                String scheme=origin.getScheme();
+                boolean webOrigin="https".equalsIgnoreCase(scheme)||"http".equalsIgnoreCase(scheme);
+                boolean opaqueSubframe=!main&&"null".equals(origin.toString());
+                if(!webOrigin&&!opaqueSubframe)return;
                 receive(msg.getData());
             });
+                    installBlobHook();
         }else status.setText("Update Android System WebView to enable Blob downloads");
     }
 
@@ -111,7 +116,9 @@ public class MainActivity extends Activity {
         "send({type:'finish',id:id});}catch(e){send({type:'error',id:id,message:String(e)});}}"+
         "document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a'):null;"+
         "if(a&&a.href&&a.href.indexOf('blob:')===0){e.preventDefault();e.stopImmediatePropagation();save(a);}},true);})();";
-        web.evaluateJavascript(js,null);
+        if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+            WebViewCompat.addDocumentStartJavaScript(web,js,java.util.Collections.singleton("*"));
+        }else web.evaluateJavascript(js,null);
     }
 
     private void receive(String raw){
