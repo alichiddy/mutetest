@@ -1,0 +1,85 @@
+name: Build A B Android
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'AB/**'
+      - '.github/workflows/a-b.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: a-b-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build and test signed release
+        working-directory: AB
+        run: gradle --no-daemon clean test assembleRelease
+      - name: Verify APK signature, package and release mode
+        run: |
+          set -euo pipefail
+          APK="AB/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" | grep -F "package: name='a.br'"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$APK" | grep -qx false
+      - name: Create complete source ZIP
+        run: |
+          set -euo pipefail
+          rm -f AB-source.zip
+          zip -qr -X AB-source.zip AB -x 'AB/.gradle/*' 'AB/app/build/*' 'AB/local.properties' '**/build/*'
+          unzip -l AB-source.zip | grep -q 'AB/signing/ab-release.jks'
+          test -s AB-source.zip
+      - name: Commit source ZIP to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B publish-a-b-source origin/main
+          git add AB-source.zip
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish A B source archive"
+            git push origin publish-a-b-source:main
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: A-B-APK
+          path: AB/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: A-B-Source
+          path: AB-source.zip
+          if-no-files-found: error
+      - name: Publish signed APK and source ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view a-b -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create a-b --title "A B releases" --notes "Signed A B Android browser APK and matching source ZIP." -R "$GITHUB_REPOSITORY"
+          fi
+          gh release upload a-b \
+            "AB/app/build/outputs/apk/release/app-release.apk#A-B.apk" \
+            "AB-source.zip#A-B-source.zip" --clobber -R "$GITHUB_REPOSITORY"
