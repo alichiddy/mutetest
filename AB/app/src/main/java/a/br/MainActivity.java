@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
                 long size=j.optLong("size",-1);if(size<0||size>2L*1024*1024*1024)throw new IllegalArgumentException("File exceeds 2 GB limit");
                 String name=safe(j.optString("name","download")),mime=j.optString("mime","application/octet-stream");
                 if(mime.length()>150||mime.contains("\n"))mime="application/octet-stream";
-                Uri uri=createTarget(name,mime);OutputStream out="file".equals(uri.getScheme())?new FileOutputStream(new File(uri.getPath())):getContentResolver().openOutputStream(uri,"w");
+                Uri uri=createTarget(name,mime);if(uri==null)throw new IOException("Cannot create download file");OutputStream out="file".equals(uri.getScheme())?new FileOutputStream(new File(uri.getPath())):getContentResolver().openOutputStream(uri,"w");
                 if(out==null)throw new IOException("Cannot open destination");sessions.put(id,new Session(uri,out));status.setText("Receiving "+name+"…");
             }else if("chunk".equals(type)){
                 Session x=sessions.get(id);if(x==null)return;String data=j.optString("data","");
