@@ -1,0 +1,103 @@
+name: Build PyRunner Android
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'PyRunner.zip'
+      - '.github/workflows/pyrunner.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pyrunner-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Extract PyRunner.zip
+        run: |
+          set -euo pipefail
+          test -s PyRunner.zip
+          unzip -t PyRunner.zip
+          rm -rf PyRunner
+          unzip -q PyRunner.zip
+          test -f PyRunner/app/build.gradle
+      - name: Ensure permanent release keystore
+        run: |
+          set -euo pipefail
+          mkdir -p PyRunner/signing
+          if [ ! -s PyRunner/signing/pyrunner-release.jks ]; then
+            keytool -genkeypair -v \
+              -keystore PyRunner/signing/pyrunner-release.jks \
+              -alias "${PYRUNNER_KEY_ALIAS:-pyrunner}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "${PYRUNNER_STORE_PASSWORD:-PyRunnerRelease2026!}" \
+              -keypass "${PYRUNNER_KEY_PASSWORD:-PyRunnerRelease2026!}" \
+              -dname "CN=PyRunner,O=Mutetest,C=US"
+          fi
+          test -s PyRunner/signing/pyrunner-release.jks
+      - name: Build and test signed release
+        working-directory: PyRunner
+        run: gradle --no-daemon clean test assembleRelease
+      - name: Verify APK signature, package, and release mode
+        run: |
+          set -euo pipefail
+          APK="$(find PyRunner/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" | grep -F "package: name='a.pyr'"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$APK" | grep -qx false
+      - name: Create compressed source ZIP (with permanent keystore)
+        run: |
+          set -euo pipefail
+          zip -9 -qr -X "$RUNNER_TEMP/PyRunner-source.zip" PyRunner \
+            -x 'PyRunner/.gradle/*' 'PyRunner/app/build/*' 'PyRunner/local.properties' '**/build/*'
+          unzip -l "$RUNNER_TEMP/PyRunner-source.zip" | grep -q 'PyRunner/signing/pyrunner-release.jks'
+          test -s "$RUNNER_TEMP/PyRunner-source.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PyRunner-APK
+          path: PyRunner/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PyRunner-Source
+          path: ${{ runner.temp }}/PyRunner-source.zip
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish signed APK and source ZIP to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK="$(find PyRunner/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          VERSION="$(aapt dump badging "$APK" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+          if [[ ! "$VERSION" =~ ^[0-9]+([.][0-9A-Za-z-]+)*$ ]]; then
+            echo "Invalid or missing APK versionName: '$VERSION'" >&2
+            exit 1
+          fi
+          TAG="pyrunner-v$VERSION"
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "PyRunner v$VERSION" --notes "Signed PyRunner release."
+          fi
+          gh release upload "$TAG" \
+            "$APK#PyRunner.apk" \
+            "$RUNNER_TEMP/PyRunner-source.zip#PyRunner-source.zip" --clobber -R "$GITHUB_REPOSITORY"
