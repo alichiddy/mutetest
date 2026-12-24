@@ -46,9 +46,9 @@ jobs:
         run: |
           set -euo pipefail
           rm -f AB-source.zip
-          zip -qr -X AB-source.zip AB -x 'AB/.gradle/*' 'AB/app/build/*' 'AB/local.properties' '**/build/*'
-          unzip -l AB-source.zip | grep -q 'AB/signing/ab-release.jks'
-          test -s AB-source.zip
+          zip -qr -X "$RUNNER_TEMP/AB-source.zip" AB -x 'AB/.gradle/*' 'AB/app/build/*' 'AB/local.properties' '**/build/*'
+          unzip -l "$RUNNER_TEMP/AB-source.zip" | grep -q 'AB/signing/ab-release.jks'
+          test -s "$RUNNER_TEMP/AB-source.zip"
       - name: Commit source ZIP to main
         run: |
           set -euo pipefail
@@ -56,6 +56,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git checkout -B publish-a-b-source origin/main
+          cp "$RUNNER_TEMP/AB-source.zip" AB-source.zip
           git add AB-source.zip
           if ! git diff --cached --quiet; then
             git commit -m "Publish A B source archive"
@@ -70,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: A-B-Source
-          path: AB-source.zip
+          path: ${{ runner.temp }}/AB-source.zip
           if-no-files-found: error
       - name: Publish signed APK and source ZIP
         env:
@@ -82,4 +83,4 @@ jobs:
           fi
           gh release upload a-b \
             "AB/app/build/outputs/apk/release/app-release.apk#A-B.apk" \
-            "AB-source.zip#A-B-source.zip" --clobber -R "$GITHUB_REPOSITORY"
+            "$RUNNER_TEMP/AB-source.zip#A-B-source.zip" --clobber -R "$GITHUB_REPOSITORY"
