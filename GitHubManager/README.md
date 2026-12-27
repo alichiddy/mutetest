@@ -1,6 +1,6 @@
 A GM for Android
 
-Native Android GitHub client. Features: encrypted fine-grained PAT storage; latest Actions run; auto refresh when opened; filtering and multi-select deletion of workflow runs; run/job/artifact inspection; artifact ZIP downloads and APK installation handoff with live byte progress, transfer-rate/ETA, and Downloads destination; repository file browsing with per-file size and direct download, plus multi-file deletion in the current folder; workflow dispatch/enable/disable; release listing.
+Native Android GitHub client. Features: encrypted fine-grained PAT storage; latest Actions run; auto refresh when opened; filtering and multi-select deletion of workflow runs; run/job/artifact inspection; artifact ZIP downloads and APK installation handoff with live byte progress, transfer-rate/ETA, and Downloads destination; latest A B downloads are matched against the newest successful A B workflow run and blocked if the published APK is stale or a newer build is still running; confirmation shows build number, commit, file size and publication time; repository file browsing with per-file size and direct download, plus multi-file deletion in the current folder; workflow dispatch/enable/disable; release listing.
 
 Token permissions: Metadata read, Actions read/write, Contents read/write. Restrict the token to the target repository. The token is encrypted with Android Keystore AES-GCM and is not logged.
 
