@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     private boolean toolbarBottom;
     private boolean keepScreenOn;
     private boolean autoScroll;
-    private float autoScrollSpeed=0.1f;
+    private float autoScrollSpeed=1.5f;
     private int fullScreenMode=0;
     private boolean compactToolbar=false;
     private static final String KEY_FULLSCREEN_MODE="fullscreen_mode";
@@ -398,6 +398,7 @@ public class MainActivity extends Activity {
     private void createWebView(Tab t) {
         WebView v=new WebView(this); t.view=v;
         tabHost.addView(v,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        if(controlsToggle!=null)controlsToggle.bringToFront();
         web=v; setupWeb();
         v.setVisibility(View.GONE);
         if(tabs.indexOf(t)==selectedTab)v.setVisibility(View.VISIBLE);
