@@ -33,6 +33,11 @@ public class MainActivity extends Activity {
     private android.widget.HorizontalScrollView tabScroll;
     private boolean standaloneMode;
     private boolean toolbarBottom;
+    private boolean keepScreenOn;
+    private boolean autoScroll;
+    private int autoScrollSpeed=2;
+    private android.os.Handler scrollHandler=new android.os.Handler();
+    private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+(autoScrollSpeed*2)+")",null);scrollHandler.postDelayed(this,40);}}};
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     private static class Session {
         final Uri uri; final OutputStream out;
@@ -97,7 +102,29 @@ public class MainActivity extends Activity {
         }
         String incomingUrl = getIncomingWebUrl(getIntent());
         if (incomingUrl != null) createTab(incomingUrl, true);
+        else if(isHtmlIntent(getIntent())) openHtmlIntent(getIntent());
         refreshTabs();
+    }
+
+    private boolean isHtmlIntent(android.content.Intent intent) {
+        if(intent==null||!android.content.Intent.ACTION_VIEW.equals(intent.getAction()))return false;
+        Uri u=intent.getData(); if(u==null)return false;
+        String type=getContentResolver().getType(u);
+        String name=u.getLastPathSegment();
+        return (type!=null&&type.toLowerCase(java.util.Locale.ROOT).contains("html")) || (name!=null&&name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(html|htm)$"));
+    }
+
+    private void openHtmlIntent(android.content.Intent intent) {
+        Uri uri=intent.getData(); if(uri==null)return;
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+            if(in==null)throw new IOException("Cannot read HTML file");
+            ByteArrayOutputStream out=new ByteArrayOutputStream(); byte[] buf=new byte[8192]; int n; long total=0;
+            while((n=in.read(buf))!=-1){total+=n;if(total>8L*1024*1024)throw new IOException("HTML file is larger than 8 MB");out.write(buf,0,n);}
+            String html=new String(out.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+            String base="https://appassets.androidplatform.net/";
+            if(tabs.isEmpty())createTab("about:blank",false); else createTab("about:blank",false);
+            if(web!=null){web.loadDataWithBaseURL(base,html,"text/html","UTF-8",null);setTitle(uri.getLastPathSegment()+" — A B");}
+        }catch(Exception e){toast("Cannot open HTML file: "+e.getMessage());}
     }
 
     private String getIncomingWebUrl(android.content.Intent intent) {
@@ -132,6 +159,7 @@ public class MainActivity extends Activity {
             android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
             menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
             menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
+            menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
             menu.show();
         });
         root.addView(toolbar);
@@ -156,6 +184,27 @@ public class MainActivity extends Activity {
             try{startActivity(new android.content.Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));}
             catch(Exception ex){toast("Files are saved in Downloads");}
         });
+    }
+
+    private void showReadingOptions() {
+        String[] options={keepScreenOn?"Turn keep screen on OFF":"Keep screen on","Auto-scroll: "+(autoScroll?"ON":"OFF"),"Auto-scroll speed"};
+        new android.app.AlertDialog.Builder(this).setTitle("Reading options").setItems(options,(d,which)->{
+            if(which==0){keepScreenOn=!keepScreenOn;applyKeepScreenOn();showReadingOptions();}
+            else if(which==1){autoScroll=!autoScroll;if(autoScroll)scrollHandler.post(scrollTask);else scrollHandler.removeCallbacks(scrollTask);showReadingOptions();}
+            else showScrollSpeed();
+        }).setNegativeButton("Close",null).show();
+    }
+
+    private void showScrollSpeed() {
+        final android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(9);bar.setProgress(Math.max(0,Math.min(9,autoScrollSpeed-1)));
+        new android.app.AlertDialog.Builder(this).setTitle("Auto-scroll speed: "+autoScrollSpeed)
+            .setView(bar).setPositiveButton("Save",(d,w)->{autoScrollSpeed=bar.getProgress()+1;if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}})
+            .setNegativeButton("Cancel",null).show();
+    }
+
+    private void applyKeepScreenOn(){
+        if(keepScreenOn)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     private void setToolbarBottom(boolean bottom) {
@@ -388,7 +437,7 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v,String url){
                 Tab tab=findTab(v);
                 if(tab!=null){tab.url=url;String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);}
-                if(v==web){address.setText(url);status.setText("Loaded · Blob downloads enabled");refreshTabs();}
+                if(v==web){address.setText(url);status.setText("Loaded");refreshTabs();}
                 persistState();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
@@ -490,6 +539,7 @@ public class MainActivity extends Activity {
     @Override protected void onStop(){persistState();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
     @Override protected void onDestroy(){
+        scrollHandler.removeCallbacks(scrollTask);
         persistState();
         for(String id:sessions.keySet())discard(id);
         for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
