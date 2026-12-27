@@ -18,6 +18,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.*;
+import androidx.webkit.Profile;
+import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import org.json.JSONObject;
@@ -32,6 +34,7 @@ public class MainActivity extends Activity {
     private LinearLayout addressRow, nav, toolbar, rootLayout;
     private android.widget.HorizontalScrollView tabScroll;
     private boolean standaloneMode;
+    private boolean multiProfileSupported;
     private boolean toolbarBottom;
     private boolean keepScreenOn;
     private boolean autoScroll;
@@ -71,6 +74,7 @@ public class MainActivity extends Activity {
         WebView view;
         String id = java.util.UUID.randomUUID().toString();
         boolean local;
+        boolean sharedSession = true; // old tabs keep the existing Default profile
         String url = "https://www.google.com/";
         String title = "New tab";
         Tab(WebView v) { view = v; }
@@ -83,6 +87,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        multiProfileSupported = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
         fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
@@ -374,6 +379,7 @@ public class MainActivity extends Activity {
                 Tab t=new Tab(null);
                 t.id=o.optString("id",t.id);
                 t.local=o.optBoolean("local",false);
+                t.sharedSession=o.optBoolean("sharedSession",true);
                 t.url=o.optString("url","https://www.google.com/");
                 t.title=o.optString("title","New tab");
                 tabs.add(t);
@@ -396,7 +402,7 @@ public class MainActivity extends Activity {
             for(Tab t:tabs){
                 if(t.view!=null&&t.view.getUrl()!=null)t.url=t.view.getUrl();
                 org.json.JSONObject o=new org.json.JSONObject();
-                o.put("id",t.id); o.put("local",t.local);
+                o.put("id",t.id); o.put("local",t.local); o.put("sharedSession",t.sharedSession);
                 o.put("url",t.url); o.put("title",t.title); a.put(o);
             }
             org.json.JSONArray h=new org.json.JSONArray();
@@ -420,8 +426,31 @@ public class MainActivity extends Activity {
         persistState();
     }
 
+    private String profileNameFor(Tab t) {
+        return t.sharedSession ? Profile.DEFAULT_PROFILE_NAME : "ab_tab_" + t.id;
+    }
+
+    private CookieManager cookieManagerFor(Tab t) {
+        try {
+            if (multiProfileSupported) {
+                Profile p = t == null || t.sharedSession
+                    ? ProfileStore.getInstance().getProfile(Profile.DEFAULT_PROFILE_NAME)
+                    : ProfileStore.getInstance().getOrCreateProfile(profileNameFor(t));
+                if (p != null) return p.getCookieManager();
+            }
+        } catch (Throwable e) {
+            android.util.Log.w("ABBrowser", "Profile cookie manager unavailable", e);
+        }
+        return CookieManager.getInstance();
+    }
+
     private void createWebView(Tab t) {
-        WebView v=new WebView(this); t.view=v;
+        WebView v=new WebView(this);
+        if (multiProfileSupported && !t.sharedSession) {
+            ProfileStore.getInstance().getOrCreateProfile(profileNameFor(t));
+            WebViewCompat.setProfile(v, profileNameFor(t)); // must be before any other WebView operation
+        }
+        t.view=v;
         tabHost.addView(v,new android.widget.FrameLayout.LayoutParams(-1,-1));
         if(controlsToggle!=null)controlsToggle.bringToFront();
         web=v; setupWeb();
@@ -496,6 +525,11 @@ public class MainActivity extends Activity {
         if(index<0||index>=tabs.size())return;
         Tab tab=tabs.get(index);
         android.widget.PopupMenu menu=new android.widget.PopupMenu(this,anchor);
+        menu.getMenu().add(multiProfileSupported
+                ? (tab.sharedSession ? "Use separate session" : "Use shared session")
+                : "Separate sessions unsupported by this WebView")
+            .setEnabled(multiProfileSupported)
+            .setOnMenuItemClickListener(item->{setSessionMode(index,!tab.sharedSession);return true;});
         menu.getMenu().add(tab.local?"Turn VPN ON for this tab":"Turn VPN OFF for this tab")
             .setOnMenuItemClickListener(item->{
                 tab.local=!tab.local;
@@ -509,6 +543,31 @@ public class MainActivity extends Activity {
             .setOnMenuItemClickListener(item->{selectedTab=index;showSelectedTab();return true;});
         menu.getMenu().add("Close tab").setOnMenuItemClickListener(item->{closeTab(index);return true;});
         menu.show();
+    }
+
+    private void setSessionMode(int index, boolean shared) {
+        if (index < 0 || index >= tabs.size()) return;
+        if (!shared && !multiProfileSupported) {
+            toast("Separate sessions are not supported by this Android System WebView.");
+            return;
+        }
+        Tab t = tabs.get(index);
+        if (t.sharedSession == shared) return;
+        if (t.view != null) {
+            String current = t.view.getUrl();
+            if (current != null && !current.isEmpty()) t.url = current;
+            t.view.stopLoading();
+            tabHost.removeView(t.view);
+            t.view.destroy();
+            t.view = null;
+        }
+        t.sharedSession = shared;
+        createWebView(t);
+        if (t.url != null && !t.url.isEmpty()) t.view.loadUrl(t.url);
+        showSelectedTab();
+        refreshTabs();
+        persistState();
+        toast(shared ? "Tab now uses the shared session" : "Tab now has its own separate session");
     }
 
     private void showVpnHelperInfo() {
@@ -634,7 +693,9 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSupportMultipleWindows(false);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
-        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager cookies = cookieManagerFor(findTab(web));
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(web, true);
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onProgressChanged(WebView v,int p){
                 if(v==web){progress.setProgress(p);progress.setVisibility(p>=100?View.GONE:View.VISIBLE);}
@@ -662,7 +723,8 @@ public class MainActivity extends Activity {
                 String scheme=r.getUrl().getScheme();return !("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme));
             }
         });
-        web.setDownloadListener((url,ua,cd,mime,len)->httpDownload(url,ua,cd,mime));
+        final WebView downloadView = web;
+        downloadView.setDownloadListener((url,ua,cd,mime,len)->httpDownload(downloadView,url,ua,cd,mime));
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
             WebViewCompat.addWebMessageListener(web,"ABBridge",java.util.Collections.singleton("*"),(v,msg,origin,main,reply)->{
                 if(origin==null)return;
@@ -736,12 +798,13 @@ public class MainActivity extends Activity {
         for(Tab t:tabs)if(t.view==v)return t;
         return null;
     }
-    private void httpDownload(String url,String ua,String cd,String mime){
+    private void httpDownload(WebView source,String url,String ua,String cd,String mime){
         try{
             DownloadManager.Request r=new DownloadManager.Request(Uri.parse(url));r.setTitle("A B download");
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.setMimeType(mime==null?"application/octet-stream":mime);if(ua!=null)r.addRequestHeader("User-Agent",ua);
-            String c=CookieManager.getInstance().getCookie(url);if(c!=null)r.addRequestHeader("Cookie",c);
+            CookieManager cm=cookieManagerFor(findTab(source));
+            String c=cm.getCookie(url);if(c!=null)r.addRequestHeader("Cookie",c);
             String name=safe(android.webkit.URLUtil.guessFileName(url,cd,mime));
             if(Build.VERSION.SDK_INT>=29)r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"A-B-"+name);
             else r.setDestinationInExternalFilesDir(this,Environment.DIRECTORY_DOWNLOADS,name);
