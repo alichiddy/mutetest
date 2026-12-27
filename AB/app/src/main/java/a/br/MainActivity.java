@@ -120,7 +120,6 @@ public class MainActivity extends Activity {
                 if (!message.equals(lastVpnStatus) && !isFinishing()) {
                     lastVpnStatus = message;
                     refreshTabs();
-                    toast(message);
                 }
             }
         };
@@ -503,8 +502,7 @@ public class MainActivity extends Activity {
                 persistState();
                 refreshTabs();
                 VpnTabs.sync();
-                if(tab.local)showVpnHelperInfo();
-                else toast("VPN enabled for this tab. Shared domains stay on the VPN.");
+
                 return true;
             });
         if(index!=selectedTab)menu.getMenu().add("Switch to this tab")
