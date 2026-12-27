@@ -22,7 +22,7 @@ Use Write Cookie in one tab, switch to another tab, then press Read Cookies. Tab
 
 ## Engine dependency
 
-The POC uses Mozilla's official GeckoView ARM64 artifact version 162.0.20261218144139 from https://maven.mozilla.org/maven2/ (MPL-2.0). This GeckoView artifact requires compileSdk 37 and AGP 9.1 or newer, so the POC has an independent Gradle project and does not change the existing A B build configuration.
+The POC uses Mozilla's official GeckoView ARM64 artifact version 162.0.20261218144139 from https://maven.mozilla.org/maven2/ (MPL-2.0). This GeckoView artifact requires Android SDK Platform 37.0 (compileSdk API 37, minor API 0) and AGP 9.1.1 or newer, so the POC has an independent Gradle project and does not change the existing A B build configuration.
 
 GeckoView documents that sessions with the same context ID share cookies and localStorage, distinct IDs partition them, and context data persists until explicitly cleared.
 
