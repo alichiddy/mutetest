@@ -28,9 +28,17 @@ final class Socks {
     synchronized int start(int wantedPort) {
         if (server != null && !server.isClosed()) return server.getLocalPort();
         try {
+            InetAddress loopback = InetAddress.getByAddress(new byte[]{127,0,0,1});
             ServerSocket s = new ServerSocket();
             s.setReuseAddress(true);
-            s.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127,0,0,1}), wantedPort), 64);
+            try {
+                s.bind(new InetSocketAddress(loopback, wantedPort), 64);
+            } catch (IOException occupied) {
+                try { s.close(); } catch (IOException ignored) { }
+                s = new ServerSocket();
+                s.setReuseAddress(true);
+                s.bind(new InetSocketAddress(loopback, 0), 64);
+            }
             server = s;
             workers = Executors.newCachedThreadPool();
             Thread accept = new Thread(() -> acceptLoop(s), "ab-helper-accept");
