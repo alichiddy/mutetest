@@ -2,14 +2,12 @@ name: A B GeckoView Isolation POC
 on:
   pull_request:
     paths:
-      - 'AB/settings.gradle'
-      - 'AB/geckopoc/**'
+      - 'AB-GeckoPOC/**'
       - '.github/workflows/ab-geckoview-poc.yml'
   push:
     branches: [ ab-geckoview-poc ]
     paths:
-      - 'AB/settings.gradle'
-      - 'AB/geckopoc/**'
+      - 'AB-GeckoPOC/**'
       - '.github/workflows/ab-geckoview-poc.yml'
   workflow_dispatch:
 permissions:
@@ -17,28 +15,28 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-      - name: Install Android SDK
+      - name: Install Android SDK 37
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platforms;android-37" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '9.3.1'
       - name: Unit tests and GeckoView debug build
-        working-directory: AB
-        run: gradle --no-daemon clean :geckopoc:testDebugUnitTest :geckopoc:assembleDebug
+        working-directory: AB-GeckoPOC
+        run: gradle --no-daemon clean :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: A-B-GeckoView-POC-debug
-          path: AB/geckopoc/build/outputs/apk/debug/geckopoc-debug.apk
+          name: A-B-GeckoView-POC-debug-arm64
+          path: AB-GeckoPOC/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           compression-level: 0

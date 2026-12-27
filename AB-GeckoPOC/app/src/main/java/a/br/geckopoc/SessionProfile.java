@@ -1,6 +1,5 @@
 package a.br.geckopoc;
 
-/** Separates a tab's durable profile identity from its currently selected session mode. */
 public final class SessionProfile {
     private SessionProfile() {}
 

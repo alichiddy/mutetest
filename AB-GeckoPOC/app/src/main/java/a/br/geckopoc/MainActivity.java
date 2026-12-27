@@ -19,7 +19,6 @@ public final class MainActivity extends Activity {
     private static final String PREFS = "gecko_poc_tabs";
     private static final String KEY_TABS = "tabs";
     private static GeckoRuntime runtime;
-
     private final ArrayList<TabModel> tabs = new ArrayList<>();
     private LinearLayout tabStrip;
     private TextView status;
@@ -45,8 +44,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    @Override
-    public void onCreate(Bundle state) {
+    @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if (runtime == null) runtime = GeckoRuntime.create(this);
         buildUi();
@@ -110,9 +108,8 @@ public final class MainActivity extends Activity {
     }
 
     private void addTab(boolean separate) {
-        TabModel tab = new TabModel(UUID.randomUUID().toString(),
-                UUID.randomUUID().toString(), separate, false);
-        tabs.add(tab);
+        tabs.add(new TabModel(UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(), separate, false));
         persistTabs();
         rebuildTabStrip();
         selectTab(tabs.size() - 1);
@@ -125,8 +122,7 @@ public final class MainActivity extends Activity {
         if (tab.session == null) {
             String effectiveId = SessionProfile.effectiveContextId(tab.separate, tab.contextId);
             GeckoSessionSettings settings = new GeckoSessionSettings.Builder()
-                    .contextId(effectiveId)
-                    .build();
+                    .contextId(effectiveId).build();
             tab.session = new GeckoSession(settings);
             tab.session.open(runtime);
             tab.session.loadUri("https://httpbin.org/cookies");
@@ -152,7 +148,6 @@ public final class MainActivity extends Activity {
         TabModel tab = currentTab();
         if (tab == null) return;
         tab.vpnRoute = !tab.vpnRoute;
-        // Route changes are metadata-only here: no session recreation and no storage change.
         persistTabs();
         rebuildTabStrip();
         updateStatus();
@@ -229,14 +224,15 @@ public final class MainActivity extends Activity {
         if (raw.isEmpty()) return;
         for (String line : raw.split("\\n")) {
             String[] fields = line.split("\\|", -1);
-            if (fields.length != 4) continue;
-            tabs.add(new TabModel(fields[0], fields[1], "1".equals(fields[2]), "1".equals(fields[3])));
+            if (fields.length == 4) {
+                tabs.add(new TabModel(fields[0], fields[1],
+                        "1".equals(fields[2]), "1".equals(fields[3])));
+            }
         }
         rebuildTabStrip();
     }
 
-    @Override
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         super.onDestroy();
         if (isFinishing()) {
             for (TabModel tab : tabs) if (tab.session != null) tab.session.close();
