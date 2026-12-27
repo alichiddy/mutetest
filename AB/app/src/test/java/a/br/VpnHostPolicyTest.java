@@ -25,8 +25,9 @@ public class VpnHostPolicyTest {
         );
         VpnHostPolicy.Plan p = VpnHostPolicy.build("local", true,
             Collections.singleton("local"), Collections.singleton("local"), h);
-        assertEquals(VpnHostPolicy.ALL_EXCEPT_VPN, p.mode);
-        assertTrue(p.rules.contains("example.com"));
+        assertEquals(VpnHostPolicy.ONLY_LOCAL, p.mode);
+        assertFalse(p.rules.contains("example.com"));
+        assertTrue(p.rules.contains("local-only.test"));
         assertTrue(p.conflicts.contains("example.com"));
     }
 
@@ -61,7 +62,7 @@ public class VpnHostPolicyTest {
         assertFalse(p.needsProxy());
     }
 
-    @Test public void localTabSelectedUsesVpnHostsFromEveryVpnTab() {
+    @Test public void localTabSelectedOnlyAllowsItsOwnKnownHostsAndVpnWins() {
         Map<String, Set<String>> h = hosts(
             "vpn-one", new String[]{"one.test"},
             "vpn-two", new String[]{"two.test"},
@@ -69,9 +70,9 @@ public class VpnHostPolicyTest {
         );
         VpnHostPolicy.Plan p = VpnHostPolicy.build("local", true,
             Collections.singleton("local"), Collections.singleton("local"), h);
-        assertTrue(p.rules.contains("one.test"));
-        assertTrue(p.rules.contains("two.test"));
-        assertTrue(p.rules.contains("claude.ai"));
-        assertFalse(p.rules.contains("local.test"));
+        assertFalse(p.rules.contains("one.test"));
+        assertFalse(p.rules.contains("two.test"));
+        assertFalse(p.rules.contains("claude.ai"));
+        assertTrue(p.rules.contains("local.test"));
     }
 }
