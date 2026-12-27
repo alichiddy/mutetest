@@ -128,7 +128,8 @@ final class PwaInstaller {
             }
             if (size > bestSize) {
                 bestSize = size;
-                best = new java.net.URI(manifestUrl).resolve(src).toString();
+                try { best = new java.net.URI(manifestUrl).resolve(src).toString(); }
+                catch (Exception ignored) { }
             }
         }
         return best;
