@@ -1,7 +1,7 @@
 name: Build A B Android
 on:
   push:
-    branches: [ main ]
+    branches: [ main, ab-lightweight-release-test ]
     paths:
       - 'AB/**'
       - '.github/workflows/a-b.yml'
@@ -42,6 +42,28 @@ jobs:
           apksigner verify --verbose --print-certs "$APK"
           aapt dump badging "$APK" | grep -F "package: name='a.br'"
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$APK" | grep -qx false
+      - name: Verify signed helper APK
+        run: |
+          set -euo pipefail
+          HELPER="AB/helper/build/outputs/apk/release/helper-release.apk"
+          test -s "$HELPER"
+          apksigner verify --verbose --print-certs "$HELPER"
+          aapt dump badging "$HELPER" | grep -F "package: name='a.br.helper'"
+          APP_CERT=$(apksigner verify --print-certs "AB/app/build/outputs/apk/release/app-release.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          HELPER_CERT=$(apksigner verify --print-certs "$HELPER" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          test -n "$APP_CERT" && test "$APP_CERT" = "$HELPER_CERT"
+      - name: Verify helper installer embedded in browser APK
+        run: |
+          set -euo pipefail
+          APK="AB/app/build/outputs/apk/release/app-release.apk"
+          EMBEDDED="$RUNNER_TEMP/embedded-helper.apk"
+          unzip -p "$APK" assets/helper.apk > "$EMBEDDED"
+          test -s "$EMBEDDED"
+          apksigner verify --verbose "$EMBEDDED"
+          aapt dump badging "$EMBEDDED" | grep -F "package: name='a.br.helper'"
+          APP_CERT=$(apksigner verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          HELPER_CERT=$(apksigner verify --print-certs "$EMBEDDED" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          test -n "$APP_CERT" && test "$APP_CERT" = "$HELPER_CERT"
       - name: Create complete source ZIP
         run: |
           set -euo pipefail
@@ -50,6 +72,7 @@ jobs:
           unzip -l "$RUNNER_TEMP/AB-source.zip" | grep -q 'AB/signing/ab-release.jks'
           test -s "$RUNNER_TEMP/AB-source.zip"
       - name: Commit source ZIP to main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -74,6 +97,7 @@ jobs:
           path: ${{ runner.temp }}/AB-source.zip
           if-no-files-found: error
       - name: Publish signed APK and source ZIP
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -82,5 +106,5 @@ jobs:
             gh release create a-b --title "A B releases" --notes "Signed A B Android browser APK and matching source ZIP." -R "$GITHUB_REPOSITORY"
           fi
           gh release upload a-b \
-            "AB/app/build/outputs/apk/release/app-release.apk#A-B.apk" \
-            "$RUNNER_TEMP/AB-source.zip#A-B-source.zip" --clobber -R "$GITHUB_REPOSITORY"
+            "AB/app/build/outputs/apk/release/app-release.apk#app-release.apk" \
+            "$RUNNER_TEMP/AB-source.zip#AB-source.zip" --clobber -R "$GITHUB_REPOSITORY"

@@ -56,6 +56,9 @@ public class MainActivity extends Activity {
     private final java.util.ArrayList<Tab> tabs = new java.util.ArrayList<>();
     private final java.util.ArrayList<HistoryEntry> history = new java.util.ArrayList<>();
     private int selectedTab = 0;
+    private String lastVpnStatus = "";
+    private VpnTabs.Source vpnSource;
+    private static final int REQUEST_INSTALL_HELPER = 7102;
     private static final String PREFS = "ab_browser_state";
     private static final String KEY_TABS = "tabs";
     private static final String KEY_SELECTED = "selected";
@@ -66,6 +69,8 @@ public class MainActivity extends Activity {
 
     private static class Tab {
         WebView view;
+        String id = java.util.UUID.randomUUID().toString();
+        boolean local;
         String url = "https://www.google.com/";
         String title = "New tab";
         Tab(WebView v) { view = v; }
@@ -109,6 +114,18 @@ public class MainActivity extends Activity {
             selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
             showSelectedTab();
         }
+        vpnSource = new VpnTabs.Source() {
+            @Override public VpnTabs.Snapshot snapshot() { return buildVpnSnapshot(); }
+            @Override public void onVpnStatus(String message) {
+                if (!message.equals(lastVpnStatus) && !isFinishing()) {
+                    lastVpnStatus = message;
+                    refreshTabs();
+                }
+            }
+        };
+        VpnTabs.init(this, vpnSource);
+        for (Tab t : tabs) VpnTabs.learn(t.id, Uri.parse(t.url).getHost());
+        VpnTabs.sync();
         String incomingUrl = getIncomingWebUrl(getIntent());
         if (incomingUrl != null) createTab(incomingUrl, true);
         else if(isHtmlIntent(getIntent())) openHtmlIntent(getIntent());
@@ -159,19 +176,23 @@ public class MainActivity extends Activity {
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
         tabScroll.addView(tabsRow); toolbar.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install"), more=btn("⋮");
-        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install,more})
+        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install"), vpnSetup=btn("VPN"), more=btn("⋮");
+        vpnSetup.setTextSize(10);
+        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install,vpnSetup,more})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
         install.setOnClickListener(v->{if(web!=null)PwaInstaller.install(this,web);});
+        vpnSetup.setOnClickListener(v->showVpnHelperInfo());
         toolbar.addView(nav);
         more.setOnClickListener(v->{
             android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
+            menu.getMenu().add("VPN / Helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
             menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
             menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
             menu.getMenu().add("Full screen mode").setOnMenuItemClickListener(item->{showFullScreenOptions();return true;});
             if(fullScreenMode!=0&&!buttonsHidden)menu.getMenu().add("Hide buttons").setOnMenuItemClickListener(item->{hideBrowserButtons();return true;});
             menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
             menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
+
             menu.show();
         });
         root.addView(toolbar);
@@ -351,6 +372,8 @@ public class MainActivity extends Activity {
             for(int i=0;i<a.length()&&i<MAX_TABS;i++){
                 org.json.JSONObject o=a.optJSONObject(i); if(o==null)continue;
                 Tab t=new Tab(null);
+                t.id=o.optString("id",t.id);
+                t.local=o.optBoolean("local",false);
                 t.url=o.optString("url","https://www.google.com/");
                 t.title=o.optString("title","New tab");
                 tabs.add(t);
@@ -373,6 +396,7 @@ public class MainActivity extends Activity {
             for(Tab t:tabs){
                 if(t.view!=null&&t.view.getUrl()!=null)t.url=t.view.getUrl();
                 org.json.JSONObject o=new org.json.JSONObject();
+                o.put("id",t.id); o.put("local",t.local);
                 o.put("url",t.url); o.put("title",t.title); a.put(o);
             }
             org.json.JSONArray h=new org.json.JSONArray();
@@ -390,6 +414,7 @@ public class MainActivity extends Activity {
     private void createTab(String url, boolean load) {
         if(tabs.size()>=MAX_TABS){toast("Maximum 20 tabs");return;}
         Tab t=new Tab(null); t.url=url; tabs.add(t); selectedTab=tabs.size()-1;
+        VpnTabs.learn(t.id, Uri.parse(url).getHost());
         createWebView(t); showSelectedTab(); refreshTabs();
         if(load)t.view.loadUrl(url);
         persistState();
@@ -414,32 +439,144 @@ public class MainActivity extends Activity {
         web=tabs.get(selectedTab).view;
         if(web!=null&&web.getUrl()!=null)address.setText(web.getUrl());
         refreshTabs();
+        VpnTabs.sync();
         persistState();
     }
 
     private void refreshTabs() {
         if(tabsRow==null)return;
         tabsRow.removeAllViews();
+        VpnTabs.Snapshot snapshot=buildVpnSnapshot();
         for(int i=0;i<tabs.size();i++){
             final int index=i; Tab t=tabs.get(i);
             String label=t.title==null||t.title.trim().isEmpty()?"Tab "+(i+1):t.title;
-            if(label.length()>14)label=label.substring(0,13)+"…";
-            Button b=btn((i==selectedTab?"● ":"")+label+" ×");
-            b.setTextSize(11); b.setMinWidth(dp(72));
-            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                i==selectedTab?0xFFD5E5F8:0xFFECECEC));
+            if(label.length()>12)label=label.substring(0,11)+"…";
+            boolean conflict=t.local&&VpnTabs.hasConflict(t.id,snapshot);
+            boolean waiting=t.local&&VpnTabs.isVpnActive()&&!VpnTabs.isRoutingActive();
+            String mode=t.local?(conflict?"LOCAL ⚠ ":waiting?"LOCAL ! ":"LOCAL "):"VPN ";
+            Button b=btn((i==selectedTab?"● ":"")+mode+label);
+            b.setTextSize(10); b.setMinWidth(dp(78));
+            int tint=t.local?(i==selectedTab?0xFFFFD6A8:0xFFFFE9D5):(i==selectedTab?0xFFD5E5F8:0xFFECECEC);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tint));
             b.setOnClickListener(v->{selectedTab=index;showSelectedTab();});
-            b.setOnLongClickListener(v->{closeTab(index);return true;});
-            tabsRow.addView(b,new LinearLayout.LayoutParams(-2,dp(38)));
+            LinearLayout item=new LinearLayout(this);
+            item.setOrientation(0);
+            item.addView(b,new LinearLayout.LayoutParams(-2,dp(38)));
+            Button menuButton=btn("⋮");
+            menuButton.setTextSize(16);
+            menuButton.setMinWidth(dp(30));
+            menuButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tint));
+            menuButton.setOnClickListener(v->showTabMenu(index,menuButton));
+            item.addView(menuButton,new LinearLayout.LayoutParams(dp(30),dp(38)));
+            item.setOnLongClickListener(v->{showTabMenu(index,b);return true;});
+            tabsRow.addView(item,new LinearLayout.LayoutParams(-2,dp(38)));
         }
         Button add=btn("+"); add.setTextSize(19);
         add.setOnClickListener(v->createTab("https://www.google.com/",true));
         tabsRow.addView(add,new LinearLayout.LayoutParams(dp(46),dp(38)));
     }
 
+    private VpnTabs.Snapshot buildVpnSnapshot() {
+        VpnTabs.Snapshot snapshot=new VpnTabs.Snapshot();
+        if(selectedTab>=0&&selectedTab<tabs.size()){
+            Tab current=tabs.get(selectedTab);
+            snapshot.currentId=current.id;
+            snapshot.currentLocal=current.local;
+        }
+        for(Tab t:tabs){
+            if(t.local){
+                snapshot.localIds.add(t.id);
+                if(t.view!=null)snapshot.liveLocalIds.add(t.id);
+            }
+        }
+        return snapshot;
+    }
+
+    private void showTabMenu(int index,View anchor) {
+        if(index<0||index>=tabs.size())return;
+        Tab tab=tabs.get(index);
+        android.widget.PopupMenu menu=new android.widget.PopupMenu(this,anchor);
+        menu.getMenu().add(tab.local?"Turn VPN ON for this tab":"Turn VPN OFF for this tab")
+            .setOnMenuItemClickListener(item->{
+                tab.local=!tab.local;
+                persistState();
+                refreshTabs();
+                VpnTabs.sync();
+
+                return true;
+            });
+        if(index!=selectedTab)menu.getMenu().add("Switch to this tab")
+            .setOnMenuItemClickListener(item->{selectedTab=index;showSelectedTab();return true;});
+        menu.getMenu().add("Close tab").setOnMenuItemClickListener(item->{closeTab(index);return true;});
+        menu.show();
+    }
+
+    private void showVpnHelperInfo() {
+        boolean installed=VpnTabs.helperInstalled(this);
+        String message="A B uses one WebView proxy shared by every tab. This is best-effort domain routing, NOT true per-tab isolation or a security boundary. Android does not expose complete per-tab attribution for every background and service-worker request; a VPN tab could use a hostname already allowed for a Local tab without being recognized. For strict privacy, keep VPN ON for every tab until true isolation is implemented.\\n\\n"+
+            "• Known domains used by Local tabs may use the helper.\\n"+
+            "• A domain observed in any VPN tab always stays on the VPN.\\n"+
+            "• Unknown domains stay on the VPN until learned.\\n"+
+            "• Unobserved background/service-worker traffic cannot be guaranteed to follow the tab's toggle.\\n\\n"+
+            "To enable Local routing while your VPN is active, install A B VPN Helper, open it once, then exclude package a.br.helper from your VPN app. Keep A B (a.br) included in the VPN.\\n\\n"+
+            (installed?"Helper is installed. Make sure it is excluded from your VPN app.":"Helper is not installed yet.");
+        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("A B VPN routing")
+            .setMessage(message)
+            .setNegativeButton("Close",null);
+        if(installed)dialog.setPositiveButton("Open helper",(d,w)->openHelperApp());
+        else dialog.setPositiveButton("Install helper",(d,w)->installHelperApk());
+        dialog.show();
+    }
+
+    private void openHelperApp() {
+        try {
+            android.content.Intent launch=getPackageManager().getLaunchIntentForPackage("a.br.helper");
+            if(launch==null){toast("Open A B VPN Helper from the app list once.");return;}
+            startActivity(launch);
+        } catch(Exception e) { toast("Could not open A B VPN Helper: "+e.getMessage()); }
+    }
+
+    private void installHelperApk() {
+        if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
+            try {
+                android.content.Intent permission=new android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:"+getPackageName()));
+                startActivityForResult(permission,REQUEST_INSTALL_HELPER);
+            } catch(Exception e) { toast("Allow A B to install the helper, then try again."); }
+            return;
+        }
+        try {
+            java.io.File helperDir=new java.io.File(getCacheDir(),"vpn-helper");
+            if(!helperDir.exists()&&!helperDir.mkdirs())throw new IOException("Cannot create helper cache folder");
+            java.io.File apk=new java.io.File(helperDir,"ab-vpn-helper.apk");
+            try(InputStream in=getAssets().open("helper.apk");OutputStream out=new FileOutputStream(apk)){
+                byte[] buffer=new byte[8192];int n;
+                while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+            }
+            Uri uri=androidx.core.content.FileProvider.getUriForFile(
+                this,getPackageName()+".fileprovider",apk);
+            android.content.Intent install=new android.content.Intent(android.content.Intent.ACTION_VIEW);
+            install.setDataAndType(uri,"application/vnd.android.package-archive");
+            install.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            install.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+        } catch(Exception e) { toast("Could not open helper installer: "+e.getMessage()); }
+    }
+
+    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==REQUEST_INSTALL_HELPER){
+            if(Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls())installHelperApk();
+            else toast("Allow A B to install unknown apps, then choose Install helper again.");
+        }
+    }
+
     private void closeTab(int index) {
         if(index<0||index>=tabs.size())return;
         Tab t=tabs.remove(index);
+        VpnTabs.forget(t.id);
         if(t.view!=null){tabHost.removeView(t.view);t.view.stopLoading();t.view.destroy();t.view=null;}
         if(tabs.isEmpty())createTab("https://www.google.com/",true);
         else {
@@ -462,6 +599,7 @@ public class MainActivity extends Activity {
                 int index=history.size()-1-which;
                 if(index>=0&&index<history.size()){
                     String u=history.get(index).url;
+                    Tab current=findTab(web); if(current!=null)VpnTabs.learn(current.id,Uri.parse(u).getHost());
                     if(web!=null)web.loadUrl(u);
                 }
             }).setNegativeButton("Close",null).show();
@@ -487,6 +625,7 @@ public class MainActivity extends Activity {
         }
         String scheme=Uri.parse(s).getScheme();
         if(!"http".equalsIgnoreCase(scheme)&&!"https".equalsIgnoreCase(scheme)){toast("Only HTTP and HTTPS pages are supported");return;}
+        Tab current=findTab(web); if(current!=null)VpnTabs.learn(current.id,Uri.parse(s).getHost());
         web.loadUrl(s);
     }
 
@@ -507,10 +646,16 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebViewClient(new WebViewClient(){
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
+                Tab tab=findTab(v);
+                if(tab!=null&&request!=null&&request.getUrl()!=null)VpnTabs.learn(tab.id,request.getUrl().getHost());
+                return null;
+            }
             @Override public void onPageFinished(WebView v,String url){
                 Tab tab=findTab(v);
-                if(tab!=null){tab.url=url;String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);}
+                if(tab!=null){tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);}
                 if(v==web){address.setText(url);refreshTabs();}
+                VpnTabs.sync();
                 persistState();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
@@ -608,6 +753,7 @@ public class MainActivity extends Activity {
         else if(tabs.size()>1)closeTab(selectedTab);
         else super.onBackPressed();
     }
+    @Override protected void onResume(){super.onResume();VpnTabs.sync();}
     @Override protected void onPause(){persistState();super.onPause();}
     @Override protected void onStop(){persistState();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
@@ -616,6 +762,7 @@ public class MainActivity extends Activity {
         persistState();
         for(String id:sessions.keySet())discard(id);
         for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
+        if(isFinishing()&&vpnSource!=null)VpnTabs.release(vpnSource);
         web=null;super.onDestroy();
     }
 }
