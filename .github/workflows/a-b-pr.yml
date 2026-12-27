@@ -46,6 +46,9 @@ jobs:
           test -s "$APK"
           apksigner verify --verbose --print-certs "$APK"
           aapt dump badging "$APK" | grep -F "package: name='a.br.helper'"
+          APP_CERT=$(apksigner verify --print-certs "AB/app/build/outputs/apk/release/app-release.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          HELPER_CERT=$(apksigner verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          test -n "$APP_CERT" && test "$APP_CERT" = "$HELPER_CERT"
       - uses: actions/upload-artifact@v4
         with:
           name: A-B-PR-APK
