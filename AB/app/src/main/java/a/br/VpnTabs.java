@@ -1,0 +1,422 @@
+package a.br;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.RemoteException;
+
+import androidx.webkit.ProxyConfig;
+import androidx.webkit.ProxyController;
+import androidx.webkit.WebViewFeature;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.Executor;
+
+/**
+ * Domain-based VPN routing for AB tabs. WebView's proxy override is global to the
+ * app process, so this class deliberately uses a conservative allow-list: only
+ * known Local-tab hosts can use the helper. Unknown and conflicting hosts remain
+ * on the VPN. This is not true per-WebView isolation.
+ */
+final class VpnTabs {
+    interface Source {
+        Snapshot snapshot();
+        void onVpnStatus(String status);
+    }
+
+    static final class Snapshot {
+        String currentId;
+        boolean currentLocal;
+        final Set<String> localIds = new HashSet<>();
+        final Set<String> liveLocalIds = new HashSet<>();
+    }
+
+    private static final String HELPER_PACKAGE = "a.br.helper";
+    private static final String HELPER_SERVICE = "a.br.helper.ProxyService";
+    private static final int MSG_INFO = 1;
+    private static final int MSG_INFO_REPLY = 2;
+    private static final int HELPER_VERSION = 1;
+    private static final String PREFS = "ab_vpn_hosts";
+    private static final String KEY_HOSTS = "hosts";
+    private static final Handler UI = new Handler(Looper.getMainLooper());
+    private static final Executor MAIN_EXECUTOR = command -> UI.post(command);
+    private static final Map<String, LinkedHashSet<String>> HOSTS = new TreeMap<>();
+
+    private static Context app;
+    private static Source source;
+    private static ServiceConnection connection;
+    private static Messenger helper;
+    private static Messenger replies;
+    private static int helperPort;
+    private static int helperVpn = -1;
+    private static boolean asking;
+    private static boolean applied;
+    private static String appliedSignature = "";
+    private static String lastStatus = "";
+    private static VpnHostPolicy.Plan lastPlan =
+        new VpnHostPolicy.Plan(VpnHostPolicy.NONE, new ArrayList<>(), new HashSet<>());
+    private static ConnectivityManager.NetworkCallback networkCallback;
+
+    private VpnTabs() {}
+
+    static void init(Context context, Source owner) {
+        app = context.getApplicationContext();
+        source = owner;
+        loadHosts();
+        watchNetwork();
+        sync();
+    }
+
+    static boolean helperInstalled(Context context) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.getPackageManager().getPackageInfo(HELPER_PACKAGE,
+                    PackageManager.PackageInfoFlags.of(0));
+            } else {
+                context.getPackageManager().getPackageInfo(HELPER_PACKAGE, 0);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static void learn(String tabId, String rawHost) {
+        if (tabId == null || tabId.isEmpty()) return;
+        String host = VpnHostPolicy.normalize(rawHost);
+        if (host.isEmpty()) return;
+        synchronized (HOSTS) {
+            LinkedHashSet<String> set = HOSTS.computeIfAbsent(tabId, k -> new LinkedHashSet<>());
+            if (set.contains(host) || set.size() >= 200) return;
+            set.add(host);
+            saveHostsLocked();
+        }
+        UI.removeCallbacks(syncTask);
+        UI.postDelayed(syncTask, 350);
+    }
+
+    static void forget(String tabId) {
+        synchronized (HOSTS) {
+            HOSTS.remove(tabId);
+            saveHostsLocked();
+        }
+        sync();
+    }
+
+    static boolean hasConflict(String tabId, Snapshot snapshot) {
+        if (tabId == null || snapshot == null) return false;
+        Set<String> vpnHosts = new HashSet<>(VpnHostPolicy.VPN_SEEDS);
+        synchronized (HOSTS) {
+            for (Map.Entry<String, LinkedHashSet<String>> e : HOSTS.entrySet()) {
+                if (!snapshot.localIds.contains(e.getKey())) vpnHosts.addAll(e.getValue());
+            }
+            Set<String> mine = HOSTS.get(tabId);
+            if (mine != null) {
+                for (String host : mine) {
+                    for (String p : vpnHosts) {
+                        if (p.startsWith("*.")) {
+                            String suffix = p.substring(1);
+                            if (host.endsWith(suffix) && host.length() > suffix.length()) return true;
+                        } else if (host.equals(p)) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    static void sync() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            UI.post(VpnTabs::sync);
+            return;
+        }
+        if (app == null || source == null) return;
+        Snapshot snapshot;
+        try { snapshot = source.snapshot(); }
+        catch (Throwable e) { setStatus("VPN routing: could not read tab state."); clearProxy(); return; }
+        if (snapshot == null || snapshot.localIds.isEmpty()) {
+            setStatus("VPN routing: all tabs use the normal VPN route.");
+            releaseHelper();
+            clearProxy();
+            return;
+        }
+        if (!vpnActive()) {
+            setStatus("VPN is not active. VPN and Local tabs currently use the normal network.");
+            releaseHelper();
+            clearProxy();
+            return;
+        }
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
+            setStatus("This Android System WebView does not support safe Local-tab routing. Traffic remains on the VPN.");
+            clearProxy();
+            return;
+        }
+
+        Map<String, Set<String>> hostCopy = new HashMap<>();
+        synchronized (HOSTS) {
+            for (Map.Entry<String, LinkedHashSet<String>> e : HOSTS.entrySet()) {
+                hostCopy.put(e.getKey(), new HashSet<>(e.getValue()));
+            }
+        }
+        lastPlan = VpnHostPolicy.build(snapshot.currentId, snapshot.currentLocal,
+            snapshot.localIds, snapshot.liveLocalIds, hostCopy);
+
+        if (!lastPlan.needsProxy()) {
+            setStatus(lastPlan.conflicts.isEmpty()
+                ? "No known Local-only domains yet. Unknown domains stay on the VPN."
+                : "All known Local domains are also VPN domains. They remain on the VPN.");
+            clearProxy();
+            return;
+        }
+        if (!helperInstalled(app)) {
+            setStatus("A B VPN Helper is not installed. Local routing is disabled; traffic stays on the VPN.");
+            clearProxy();
+            return;
+        }
+        if (helperPort > 0 && helperVpn == 0) {
+            applyPlan(lastPlan);
+            return;
+        }
+        ensureHelper();
+    }
+
+    private static final Runnable syncTask = VpnTabs::sync;
+
+    private static void watchNetwork() {
+        if (networkCallback != null) return;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { UI.post(VpnTabs::sync); }
+                @Override public void onLost(Network network) { UI.post(VpnTabs::sync); }
+                @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    UI.post(VpnTabs::sync);
+                }
+            };
+            if (Build.VERSION.SDK_INT >= 24) cm.registerDefaultNetworkCallback(networkCallback);
+            else cm.registerNetworkCallback(new NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), networkCallback);
+        } catch (Throwable ignored) { networkCallback = null; }
+    }
+
+    private static boolean vpnActive() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
+            return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private static void ensureHelper() {
+        if (connection != null) {
+            if (helper != null && !asking) askHelper();
+            else setStatus("Starting A B VPN Helper. Local routing is not active until it is verified outside the VPN.");
+            return;
+        }
+        connection = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+                if (connection != this) return;
+                helper = new Messenger(binder);
+                askHelper();
+            }
+            @Override public void onServiceDisconnected(ComponentName name) {
+                if (connection == this) helperFailed("A B VPN Helper disconnected. Traffic has returned to the VPN.");
+            }
+            @Override public void onBindingDied(ComponentName name) {
+                if (connection == this) helperFailed("A B VPN Helper stopped. Traffic has returned to the VPN.");
+            }
+            @Override public void onNullBinding(ComponentName name) {
+                if (connection == this) helperFailed("A B VPN Helper refused the connection. Traffic remains on the VPN.");
+            }
+        };
+        try {
+            boolean ok = app.bindService(new android.content.Intent().setComponent(
+                new ComponentName(HELPER_PACKAGE, HELPER_SERVICE)), connection, Context.BIND_AUTO_CREATE);
+            if (!ok) helperFailed("Could not start A B VPN Helper. Traffic remains on the VPN.");
+            else setStatus("Connecting to A B VPN Helper…");
+        } catch (Throwable e) {
+            helperFailed("Could not connect to A B VPN Helper. Traffic remains on the VPN.");
+        }
+    }
+
+    private static void askHelper() {
+        if (helper == null || asking) return;
+        asking = true;
+        if (replies == null) {
+            replies = new Messenger(new Handler(Looper.getMainLooper(), msg -> {
+                if (msg.what != MSG_INFO_REPLY) return false;
+                asking = false;
+                helperPort = msg.arg1;
+                helperVpn = msg.arg2;
+                android.os.Bundle b = msg.getData();
+                int version = b == null ? 0 : b.getInt("ver", 0);
+                if (helperPort <= 0 || version != HELPER_VERSION) {
+                    helperFailed("A B VPN Helper did not start correctly. Traffic remains on the VPN.");
+                } else if (helperVpn != 0) {
+                    helperPort = 0;
+                    clearProxy();
+                    setStatus("A B VPN Helper is still using the VPN. Exclude 'A B VPN Helper' (a.br.helper) in your VPN app; no traffic is bypassed yet.");
+                } else {
+                    sync();
+                }
+                return true;
+            }));
+        }
+        try {
+            Message m = Message.obtain(null, MSG_INFO);
+            m.replyTo = replies;
+            helper.send(m);
+            UI.postDelayed(() -> {
+                if (asking) {
+                    asking = false;
+                    helperFailed("A B VPN Helper did not answer. Traffic remains on the VPN.");
+                }
+            }, 10000);
+        } catch (RemoteException e) {
+            asking = false;
+            helperFailed("Could not talk to A B VPN Helper. Traffic remains on the VPN.");
+        }
+    }
+
+    private static void applyPlan(VpnHostPolicy.Plan plan) {
+        if (helperPort <= 0 || helperVpn != 0 || plan == null || !plan.needsProxy()) {
+            clearProxy();
+            return;
+        }
+        StringBuilder signature = new StringBuilder().append(helperPort);
+        for (String host : plan.rules) signature.append('|').append(host);
+        String sig = signature.toString();
+        if (applied && sig.equals(appliedSignature)) {
+            setStatus(statusFor(plan));
+            return;
+        }
+        try {
+            ProxyConfig.Builder builder = new ProxyConfig.Builder();
+            builder.addProxyRule("socks5://127.0.0.1:" + helperPort);
+            for (String rule : plan.rules) builder.addBypassRule(rule);
+            // Reverse bypass means ONLY the known Local host allow-list uses the helper.
+            builder.setReverseBypassEnabled(true);
+            ProxyController.getInstance().setProxyOverride(builder.build(), MAIN_EXECUTOR, () -> {
+                applied = true;
+                appliedSignature = sig;
+                setStatus(statusFor(plan));
+            });
+        } catch (Throwable e) {
+            clearProxy();
+            setStatus("WebView rejected the Local proxy. Traffic remains on the VPN.");
+        }
+    }
+
+    private static String statusFor(VpnHostPolicy.Plan plan) {
+        if (!plan.conflicts.isEmpty()) {
+            return "Local routing active for known unique domains. " + plan.conflicts.size() +
+                " shared/VPN domain(s) stay on the VPN.";
+        }
+        return "Local routing active for known domains only. Unknown domains stay on the VPN.";
+    }
+
+    private static void clearProxy() {
+        if (!applied) return;
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                ProxyController.getInstance().clearProxyOverride(MAIN_EXECUTOR, () -> {
+                    applied = false;
+                    appliedSignature = "";
+                });
+            } else {
+                applied = false;
+                appliedSignature = "";
+            }
+        } catch (Throwable ignored) {
+            applied = false;
+            appliedSignature = "";
+        }
+    }
+
+    private static void helperFailed(String message) {
+        helperPort = 0;
+        helperVpn = -1;
+        asking = false;
+        clearProxy();
+        releaseHelper();
+        setStatus(message);
+    }
+
+    private static void releaseHelper() {
+        ServiceConnection c = connection;
+        connection = null;
+        helper = null;
+        helperPort = 0;
+        helperVpn = -1;
+        asking = false;
+        if (c != null && app != null) {
+            try { app.unbindService(c); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static void setStatus(String status) {
+        if (status == null || status.equals(lastStatus)) return;
+        lastStatus = status;
+        Source s = source;
+        if (s != null) {
+            try { s.onVpnStatus(status); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static void loadHosts() {
+        synchronized (HOSTS) {
+            HOSTS.clear();
+            try {
+                String raw = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_HOSTS, "");
+                if (raw == null || raw.isEmpty()) return;
+                org.json.JSONObject root = new org.json.JSONObject(raw);
+                java.util.Iterator<String> keys = root.keys();
+                while (keys.hasNext()) {
+                    String id = keys.next();
+                    org.json.JSONArray array = root.optJSONArray(id);
+                    if (array == null) continue;
+                    LinkedHashSet<String> values = new LinkedHashSet<>();
+                    for (int i=0;i<array.length() && values.size()<200;i++) {
+                        String host = VpnHostPolicy.normalize(array.optString(i));
+                        if (!host.isEmpty()) values.add(host);
+                    }
+                    if (!values.isEmpty()) HOSTS.put(id, values);
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    private static void saveHostsLocked() {
+        try {
+            org.json.JSONObject root = new org.json.JSONObject();
+            for (Map.Entry<String, LinkedHashSet<String>> e : HOSTS.entrySet()) {
+                org.json.JSONArray array = new org.json.JSONArray();
+                for (String host : e.getValue()) array.put(host);
+                root.put(e.getKey(), array);
+            }
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_HOSTS, root.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+}
