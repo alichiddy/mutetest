@@ -70,6 +70,7 @@ final class VpnTabs {
     private static int helperVpn = -1;
     private static boolean asking;
     private static long lastHelperAskAt;
+    private static int bindGeneration;
     private static boolean applied;
     private static boolean proxyPending;
     private static long proxyGeneration;
@@ -245,6 +246,7 @@ final class VpnTabs {
         connection = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder binder) {
                 if (connection != this) return;
+                bindGeneration++;
                 helper = new Messenger(binder);
                 askHelper();
             }
@@ -262,7 +264,14 @@ final class VpnTabs {
             boolean ok = app.bindService(new android.content.Intent().setComponent(
                 new ComponentName(HELPER_PACKAGE, HELPER_SERVICE)), connection, Context.BIND_AUTO_CREATE);
             if (!ok) helperFailed("Could not start A B VPN Helper. Traffic remains on the VPN.");
-            else setStatus("Connecting to A B VPN Helper…");
+            else {
+                final int generation = ++bindGeneration;
+                setStatus("Connecting to A B VPN Helper…");
+                UI.postDelayed(() -> {
+                    if (connection != null && helper == null && generation == bindGeneration)
+                        helperFailed("A B VPN Helper did not start. Open the helper app once; traffic remains on the VPN.");
+                }, 10000L);
+            }
         } catch (Throwable e) {
             helperFailed("Could not connect to A B VPN Helper. Traffic remains on the VPN.");
         }
@@ -340,6 +349,14 @@ final class VpnTabs {
                 appliedSignature = sig;
                 setStatus(statusFor(plan));
             });
+            UI.postDelayed(() -> {
+                if (generation == proxyGeneration && proxyPending) {
+                    proxyPending = false;
+                    pendingSignature = "";
+                    clearProxy();
+                    setStatus("WebView did not confirm the Local proxy. Traffic remains on the VPN.");
+                }
+            }, 8000L);
         } catch (Throwable e) {
             proxyPending = false;
             pendingSignature = "";
