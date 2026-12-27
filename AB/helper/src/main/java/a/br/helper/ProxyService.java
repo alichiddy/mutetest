@@ -20,7 +20,7 @@ public final class ProxyService extends Service {
     static final int VERSION = 1;
     static final int MSG_INFO = 1;
     static final int MSG_INFO_REPLY = 2;
-    private static final int PORT = 38517;
+    private static final int PORT = 0; // let Android assign an ephemeral loopback port
     private static final long LINGER_MS = 15000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Socks SOCKS = new Socks();
