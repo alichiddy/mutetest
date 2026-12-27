@@ -1,0 +1,56 @@
+name: Validate A B pull requests
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'AB/**'
+      - '.github/workflows/a-b.yml'
+      - '.github/workflows/a-b-pr.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build and test signed release
+        working-directory: AB
+        run: gradle --no-daemon clean test assembleRelease
+      - name: Verify browser APK
+        run: |
+          set -euo pipefail
+          APK="AB/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" | grep -F "package: name='a.br'"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest debuggable "$APK" | grep -qx false
+      - name: Verify helper APK
+        run: |
+          set -euo pipefail
+          APK="AB/helper/build/outputs/apk/release/helper-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" | grep -F "package: name='a.br.helper'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: A-B-PR-APK
+          path: |
+            AB/app/build/outputs/apk/release/app-release.apk
+            AB/helper/build/outputs/apk/release/helper-release.apk
+          if-no-files-found: error
+          compression-level: 0
