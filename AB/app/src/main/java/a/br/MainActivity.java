@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private final java.util.ArrayList<HistoryEntry> history = new java.util.ArrayList<>();
     private int selectedTab = 0;
     private String lastVpnStatus = "";
+    private VpnTabs.Source vpnSource;
     private static final int REQUEST_INSTALL_HELPER = 7102;
     private static final String PREFS = "ab_browser_state";
     private static final String KEY_TABS = "tabs";
@@ -113,7 +114,7 @@ public class MainActivity extends Activity {
             selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
             showSelectedTab();
         }
-        VpnTabs.init(this, new VpnTabs.Source() {
+        vpnSource = new VpnTabs.Source() {
             @Override public VpnTabs.Snapshot snapshot() { return buildVpnSnapshot(); }
             @Override public void onVpnStatus(String message) {
                 if (!message.equals(lastVpnStatus) && !isFinishing()) {
@@ -122,7 +123,8 @@ public class MainActivity extends Activity {
                     toast(message);
                 }
             }
-        });
+        };
+        VpnTabs.init(this, vpnSource);
         for (Tab t : tabs) VpnTabs.learn(t.id, Uri.parse(t.url).getHost());
         VpnTabs.sync();
         String incomingUrl = getIncomingWebUrl(getIntent());
@@ -756,6 +758,7 @@ public class MainActivity extends Activity {
         persistState();
         for(String id:sessions.keySet())discard(id);
         for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
+        if(isFinishing()&&vpnSource!=null)VpnTabs.release(vpnSource);
         web=null;super.onDestroy();
     }
 }
