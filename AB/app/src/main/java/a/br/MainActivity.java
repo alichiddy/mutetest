@@ -176,8 +176,9 @@ public class MainActivity extends Activity {
         String[] methods={
             "1. Open notification page in Chrome",
             "2. Try Chrome-installed PWA",
-            "3. Keep using A B WebView",
-            "4. Native Firebase push integration"
+            "3. Check Trusted Web Activity verification",
+            "4. Keep using A B WebView",
+            "5. Native Firebase push integration"
         };
         new android.app.AlertDialog.Builder(this)
             .setTitle("Notification methods")
@@ -191,6 +192,12 @@ public class MainActivity extends Activity {
                         .setPositiveButton("Open Chrome",(d,w)->openInChrome("https://sahaifalnoor.com/#bell"))
                         .setNegativeButton("Cancel",null).show();
                 }else if(which==2){
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("Trusted Web Activity check")
+                        .setMessage("A Trusted Web Activity can use Chrome's PWA and push infrastructure while appearing app-like. The website must publish a Digital Asset Links file that explicitly authorizes this app's package name and signing-certificate fingerprint. Open that verification file to inspect whether the site owner has configured it. If it is missing or does not list this app, TWA cannot be enabled from the browser alone.")
+                        .setPositiveButton("Open verification file",(d,w)->openInChrome("https://sahaifalnoor.com/.well-known/assetlinks.json"))
+                        .setNegativeButton("Cancel",null).show();
+                }else if(which==3){
                     new android.app.AlertDialog.Builder(this)
                         .setTitle("A B WebView")
                         .setMessage("Normal browsing remains available here, but Android WebView does not provide the standard Web Push API needed for background PWA notifications. Changing notification permission alone cannot add that capability.")
