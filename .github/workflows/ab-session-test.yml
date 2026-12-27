@@ -40,8 +40,14 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -E "package: name='a.br.sessiontest'|application-label:'A B Session Test'"
           if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -q "application-debuggable"; then exit 1; fi
-      - name: Create source ZIP
-        run: zip -qr "$RUNNER_TEMP/AB-SessionTest-source.zip" AB-SessionTest
+      - name: Create reproducible source ZIP with existing signing identity
+        run: |
+          mkdir -p "$RUNNER_TEMP/AB-SessionTest-source/AB/signing"
+          cp -R AB-SessionTest "$RUNNER_TEMP/AB-SessionTest-source/"
+          cp AB/signing.properties "$RUNNER_TEMP/AB-SessionTest-source/AB/signing.properties"
+          cp AB/signing/ab-release.jks "$RUNNER_TEMP/AB-SessionTest-source/AB/signing/ab-release.jks"
+          cd "$RUNNER_TEMP/AB-SessionTest-source"
+          zip -qr "$RUNNER_TEMP/AB-SessionTest-source.zip" AB-SessionTest AB
       - uses: actions/upload-artifact@v4
         with:
           name: A-B-SessionTest-Release-APK
