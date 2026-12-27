@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
+import android.os.SystemClock;
 
 import androidx.webkit.ProxyConfig;
 import androidx.webkit.ProxyController;
@@ -68,6 +69,7 @@ final class VpnTabs {
     private static int helperPort;
     private static int helperVpn = -1;
     private static boolean asking;
+    private static long lastHelperAskAt;
     private static boolean applied;
     private static boolean proxyPending;
     private static long proxyGeneration;
@@ -268,6 +270,9 @@ final class VpnTabs {
 
     private static void askHelper() {
         if (helper == null || asking) return;
+        long now = SystemClock.elapsedRealtime();
+        if (lastHelperAskAt != 0 && now - lastHelperAskAt < 15000L) return;
+        lastHelperAskAt = now;
         asking = true;
         if (replies == null) {
             replies = new Messenger(new Handler(Looper.getMainLooper(), msg -> {
@@ -389,6 +394,7 @@ final class VpnTabs {
         helperPort = 0;
         helperVpn = -1;
         asking = false;
+        lastHelperAskAt = 0;
         if (c != null && app != null) {
             try { app.unbindService(c); } catch (Throwable ignored) { }
         }
