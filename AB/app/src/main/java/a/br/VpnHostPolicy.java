@@ -16,7 +16,7 @@ import java.util.TreeSet;
  * Builds the safe, domain-based routing plan used by A B's per-tab VPN controls.
  *
  * AndroidX WebView proxy overrides are process-wide, not per-WebView. Therefore this
- * policy gives VPN routing priority whenever a host is used by any VPN tab. This
+ * policy gives VPN routing priority whenever a host has been learned from any VPN tab. This
  * intentionally means a shared host cannot be independently routed by two tabs.
  */
 final class VpnHostPolicy {
