@@ -21,8 +21,7 @@ import java.util.TreeSet;
  */
 final class VpnHostPolicy {
     static final int NONE = 0;
-    static final int ALL_EXCEPT_VPN = 1;
-    static final int ONLY_LOCAL = 2;
+    static final int ONLY_LOCAL = 1;
 
     static final List<String> VPN_SEEDS = Collections.unmodifiableList(Arrays.asList(
         "claude.ai", "*.claude.ai",
@@ -55,9 +54,14 @@ final class VpnHostPolicy {
 
         Set<String> local = new TreeSet<>();
         if (hostsByTab != null) {
-            for (String id : liveLocalIds == null ? Collections.<String>emptySet() : liveLocalIds) {
-                Set<String> hosts = hostsByTab.get(id);
-                if (hosts != null) for (String host : hosts) addHost(local, host);
+            if (currentLocal && currentId != null) {
+                Set<String> currentHosts = hostsByTab.get(currentId);
+                if (currentHosts != null) for (String host : currentHosts) addHost(local, host);
+            } else {
+                for (String id : liveLocalIds == null ? Collections.<String>emptySet() : liveLocalIds) {
+                    Set<String> hosts = hostsByTab.get(id);
+                    if (hosts != null) for (String host : hosts) addHost(local, host);
+                }
             }
         }
 
@@ -75,12 +79,8 @@ final class VpnHostPolicy {
             if (matchesAny(host, vpn)) conflicts.add(host);
         }
 
-        if (currentLocal && currentId != null) {
-            // Critical safety rule: never remove the current Local tab's hosts from
-            // the VPN bypass set. A VPN tab may be using the same host concurrently.
-            return new Plan(ALL_EXCEPT_VPN, new ArrayList<>(vpn), conflicts);
-        }
-
+        // Conservative allow-list: only known Local hosts can leave the VPN.
+        // Unknown hosts default to the VPN until learned, avoiding accidental leaks.
         Set<String> onlyLocal = new TreeSet<>();
         for (String host : local) {
             if (!matchesAny(host, vpn)) onlyLocal.add(host);
