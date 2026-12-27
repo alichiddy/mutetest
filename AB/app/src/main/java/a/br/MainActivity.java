@@ -546,7 +546,9 @@ public class MainActivity extends Activity {
             return;
         }
         try {
-            java.io.File apk=new java.io.File(getCacheDir(),"ab-vpn-helper.apk");
+            java.io.File helperDir=new java.io.File(getCacheDir(),"vpn-helper");
+            if(!helperDir.exists()&&!helperDir.mkdirs())throw new IOException("Cannot create helper cache folder");
+            java.io.File apk=new java.io.File(helperDir,"ab-vpn-helper.apk");
             try(InputStream in=getAssets().open("helper.apk");OutputStream out=new FileOutputStream(apk)){
                 byte[] buffer=new byte[8192];int n;
                 while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
