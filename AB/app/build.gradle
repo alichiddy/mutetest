@@ -5,9 +5,22 @@ file('../signing.properties').withInputStream { signing.load(it) }
 android {
  namespace 'a.br'
  compileSdk 35
- defaultConfig { applicationId 'a.br'; minSdk 23; targetSdk 35; versionCode 3; versionName '1.2' }
+ defaultConfig { applicationId 'a.br'; minSdk 23; targetSdk 35; versionCode 4; versionName '1.3' }
  signingConfigs { release { storeFile file('../' + signing.storeFile); storePassword signing.storePassword; keyAlias signing.keyAlias; keyPassword signing.keyPassword } }
  buildTypes { release { signingConfig signingConfigs.release; debuggable false; jniDebuggable false; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
-dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+def packageHelperApk = tasks.register('packageHelperApk', Copy) {
+    dependsOn ':helper:assembleRelease'
+    from project(':helper').layout.buildDirectory.file('outputs/apk/release/helper-release.apk')
+    into layout.projectDirectory.dir('src/main/assets')
+    rename { 'helper.apk' }
+}
+tasks.named('preBuild').configure { dependsOn packageHelperApk }
+
