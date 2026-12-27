@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     private LinearLayout addressRow, nav, toolbar, rootLayout;
     private android.widget.HorizontalScrollView tabScroll;
     private boolean standaloneMode;
+    private boolean toolbarBottom;
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     private static class Session {
         final Uri uri; final OutputStream out;
