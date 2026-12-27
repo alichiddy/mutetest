@@ -35,8 +35,8 @@ final class PwaInstaller {
             return;
         }
         web.evaluateJavascript(
-            "(function(){var m=document.querySelector('link[rel~="manifest"]');" +
-            "var i=document.querySelector('link[rel~="icon"],link[rel="shortcut icon"]');" +
+            "(function(){var m=document.querySelector('link[rel~=manifest]');" +
+            "var i=document.querySelector('link[rel=icon],link[rel=shortcut]');" +
             "return {url:location.href,title:document.title||location.hostname," +
             "manifest:m?new URL(m.href,location.href).href:''," +
             "icon:i?new URL(i.href,location.href).href:''};})()",
@@ -144,7 +144,7 @@ final class PwaInstaller {
             c.setReadTimeout(6000);
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", "A-B-Browser");
-            if (c.getContentLengthLong() > 2L * 1024 * 1024) return null;
+            if (c.getContentLength() > 2 * 1024 * 1024) return null;
             try (InputStream in = c.getInputStream()) {
                 return BitmapFactory.decodeStream(in);
             }
