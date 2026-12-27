@@ -388,7 +388,8 @@ final class VpnTabs {
     }
 
     private static void clearProxy() {
-        if (!applied && !proxyPending) return;
+        final boolean hadOverride = applied || proxyPending;
+        if (!hadOverride) return;
         final long generation = ++proxyGeneration;
         proxyPending = false;
         pendingSignature = "";
@@ -399,13 +400,33 @@ final class VpnTabs {
                     applied = false;
                     appliedSignature = "";
                 });
+                UI.postDelayed(() -> {
+                    if (generation == proxyGeneration && hadOverride && applied) {
+                        applied = false;
+                        appliedSignature = "";
+                        stopHelperNow();
+                        setStatus("WebView did not confirm proxy removal. The helper was stopped; reload the page before using Local mode again.");
+                    }
+                }, 5000L);
             } else {
                 applied = false;
                 appliedSignature = "";
+                stopHelperNow();
             }
         } catch (Throwable ignored) {
             applied = false;
             appliedSignature = "";
+            stopHelperNow();
+        }
+    }
+
+    private static void stopHelperNow() {
+        releaseHelper();
+        if (app != null) {
+            try {
+                app.stopService(new android.content.Intent().setComponent(
+                    new ComponentName(HELPER_PACKAGE, HELPER_SERVICE)));
+            } catch (Throwable ignored) { }
         }
     }
 
