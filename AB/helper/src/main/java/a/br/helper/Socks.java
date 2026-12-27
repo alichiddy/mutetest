@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLong;
 final class Socks {
     private volatile ServerSocket server;
     private volatile ExecutorService workers;
-    private final Set<Socket> live = ConcurrentHashMap.newKeySet();
+    private final Set<Socket> live = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
     private final AtomicLong served = new AtomicLong();
     private final AtomicInteger active = new AtomicInteger();
     private volatile String error = "";
