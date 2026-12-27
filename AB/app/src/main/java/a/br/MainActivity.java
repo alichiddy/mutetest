@@ -177,20 +177,23 @@ public class MainActivity extends Activity {
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
         tabScroll.addView(tabsRow); toolbar.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install"), more=btn("⋮");
-        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install,more})
+        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install"), vpnSetup=btn("VPN"), more=btn("⋮");
+        vpnSetup.setTextSize(10);
+        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install,vpnSetup,more})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
         install.setOnClickListener(v->{if(web!=null)PwaInstaller.install(this,web);});
+        vpnSetup.setOnClickListener(v->showVpnHelperInfo());
         toolbar.addView(nav);
         more.setOnClickListener(v->{
             android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
+            menu.getMenu().add("VPN / Helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
             menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
             menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
             menu.getMenu().add("Full screen mode").setOnMenuItemClickListener(item->{showFullScreenOptions();return true;});
             if(fullScreenMode!=0&&!buttonsHidden)menu.getMenu().add("Hide buttons").setOnMenuItemClickListener(item->{hideBrowserButtons();return true;});
             menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
             menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
-            menu.getMenu().add("VPN helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
+
             menu.show();
         });
         root.addView(toolbar);
