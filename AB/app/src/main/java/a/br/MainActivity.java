@@ -29,6 +29,9 @@ public class MainActivity extends Activity {
     private EditText address;
     private ProgressBar progress;
     private TextView status;
+    private LinearLayout addressRow, nav;
+    private android.widget.HorizontalScrollView tabScroll;
+    private boolean standaloneMode;
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     private static class Session {
         final Uri uri; final OutputStream out;
@@ -61,7 +64,22 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
         buildLayout();
+        if (standaloneMode) {
+            addressRow.setVisibility(View.GONE);
+            tabScroll.setVisibility(View.GONE);
+            nav.setVisibility(View.GONE);
+            progress.setVisibility(View.GONE);
+            status.setVisibility(View.GONE);
+            String pwaUrl = getIntent().getStringExtra("ab_pwa_url");
+            String pwaTitle = getIntent().getStringExtra("ab_pwa_title");
+            if (pwaTitle != null) setTitle(pwaTitle);
+            if (pwaUrl == null || !(pwaUrl.startsWith("https://") || pwaUrl.startsWith("http://")))
+                pwaUrl = "https://www.google.com/";
+            createTab(pwaUrl, true);
+            return;
+        }
         loadSavedState();
         if (tabs.isEmpty()) createTab("https://www.google.com/", true);
         else {
@@ -79,20 +97,21 @@ public class MainActivity extends Activity {
 
     private void buildLayout() {
         LinearLayout root=new LinearLayout(this); root.setOrientation(1);
-        LinearLayout addressRow=new LinearLayout(this); addressRow.setPadding(6,5,6,2);
+        addressRow=new LinearLayout(this); addressRow.setPadding(6,5,6,2);
         address=new EditText(this); address.setSingleLine(true); address.setTextSize(14);
         address.setHint("Search or enter website address"); address.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressRow.addView(address,new LinearLayout.LayoutParams(0,dp(46),1));
         Button go=btn("Go"); addressRow.addView(go,new LinearLayout.LayoutParams(dp(58),dp(46)));
         root.addView(addressRow);
-        android.widget.HorizontalScrollView tabScroll=new android.widget.HorizontalScrollView(this);
+        tabScroll=new android.widget.HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
         tabScroll.addView(tabsRow); root.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
-        LinearLayout nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓");
-        for(Button x:new Button[]{back,forward,reload,historyButton,downloads})
+        nav=new LinearLayout(this);
+        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install");
+        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
+        install.setOnClickListener(v->{if(web!=null)PwaInstaller.install(this,web);});
         root.addView(nav);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
@@ -140,6 +159,7 @@ public class MainActivity extends Activity {
     }
 
     private void persistState() {
+        if (standaloneMode) return;
         try {
             org.json.JSONArray a=new org.json.JSONArray();
             for(Tab t:tabs){
