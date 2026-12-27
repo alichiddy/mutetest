@@ -85,6 +85,8 @@ final class VpnTabs {
         sync();
     }
 
+    static boolean isRoutingActive() { return applied && helperPort > 0 && helperVpn == 0; }
+
     static boolean helperInstalled(Context context) {
         try {
             if (Build.VERSION.SDK_INT >= 33) {
