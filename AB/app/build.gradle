@@ -10,4 +10,17 @@ android {
  buildTypes { release { signingConfig signingConfigs.release; debuggable false; jniDebuggable false; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
-dependencies { implementation 'androidx.webkit:webkit:1.12.1'; testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+def packageHelperApk = tasks.register('packageHelperApk', Copy) {
+    dependsOn ':helper:assembleRelease'
+    from project(':helper').layout.buildDirectory.file('outputs/apk/release/helper-release.apk')
+    into layout.projectDirectory.dir('src/main/assets')
+    rename { 'helper.apk' }
+}
+tasks.named('preBuild').configure { dependsOn packageHelperApk }
+
