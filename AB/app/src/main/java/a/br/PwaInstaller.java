@@ -36,7 +36,7 @@ final class PwaInstaller {
         }
         web.evaluateJavascript(
             "(function(){var m=document.querySelector('link[rel~=manifest]');" +
-            "var i=document.querySelector('link[rel=icon],link[rel=shortcut]');" +
+            "var i=document.querySelector('link[rel~=icon]');" +
             "return {url:location.href,title:document.title||location.hostname," +
             "manifest:m?new URL(m.href,location.href).href:''," +
             "icon:i?new URL(i.href,location.href).href:''};})()",
@@ -59,13 +59,23 @@ final class PwaInstaller {
                                       String manifestUrl, String fallbackIconUrl) {
         String title = cleanTitle(pageTitle, Uri.parse(pageUrl).getHost());
         String iconUrl = fallbackIconUrl;
-        boolean isPwa = !manifestUrl.isEmpty();
+        boolean isPwa = !manifestUrl.isEmpty() && pageUrl.startsWith("https://");
         if (isPwa) {
             try {
                 JSONObject manifest = readJson(manifestUrl);
                 String name = manifest.optString("short_name",
                     manifest.optString("name", title));
                 title = cleanTitle(name, title);
+                String startUrl = manifest.optString("start_url", "");
+                if (!startUrl.isEmpty()) {
+                    try {
+                        String candidate = new java.net.URI(manifestUrl).resolve(startUrl).toString();
+                        Uri original = Uri.parse(pageUrl), start = Uri.parse(candidate);
+                        if (original.getScheme() != null && original.getHost() != null &&
+                            original.getScheme().equalsIgnoreCase(start.getScheme()) &&
+                            original.getHost().equalsIgnoreCase(start.getHost())) pageUrl = candidate;
+                    } catch (Exception ignored) { }
+                }
                 JSONArray icons = manifest.optJSONArray("icons");
                 String chosen = chooseIcon(icons, manifestUrl);
                 if (!chosen.isEmpty()) iconUrl = chosen;
@@ -75,10 +85,11 @@ final class PwaInstaller {
         }
 
         Bitmap bitmap = downloadIcon(iconUrl);
+        final String launchUrl = pageUrl;
         final String finalTitle = title;
         final Bitmap finalBitmap = bitmap;
         final boolean finalIsPwa = isPwa;
-        activity.runOnUiThread(() -> pin(activity, pageUrl, finalTitle, finalBitmap, finalIsPwa));
+        activity.runOnUiThread(() -> pin(activity, launchUrl, finalTitle, finalBitmap, finalIsPwa));
     }
 
     private static JSONObject readJson(String address) throws Exception {
