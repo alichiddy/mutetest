@@ -88,7 +88,9 @@ final class VpnHostPolicy {
         if (onlyLocal.isEmpty()) {
             return new Plan(NONE, Collections.emptyList(), conflicts);
         }
-        return new Plan(ONLY_LOCAL, new ArrayList<>(onlyLocal), conflicts);
+        ArrayList<String> rules = new ArrayList<>(onlyLocal);
+        if (rules.size() > 600) rules = new ArrayList<>(rules.subList(0, 600));
+        return new Plan(ONLY_LOCAL, rules, conflicts);
     }
 
     static String normalize(String host) {
