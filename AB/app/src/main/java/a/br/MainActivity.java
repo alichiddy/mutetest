@@ -512,11 +512,12 @@ public class MainActivity extends Activity {
 
     private void showVpnHelperInfo() {
         boolean installed=VpnTabs.helperInstalled(this);
-        String message="A B uses one WebView proxy for the whole app, so this is safe domain-based routing, not fully isolated per-tab networking.\n\n"+
-            "• Known domains used by Local tabs can go outside the VPN.\n"+
-            "• A domain also used by any VPN tab always stays on the VPN.\n"+
-            "• Unknown domains stay on the VPN until learned.\n\n"+
-            "To enable Local routing while your VPN is active, install A B VPN Helper, open it once, then exclude package a.br.helper from your VPN app. Keep A B (a.br) included in the VPN.\n\n"+
+        String message="A B uses one WebView proxy shared by every tab. This is best-effort domain routing, NOT true per-tab isolation or a security boundary. Android does not expose complete per-tab attribution for every background and service-worker request; a VPN tab could use a hostname already allowed for a Local tab without being recognized. For strict privacy, keep VPN ON for every tab until true isolation is implemented.\\n\\n"+
+            "• Known domains used by Local tabs may use the helper.\\n"+
+            "• A domain observed in any VPN tab always stays on the VPN.\\n"+
+            "• Unknown domains stay on the VPN until learned.\\n"+
+            "• Unobserved background/service-worker traffic cannot be guaranteed to follow the tab's toggle.\\n\\n"+
+            "To enable Local routing while your VPN is active, install A B VPN Helper, open it once, then exclude package a.br.helper from your VPN app. Keep A B (a.br) included in the VPN.\\n\\n"+
             (installed?"Helper is installed. Make sure it is excluded from your VPN app.":"Helper is not installed yet.");
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("A B VPN routing")
