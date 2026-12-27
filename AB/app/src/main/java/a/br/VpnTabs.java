@@ -217,6 +217,7 @@ final class VpnTabs {
             return;
         }
         if (helperPort > 0 && helperVpn == 0) {
+            if (!asking && SystemClock.elapsedRealtime() - lastHelperAskAt > 30000L) askHelper();
             applyPlan(lastPlan);
             return;
         }
