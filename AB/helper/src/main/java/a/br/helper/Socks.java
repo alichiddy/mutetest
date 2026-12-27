@@ -39,13 +39,14 @@ final class Socks {
                 s.setReuseAddress(true);
                 s.bind(new InetSocketAddress(loopback, 0), 64);
             }
-            server = s;
+            final ServerSocket listening = s;
+            server = listening;
             workers = Executors.newCachedThreadPool();
-            Thread accept = new Thread(() -> acceptLoop(s), "ab-helper-accept");
+            Thread accept = new Thread(() -> acceptLoop(listening), "ab-helper-accept");
             accept.setDaemon(true);
             accept.start();
             error = "";
-            return s.getLocalPort();
+            return listening.getLocalPort();
         } catch (IOException e) {
             error = "Could not open local proxy port: " + e.getMessage();
             stop();
