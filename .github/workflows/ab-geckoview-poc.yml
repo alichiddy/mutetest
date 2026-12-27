@@ -33,10 +33,12 @@ jobs:
           gradle-version: '9.3.1'
       - name: Unit tests and GeckoView debug build
         working-directory: AB-GeckoPOC
-        run: gradle --no-daemon clean :app:testDebugUnitTest :app:assembleDebug
+        run: gradle --no-daemon clean :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: A-B-GeckoView-POC-debug-arm64
-          path: AB-GeckoPOC/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            AB-GeckoPOC/app/build/outputs/apk/debug/app-debug.apk
+            AB-GeckoPOC/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           compression-level: 0
