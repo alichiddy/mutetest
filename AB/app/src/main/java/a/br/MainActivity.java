@@ -92,7 +92,18 @@ public class MainActivity extends Activity {
             selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
             showSelectedTab();
         }
+        String incomingUrl = getIncomingWebUrl(getIntent());
+        if (incomingUrl != null) createTab(incomingUrl, true);
         refreshTabs();
+    }
+
+    private String getIncomingWebUrl(android.content.Intent intent) {
+        if (intent == null || !android.content.Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+        Uri uri = intent.getData();
+        if (uri == null) return null;
+        String scheme = uri.getScheme();
+        if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) return null;
+        return uri.toString();
     }
 
     private void buildLayout() {
