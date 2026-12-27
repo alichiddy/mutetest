@@ -5,11 +5,6 @@ on:
     paths:
       - 'AB/**'
       - '.github/workflows/a-b.yml'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'AB/**'
-      - '.github/workflows/a-b.yml'
   workflow_dispatch:
 permissions:
   contents: write
