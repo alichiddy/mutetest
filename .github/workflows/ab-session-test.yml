@@ -44,7 +44,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/AB-SessionTest-source/AB/signing"
           cp -R AB-SessionTest "$RUNNER_TEMP/AB-SessionTest-source/"
-          find "$RUNNER_TEMP/AB-SessionTest-source/AB-SessionTest" -type d \\( -name build -o -name .gradle \\) -prune -exec rm -rf {} +
+          find "$RUNNER_TEMP/AB-SessionTest-source/AB-SessionTest" -type d \( -name build -o -name .gradle \) -prune -exec rm -rf {} +
           cp AB/signing.properties "$RUNNER_TEMP/AB-SessionTest-source/AB/signing.properties"
           cp AB/signing/ab-release.jks "$RUNNER_TEMP/AB-SessionTest-source/AB/signing/ab-release.jks"
           cd "$RUNNER_TEMP/AB-SessionTest-source"
