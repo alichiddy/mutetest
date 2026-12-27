@@ -483,6 +483,7 @@ public class MainActivity extends Activity {
             boolean conflict=t.local&&VpnTabs.hasConflict(t.id,snapshot);
             boolean waiting=t.local&&VpnTabs.isVpnActive()&&!VpnTabs.isRoutingActive();
             String mode=t.local?(conflict?"LOCAL ⚠ ":waiting?"LOCAL ! ":"LOCAL "):"VPN ";
+            mode += t.sharedSession ? "SH " : "SEP ";
             Button b=btn((i==selectedTab?"● ":"")+mode+label);
             b.setTextSize(10); b.setMinWidth(dp(78));
             int tint=t.local?(i==selectedTab?0xFFFFD6A8:0xFFFFE9D5):(i==selectedTab?0xFFD5E5F8:0xFFECECEC);
