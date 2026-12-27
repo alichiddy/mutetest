@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     private EditText address;
     private ProgressBar progress;
     private TextView status;
-    private LinearLayout addressRow, nav;
+    private LinearLayout addressRow, nav, toolbar, rootLayout;
     private android.widget.HorizontalScrollView tabScroll;
     private boolean standaloneMode;
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private static final String KEY_TABS = "tabs";
     private static final String KEY_SELECTED = "selected";
     private static final String KEY_HISTORY = "history";
+    private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
     private static final int MAX_TABS = 20;
     private static final int MAX_HISTORY = 300;
 
@@ -65,6 +66,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
+        toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
         buildLayout();
         if (standaloneMode) {
             addressRow.setVisibility(View.GONE);
@@ -107,23 +109,31 @@ public class MainActivity extends Activity {
     }
 
     private void buildLayout() {
-        LinearLayout root=new LinearLayout(this); root.setOrientation(1);
+        rootLayout=new LinearLayout(this); rootLayout.setOrientation(1); LinearLayout root=rootLayout;
+        toolbar=new LinearLayout(this); toolbar.setOrientation(1);
         addressRow=new LinearLayout(this); addressRow.setPadding(6,5,6,2);
         address=new EditText(this); address.setSingleLine(true); address.setTextSize(14);
         address.setHint("Search or enter website address"); address.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressRow.addView(address,new LinearLayout.LayoutParams(0,dp(46),1));
         Button go=btn("Go"); addressRow.addView(go,new LinearLayout.LayoutParams(dp(58),dp(46)));
-        root.addView(addressRow);
+        toolbar.addView(addressRow);
         tabScroll=new android.widget.HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
-        tabScroll.addView(tabsRow); root.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
+        tabScroll.addView(tabsRow); toolbar.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install");
-        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install})
+        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install"), more=btn("⋮");
+        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install,more})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
         install.setOnClickListener(v->{if(web!=null)PwaInstaller.install(this,web);});
-        root.addView(nav);
+        toolbar.addView(nav);
+        more.setOnClickListener(v->{
+            android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
+            menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
+            menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
+            menu.show();
+        });
+        root.addView(toolbar);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         tabHost=new android.widget.FrameLayout(this);
@@ -131,6 +141,7 @@ public class MainActivity extends Activity {
         status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
         status.setText("Ready"); root.addView(status);
         setContentView(root);
+        applyToolbarPosition();
         go.setOnClickListener(v->navigate(address.getText().toString()));
         address.setOnEditorActionListener((v,a,e)->{
             if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}
@@ -144,6 +155,63 @@ public class MainActivity extends Activity {
             try{startActivity(new android.content.Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));}
             catch(Exception ex){toast("Files are saved in Downloads");}
         });
+    }
+
+    private void setToolbarBottom(boolean bottom) {
+        toolbarBottom=bottom;
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_TOOLBAR_BOTTOM,bottom).apply();
+        applyToolbarPosition();
+        toast(bottom?"Toolbar moved to bottom":"Toolbar moved to top");
+    }
+
+    private void applyToolbarPosition() {
+        if(rootLayout==null||toolbar==null)return;
+        rootLayout.removeView(toolbar);
+        int statusIndex=status==null?-1:rootLayout.indexOfChild(status);
+        rootLayout.addView(toolbar,toolbarBottom&&statusIndex>=0?statusIndex:0);
+    }
+
+    private void showNotificationMethods() {
+        String[] methods={
+            "1. Open notification page in Chrome",
+            "2. Try Chrome-installed PWA",
+            "3. Keep using A B WebView",
+            "4. Native Firebase push integration"
+        };
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Notification methods")
+            .setItems(methods,(dialog,which)->{
+                if(which==0){
+                    openInChrome("https://sahaifalnoor.com/#bell");
+                }else if(which==1){
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("Chrome PWA method")
+                        .setMessage("This opens the website in Chrome. If Chrome offers Install app / Add to Home screen, install it there and allow notifications. This uses Chrome's own push support; it does not turn the A B WebView into a push-capable browser.")
+                        .setPositiveButton("Open Chrome",(d,w)->openInChrome("https://sahaifalnoor.com/#bell"))
+                        .setNegativeButton("Cancel",null).show();
+                }else if(which==2){
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("A B WebView")
+                        .setMessage("Normal browsing remains available here, but Android WebView does not provide the standard Web Push API needed for background PWA notifications. Changing notification permission alone cannot add that capability.")
+                        .setPositiveButton("OK",null).show();
+                }else{
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("Native Firebase push")
+                        .setMessage("This requires Sahaif Al Noor's website owner or backend to integrate Firebase Cloud Messaging and register this app's device token. A B Browser cannot subscribe to the site's existing Web Push service or generate notifications without that server support.")
+                        .setPositiveButton("OK",null).show();
+                }
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void openInChrome(String url) {
+        android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(url));
+        intent.setPackage("com.android.chrome");
+        try{startActivity(intent);}
+        catch(Exception e){
+            intent.setPackage(null);
+            try{startActivity(android.content.Intent.createChooser(intent,"Open website"));}
+            catch(Exception ignored){toast("No browser is available to open this page");}
+        }
     }
 
     private void loadSavedState() {
