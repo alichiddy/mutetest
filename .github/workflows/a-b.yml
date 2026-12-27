@@ -52,6 +52,18 @@ jobs:
           APP_CERT=$(apksigner verify --print-certs "AB/app/build/outputs/apk/release/app-release.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
           HELPER_CERT=$(apksigner verify --print-certs "$HELPER" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
           test -n "$APP_CERT" && test "$APP_CERT" = "$HELPER_CERT"
+      - name: Verify helper installer embedded in browser APK
+        run: |
+          set -euo pipefail
+          APK="AB/app/build/outputs/apk/release/app-release.apk"
+          EMBEDDED="$RUNNER_TEMP/embedded-helper.apk"
+          unzip -p "$APK" assets/helper.apk > "$EMBEDDED"
+          test -s "$EMBEDDED"
+          apksigner verify --verbose "$EMBEDDED"
+          aapt dump badging "$EMBEDDED" | grep -F "package: name='a.br.helper'"
+          APP_CERT=$(apksigner verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          HELPER_CERT=$(apksigner verify --print-certs "$EMBEDDED" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          test -n "$APP_CERT" && test "$APP_CERT" = "$HELPER_CERT"
       - name: Create complete source ZIP
         run: |
           set -euo pipefail
