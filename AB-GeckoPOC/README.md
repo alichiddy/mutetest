@@ -1,6 +1,6 @@
 # A B GeckoView isolation proof-of-concept
 
-This is a disposable engine test app in the separate AB-GeckoPOC project. It does not replace the current A B app or change its build toolchain.
+This is a disposable engine test app. It does not replace the current A B app or change its build toolchain.
 
 ## What it tests
 
