@@ -384,7 +384,7 @@ final class VpnTabs {
             return "Local routing active for known unique domains. " + plan.conflicts.size() +
                 " shared/VPN domain(s) stay on the VPN.";
         }
-        return "Local routing active for known domains only. Unknown domains stay on the VPN.";
+        return "Best-effort Local routing active for known domains. This is not true per-tab isolation; unknown domains stay on the VPN.";
     }
 
     private static void clearProxy() {
