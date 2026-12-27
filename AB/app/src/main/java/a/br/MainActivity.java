@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
             @Override public void onVpnStatus(String message) {
                 if (!message.equals(lastVpnStatus) && !isFinishing()) {
                     lastVpnStatus = message;
+                    refreshTabs();
                     toast(message);
                 }
             }
@@ -447,7 +448,8 @@ public class MainActivity extends Activity {
             String label=t.title==null||t.title.trim().isEmpty()?"Tab "+(i+1):t.title;
             if(label.length()>12)label=label.substring(0,11)+"…";
             boolean conflict=t.local&&VpnTabs.hasConflict(t.id,snapshot);
-            String mode=t.local?(conflict?"LOCAL ⚠ ":"LOCAL "):"VPN ";
+            boolean waiting=t.local&&VpnTabs.isVpnActive()&&!VpnTabs.isRoutingActive();
+            String mode=t.local?(conflict?"LOCAL ⚠ ":waiting?"LOCAL ! ":"LOCAL "):"VPN ";
             Button b=btn((i==selectedTab?"● ":"")+mode+label);
             b.setTextSize(10); b.setMinWidth(dp(78));
             int tint=t.local?(i==selectedTab?0xFFFFD6A8:0xFFFFE9D5):(i==selectedTab?0xFFD5E5F8:0xFFECECEC);
