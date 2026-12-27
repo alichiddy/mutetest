@@ -35,9 +35,14 @@ public class MainActivity extends Activity {
     private boolean toolbarBottom;
     private boolean keepScreenOn;
     private boolean autoScroll;
-    private int autoScrollSpeed=2;
+    private float autoScrollSpeed=0.1f;
+    private int fullScreenMode=0;
+    private boolean compactToolbar=false;
+    private static final String KEY_FULLSCREEN_MODE="fullscreen_mode";
+    private static final String KEY_COMPACT_TOOLBAR="compact_toolbar";
+    private LinearLayout mergedRow;
     private android.os.Handler scrollHandler=new android.os.Handler();
-    private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+(autoScrollSpeed*2)+")",null);scrollHandler.postDelayed(this,40);}}};
+    private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+autoScrollSpeed+")",null);scrollHandler.postDelayed(this,40);}}};
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     private static class Session {
         final Uri uri; final OutputStream out;
@@ -73,6 +78,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
+        fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
+        compactToolbar=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_COMPACT_TOOLBAR,false);
         buildLayout();
         if (standaloneMode) {
             addressRow.setVisibility(View.GONE);
@@ -159,18 +166,23 @@ public class MainActivity extends Activity {
             android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
             menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
             menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
+            menu.getMenu().add("Full screen mode").setOnMenuItemClickListener(item->{showFullScreenOptions();return true;});
+            menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
             menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
             menu.show();
         });
         root.addView(toolbar);
+        mergedRow=new LinearLayout(this); mergedRow.setOrientation(0);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         tabHost=new android.widget.FrameLayout(this);
         root.addView(tabHost,new LinearLayout.LayoutParams(-1,0,1));
         status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
-        status.setText("Ready"); root.addView(status);
+        status.setText(""); status.setVisibility(View.GONE); root.addView(status);
         setContentView(root);
+        applyCompactToolbar();
         applyToolbarPosition();
+        applyFullScreenMode();
         go.setOnClickListener(v->navigate(address.getText().toString()));
         address.setOnEditorActionListener((v,a,e)->{
             if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}
@@ -196,15 +208,54 @@ public class MainActivity extends Activity {
     }
 
     private void showScrollSpeed() {
-        final android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(9);bar.setProgress(Math.max(0,Math.min(9,autoScrollSpeed-1)));
-        new android.app.AlertDialog.Builder(this).setTitle("Auto-scroll speed: "+autoScrollSpeed)
-            .setView(bar).setPositiveButton("Save",(d,w)->{autoScrollSpeed=bar.getProgress()+1;if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}})
+        final android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(9);bar.setProgress(Math.max(0,Math.min(9,Math.round((autoScrollSpeed-0.1f)/0.2f*9))));
+        new android.app.AlertDialog.Builder(this).setTitle("Auto-scroll speed")
+            .setMessage("Ten steps from very slow (0.10) to 0.30. 0.30 is the fastest.")
+            .setView(bar).setPositiveButton("Save",(d,w)->{autoScrollSpeed=0.1f+(bar.getProgress()*0.2f/9f);if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}})
             .setNegativeButton("Cancel",null).show();
     }
 
     private void applyKeepScreenOn(){
         if(keepScreenOn)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void showFullScreenOptions(){
+        String[] modes={"Normal","Hide status bar","Hide navigation bar","Hide both bars"};
+        new android.app.AlertDialog.Builder(this).setTitle("Full screen mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{fullScreenMode=w;getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();applyFullScreenMode();d.dismiss();}).setNegativeButton("Close",null).show();
+    }
+    private void applyFullScreenMode(){
+        int flags=0;
+        if(fullScreenMode==1||fullScreenMode==3)flags|=android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN;
+        if(fullScreenMode==2||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
+        if(fullScreenMode!=0)flags|=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+    private void setCompactToolbar(boolean compact){
+        compactToolbar=compact;
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_COMPACT_TOOLBAR,compact).apply();
+        applyCompactToolbar();
+        toast(compact?"Address and navigation merged":"Address and navigation separated");
+    }
+    private void applyCompactToolbar(){
+        if(toolbar==null||addressRow==null||nav==null||mergedRow==null)return;
+        if(compactToolbar){
+            toolbar.removeView(addressRow);toolbar.removeView(nav);
+            mergedRow.removeAllViews();
+            mergedRow.addView(addressRow,new LinearLayout.LayoutParams(0,dp(46),1));
+            mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(270),dp(46)));
+            int tabIndex=toolbar.indexOfChild(tabScroll);
+            toolbar.addView(mergedRow,Math.max(0,tabIndex));
+            for(int i=0;i<nav.getChildCount();i++){
+                View v=nav.getChildAt(i);
+                v.setLayoutParams(new LinearLayout.LayoutParams(0,dp(46),1));
+            }
+        }else{
+            toolbar.removeView(mergedRow);
+            if(addressRow.getParent()!=toolbar)toolbar.addView(addressRow,0);
+            if(nav.getParent()!=toolbar)toolbar.addView(nav,toolbar.indexOfChild(tabScroll)+1);
+            for(int i=0;i<nav.getChildCount();i++)nav.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(40),1));
+        }
     }
 
     private void setToolbarBottom(boolean bottom) {
@@ -217,8 +268,8 @@ public class MainActivity extends Activity {
     private void applyToolbarPosition() {
         if(rootLayout==null||toolbar==null)return;
         rootLayout.removeView(toolbar);
-        int statusIndex=status==null?-1:rootLayout.indexOfChild(status);
-        rootLayout.addView(toolbar,toolbarBottom&&statusIndex>=0?statusIndex:0);
+        int hostIndex=rootLayout.indexOfChild(tabHost);
+        rootLayout.addView(toolbar,toolbarBottom&&hostIndex>=0?hostIndex:0);
     }
 
     private void showNotificationMethods() {
@@ -437,7 +488,7 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v,String url){
                 Tab tab=findTab(v);
                 if(tab!=null){tab.url=url;String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);}
-                if(v==web){address.setText(url);status.setText("Loaded");refreshTabs();}
+                if(v==web){address.setText(url);refreshTabs();}
                 persistState();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
@@ -455,7 +506,7 @@ public class MainActivity extends Activity {
                 receive(msg.getData());
             });
                     installBlobHook();
-        }else status.setText("Update Android System WebView to enable Blob downloads");
+        }
     }
 
     private void installBlobHook(){
@@ -484,7 +535,7 @@ public class MainActivity extends Activity {
                 String name=safe(j.optString("name","download")),mime=j.optString("mime","application/octet-stream");
                 if(mime.length()>150||mime.contains("\n"))mime="application/octet-stream";
                 Uri uri=createTarget(name,mime);if(uri==null)throw new IOException("Cannot create download file");OutputStream out="file".equals(uri.getScheme())?new FileOutputStream(new File(uri.getPath())):getContentResolver().openOutputStream(uri,"w");
-                if(out==null)throw new IOException("Cannot open destination");sessions.put(id,new Session(uri,out));status.setText("Receiving "+name+"…");
+                if(out==null)throw new IOException("Cannot open destination");sessions.put(id,new Session(uri,out));
             }else if("chunk".equals(type)){
                 Session x=sessions.get(id);if(x==null)return;String data=j.optString("data","");
                 if(data.length()>70000)throw new IllegalArgumentException("Chunk too large");
@@ -492,9 +543,9 @@ public class MainActivity extends Activity {
             }else if("finish".equals(type)){
                 Session x=sessions.remove(id);if(x==null)return;x.out.flush();x.out.close();
                 if(Build.VERSION.SDK_INT>=29){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(x.uri,v,null,null);}
-                status.setText("Blob download saved");toast("Download saved");
+                toast("Download saved");
             }else if("error".equals(type))discard(id);
-        }catch(Exception e){status.setText("Download error: "+e.getMessage());}
+        }catch(Exception e){toast("Download error: "+e.getMessage());}
     }
 
     private Uri createTarget(String name,String mime)throws Exception{
