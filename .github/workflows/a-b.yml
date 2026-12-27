@@ -106,5 +106,5 @@ jobs:
             gh release create a-b --title "A B releases" --notes "Signed A B Android browser APK and matching source ZIP." -R "$GITHUB_REPOSITORY"
           fi
           gh release upload a-b \
-            "AB/app/build/outputs/apk/release/app-release.apk#A-B.apk" \
-            "$RUNNER_TEMP/AB-source.zip#A-B-source.zip" --clobber -R "$GITHUB_REPOSITORY"
+            "AB/app/build/outputs/apk/release/app-release.apk#app-release.apk" \
+            "$RUNNER_TEMP/AB-source.zip#AB-source.zip" --clobber -R "$GITHUB_REPOSITORY"
