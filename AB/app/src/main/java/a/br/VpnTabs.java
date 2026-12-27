@@ -395,13 +395,16 @@ final class VpnTabs {
         pendingSignature = "";
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                final boolean[] confirmed = {false};
                 ProxyController.getInstance().clearProxyOverride(MAIN_EXECUTOR, () -> {
                     if (generation != proxyGeneration) return;
+                    confirmed[0] = true;
                     applied = false;
                     appliedSignature = "";
                 });
                 UI.postDelayed(() -> {
-                    if (generation == proxyGeneration && hadOverride && applied) {
+                    if (generation == proxyGeneration && hadOverride && !confirmed[0]) {
+                        proxyGeneration++;
                         applied = false;
                         appliedSignature = "";
                         stopHelperNow();
