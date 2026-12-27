@@ -49,6 +49,9 @@ jobs:
           test -s "$HELPER"
           apksigner verify --verbose --print-certs "$HELPER"
           aapt dump badging "$HELPER" | grep -F "package: name='a.br.helper'"
+          APP_CERT=$(apksigner verify --print-certs "AB/app/build/outputs/apk/release/app-release.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          HELPER_CERT=$(apksigner verify --print-certs "$HELPER" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          test -n "$APP_CERT" && test "$APP_CERT" = "$HELPER_CERT"
       - name: Create complete source ZIP
         run: |
           set -euo pipefail
