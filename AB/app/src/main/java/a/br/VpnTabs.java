@@ -69,6 +69,9 @@ final class VpnTabs {
     private static int helperVpn = -1;
     private static boolean asking;
     private static boolean applied;
+    private static boolean proxyPending;
+    private static long proxyGeneration;
+    private static String pendingSignature = "";
     private static String appliedSignature = "";
     private static String lastStatus = "";
     private static VpnHostPolicy.Plan lastPlan =
@@ -313,6 +316,10 @@ final class VpnTabs {
             setStatus(statusFor(plan));
             return;
         }
+        if (proxyPending && sig.equals(pendingSignature)) return;
+        final long generation = ++proxyGeneration;
+        proxyPending = true;
+        pendingSignature = sig;
         try {
             ProxyConfig.Builder builder = new ProxyConfig.Builder();
             builder.addProxyRule("socks5://127.0.0.1:" + helperPort);
@@ -320,11 +327,16 @@ final class VpnTabs {
             // Reverse bypass means ONLY the known Local host allow-list uses the helper.
             builder.setReverseBypassEnabled(true);
             ProxyController.getInstance().setProxyOverride(builder.build(), MAIN_EXECUTOR, () -> {
+                if (generation != proxyGeneration) return;
+                proxyPending = false;
+                pendingSignature = "";
                 applied = true;
                 appliedSignature = sig;
                 setStatus(statusFor(plan));
             });
         } catch (Throwable e) {
+            proxyPending = false;
+            pendingSignature = "";
             clearProxy();
             setStatus("WebView rejected the Local proxy. Traffic remains on the VPN.");
         }
@@ -339,10 +351,14 @@ final class VpnTabs {
     }
 
     private static void clearProxy() {
-        if (!applied) return;
+        if (!applied && !proxyPending) return;
+        final long generation = ++proxyGeneration;
+        proxyPending = false;
+        pendingSignature = "";
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
                 ProxyController.getInstance().clearProxyOverride(MAIN_EXECUTOR, () -> {
+                    if (generation != proxyGeneration) return;
                     applied = false;
                     appliedSignature = "";
                 });
