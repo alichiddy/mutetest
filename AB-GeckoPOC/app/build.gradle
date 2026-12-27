@@ -2,7 +2,11 @@ plugins { id 'com.android.application' }
 
 android {
     namespace 'a.br.geckopoc'
-    compileSdk 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 0
+        }
+    }
     defaultConfig {
         applicationId 'a.br.geckopoc'
         minSdk 26
