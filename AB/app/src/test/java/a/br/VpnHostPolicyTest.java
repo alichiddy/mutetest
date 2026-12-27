@@ -75,4 +75,23 @@ public class VpnHostPolicyTest {
         assertFalse(p.rules.contains("claude.ai"));
         assertTrue(p.rules.contains("local.test"));
     }
+    @Test public void selectedLocalTabDoesNotBorrowOtherLocalTabsHosts() {
+        Map<String, Set<String>> h = hosts(
+            "local-one", new String[]{"one-local.test"},
+            "local-two", new String[]{"two-local.test"}
+        );
+        Set<String> localIds = new HashSet<>(Arrays.asList("local-one", "local-two"));
+        Set<String> live = new HashSet<>(localIds);
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("local-one", true, localIds, live, h);
+        assertTrue(p.rules.contains("one-local.test"));
+        assertFalse(p.rules.contains("two-local.test"));
+    }
+
+    @Test public void unknownLocalHostsAreNotAddedToProxyAllowList() {
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("local", true,
+            Collections.singleton("local"), Collections.singleton("local"), Collections.emptyMap());
+        assertEquals(VpnHostPolicy.NONE, p.mode);
+        assertTrue(p.rules.isEmpty());
+    }
+
 }
