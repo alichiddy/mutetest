@@ -351,8 +351,6 @@ final class VpnTabs {
             });
             UI.postDelayed(() -> {
                 if (generation == proxyGeneration && proxyPending) {
-                    proxyPending = false;
-                    pendingSignature = "";
                     clearProxy();
                     setStatus("WebView did not confirm the Local proxy. Traffic remains on the VPN.");
                 }
