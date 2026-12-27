@@ -41,6 +41,8 @@ public class MainActivity extends Activity {
     private static final String KEY_FULLSCREEN_MODE="fullscreen_mode";
     private static final String KEY_COMPACT_TOOLBAR="compact_toolbar";
     private LinearLayout mergedRow;
+    private Button controlsToggle;
+    private boolean buttonsHidden=false;
     private android.os.Handler scrollHandler=new android.os.Handler();
     private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+autoScrollSpeed+")",null);scrollHandler.postDelayed(this,40);}}};
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
@@ -167,6 +169,7 @@ public class MainActivity extends Activity {
             menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
             menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
             menu.getMenu().add("Full screen mode").setOnMenuItemClickListener(item->{showFullScreenOptions();return true;});
+            if(fullScreenMode!=0&&!buttonsHidden)menu.getMenu().add("Hide buttons").setOnMenuItemClickListener(item->{hideBrowserButtons();return true;});
             menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
             menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
             menu.show();
@@ -177,6 +180,14 @@ public class MainActivity extends Activity {
         progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         tabHost=new android.widget.FrameLayout(this);
         root.addView(tabHost,new LinearLayout.LayoutParams(-1,0,1));
+        controlsToggle=btn("☰");
+        controlsToggle.setTextSize(20);
+        controlsToggle.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xDD263238));
+        controlsToggle.setTextColor(0xFFFFFFFF);
+        android.widget.FrameLayout.LayoutParams toggleParams=new android.widget.FrameLayout.LayoutParams(dp(48),dp(48),android.view.Gravity.BOTTOM|android.view.Gravity.END);
+        toggleParams.setMargins(0,0,dp(16),dp(16));
+        tabHost.addView(controlsToggle,toggleParams);
+        controlsToggle.setOnClickListener(v->showBrowserButtons());
         status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
         status.setText(""); status.setVisibility(View.GONE); root.addView(status);
         setContentView(root);
@@ -208,10 +219,10 @@ public class MainActivity extends Activity {
     }
 
     private void showScrollSpeed() {
-        final android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(9);bar.setProgress(Math.max(0,Math.min(9,Math.round((autoScrollSpeed-0.1f)/0.2f*9))));
+        final android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(9);bar.setProgress(Math.max(0,Math.min(9,Math.round(autoScrollSpeed-1.5f))));
         new android.app.AlertDialog.Builder(this).setTitle("Auto-scroll speed")
-            .setMessage("Ten steps from very slow (0.10) to 0.30. 0.30 is the fastest.")
-            .setView(bar).setPositiveButton("Save",(d,w)->{autoScrollSpeed=0.1f+(bar.getProgress()*0.2f/9f);if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}})
+            .setMessage("Ten steps: 1.5, 2.5, 3.5 … 10.5. 1.5 is the slowest.")
+            .setView(bar).setPositiveButton("Save",(d,w)->{autoScrollSpeed=1.5f+bar.getProgress();if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}})
             .setNegativeButton("Cancel",null).show();
     }
 
@@ -221,16 +232,26 @@ public class MainActivity extends Activity {
     }
 
     private void showFullScreenOptions(){
-        String[] modes={"Normal","Hide status bar","Hide navigation bar","Hide both bars"};
-        new android.app.AlertDialog.Builder(this).setTitle("Full screen mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{fullScreenMode=w;getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();applyFullScreenMode();d.dismiss();}).setNegativeButton("Close",null).show();
+        String[] modes={"Normal","Page behind status bar","Page behind navigation bar","Page behind both bars"};
+        new android.app.AlertDialog.Builder(this).setTitle("Full screen page mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{fullScreenMode=w;buttonsHidden=false;getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();applyFullScreenMode();d.dismiss();}).setNegativeButton("Close",null).show();
     }
     private void applyFullScreenMode(){
         int flags=0;
-        if(fullScreenMode==1||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_FULLSCREEN;
-        if(fullScreenMode==2||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
-        if(fullScreenMode!=0)flags|=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        if(fullScreenMode!=0){
+            flags|=View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            if(fullScreenMode==1||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+            if(fullScreenMode==2||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            flags|=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            if(Build.VERSION.SDK_INT>=21){getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);}
+        }else{
+            if(Build.VERSION.SDK_INT>=21){getWindow().setStatusBarColor(0xFF000000);getWindow().setNavigationBarColor(0xFF000000);}
+        }
         getWindow().getDecorView().setSystemUiVisibility(flags);
+        if(toolbar!=null){toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);progress.setVisibility(buttonsHidden?View.GONE:progress.getVisibility());}
+        if(controlsToggle!=null)controlsToggle.setVisibility(fullScreenMode!=0&&buttonsHidden?View.VISIBLE:View.GONE);
     }
+    private void hideBrowserButtons(){buttonsHidden=true;toolbar.setVisibility(View.GONE);progress.setVisibility(View.GONE);controlsToggle.setVisibility(View.VISIBLE);}
+    private void showBrowserButtons(){buttonsHidden=false;toolbar.setVisibility(View.VISIBLE);controlsToggle.setVisibility(View.GONE);applyToolbarPosition();}
     private void setCompactToolbar(boolean compact){
         compactToolbar=compact;
         getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_COMPACT_TOOLBAR,compact).apply();
@@ -268,8 +289,8 @@ public class MainActivity extends Activity {
     private void applyToolbarPosition() {
         if(rootLayout==null||toolbar==null)return;
         rootLayout.removeView(toolbar);
-        int hostIndex=rootLayout.indexOfChild(tabHost);
-        rootLayout.addView(toolbar,toolbarBottom&&hostIndex>=0?hostIndex:0);
+        if(toolbarBottom)rootLayout.addView(toolbar,rootLayout.getChildCount());
+        else rootLayout.addView(toolbar,0);
     }
 
     private void showNotificationMethods() {
