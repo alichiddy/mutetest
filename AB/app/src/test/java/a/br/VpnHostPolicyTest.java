@@ -1,0 +1,77 @@
+package a.br;
+
+import org.junit.Test;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import static org.junit.Assert.*;
+
+public class VpnHostPolicyTest {
+    private Map<String, Set<String>> hosts(Object... pairs) {
+        Map<String, Set<String>> out = new HashMap<>();
+        for (int i=0;i<pairs.length;i+=2) {
+            out.put((String)pairs[i], new HashSet<>(Arrays.asList((String[])pairs[i+1])));
+        }
+        return out;
+    }
+
+    @Test public void sharedHostAlwaysStaysOnVpnWhenLocalTabSelected() {
+        Map<String, Set<String>> h = hosts(
+            "vpn", new String[]{"example.com"},
+            "local", new String[]{"example.com", "local-only.test"}
+        );
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("local", true,
+            Collections.singleton("local"), Collections.singleton("local"), h);
+        assertEquals(VpnHostPolicy.ALL_EXCEPT_VPN, p.mode);
+        assertTrue(p.rules.contains("example.com"));
+        assertTrue(p.conflicts.contains("example.com"));
+    }
+
+    @Test public void sharedHostIsNotProxiedWhenVpnTabSelected() {
+        Map<String, Set<String>> h = hosts(
+            "vpn", new String[]{"example.com"},
+            "local", new String[]{"example.com", "local-only.test"}
+        );
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("vpn", false,
+            Collections.singleton("local"), Collections.singleton("local"), h);
+        assertEquals(VpnHostPolicy.ONLY_LOCAL, p.mode);
+        assertFalse(p.rules.contains("example.com"));
+        assertTrue(p.rules.contains("local-only.test"));
+        assertTrue(p.conflicts.contains("example.com"));
+    }
+
+    @Test public void claudeSeedAndSubdomainsStayOnVpn() {
+        Map<String, Set<String>> h = hosts(
+            "local", new String[]{"claude.ai", "chat.claude.ai", "ordinary.test"}
+        );
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("vpn", false,
+            Collections.singleton("local"), Collections.singleton("local"), h);
+        assertEquals(Collections.singletonList("ordinary.test"), p.rules);
+        assertTrue(p.conflicts.contains("claude.ai"));
+        assertTrue(p.conflicts.contains("chat.claude.ai"));
+    }
+
+    @Test public void noLocalTabsMeansNoProxy() {
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("vpn", false,
+            Collections.emptySet(), Collections.emptySet(), Collections.emptyMap());
+        assertEquals(VpnHostPolicy.NONE, p.mode);
+        assertFalse(p.needsProxy());
+    }
+
+    @Test public void localTabSelectedUsesVpnHostsFromEveryVpnTab() {
+        Map<String, Set<String>> h = hosts(
+            "vpn-one", new String[]{"one.test"},
+            "vpn-two", new String[]{"two.test"},
+            "local", new String[]{"local.test"}
+        );
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("local", true,
+            Collections.singleton("local"), Collections.singleton("local"), h);
+        assertTrue(p.rules.contains("one.test"));
+        assertTrue(p.rules.contains("two.test"));
+        assertTrue(p.rules.contains("claude.ai"));
+        assertFalse(p.rules.contains("local.test"));
+    }
+}
