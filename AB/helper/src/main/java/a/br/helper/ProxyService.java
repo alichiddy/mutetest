@@ -21,7 +21,7 @@ public final class ProxyService extends Service {
     static final int MSG_INFO = 1;
     static final int MSG_INFO_REPLY = 2;
     private static final int PORT = 0; // let Android assign an ephemeral loopback port
-    private static final long LINGER_MS = 15000L;
+    private static final long LINGER_MS = 1000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Socks SOCKS = new Socks();
     private static final Runnable STOP = () -> SOCKS.stop();
@@ -64,7 +64,7 @@ public final class ProxyService extends Service {
 
     @Override public void onDestroy() {
         MAIN.removeCallbacks(STOP);
-        MAIN.postDelayed(STOP, 1000L);
+        SOCKS.stop();
         super.onDestroy();
     }
 
