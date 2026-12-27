@@ -91,6 +91,21 @@ final class VpnTabs {
         sync();
     }
 
+    static void release(Source owner) {
+        if (source != owner) return;
+        source = null;
+        UI.removeCallbacks(syncTask);
+        clearProxy();
+        releaseHelper();
+        if (networkCallback != null && app != null) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(networkCallback);
+            } catch (Throwable ignored) { }
+            networkCallback = null;
+        }
+    }
+
     static boolean isRoutingActive() { return applied && helperPort > 0 && helperVpn == 0; }
     static boolean isVpnActive() { return app != null && vpnActive(); }
 
