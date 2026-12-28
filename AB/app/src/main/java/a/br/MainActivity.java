@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private boolean toolbarBottom;
     private boolean keepScreenOn;
     private boolean autoScroll;
+    private boolean autoScrollReverse;
     private float autoScrollSpeed=1.5f;
     private int fullScreenMode=0;
     private boolean compactToolbar=false;
@@ -46,8 +47,40 @@ public class MainActivity extends Activity {
     private LinearLayout mergedRow;
     private Button controlsToggle;
     private boolean buttonsHidden=false;
+    private static final int REQUEST_FILE_CHOOSER=7103;
+    private android.webkit.ValueCallback<Uri[]> pendingFileCallback;
+    private Uri pendingCameraUri;
+    private File pendingCameraFile;
+    private android.webkit.PermissionRequest pendingWebPermissionRequest;
+    private String[] pendingRuntimePermissions;
+    private android.webkit.GeolocationPermissions.Callback pendingGeoCallback;
+    private String pendingGeoOrigin;
+    private static final int REQUEST_WEB_LOCATION_PERMISSION=7105;
+    private static final int REQUEST_WEB_MEDIA_PERMISSION=7104;
+    private View fullscreenCustomView;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private FrameLayout fullscreenContainer;
+    private TextView floatingClock;
+    private final android.app.AlertDialog[] menuDialogHolder=new android.app.AlertDialog[1];
+    private final android.os.Handler clockHandler=new android.os.Handler();
+    private final Runnable clockTick=new Runnable(){@Override public void run(){updateFloatingClock();clockHandler.postDelayed(this,1000);}};
+    private int navigationWidthDp=180;
+    private int textZoom=100;
+    private static final String KEY_TEXT_ZOOM="text_zoom_percent";
+    private static final String KEY_CLOCK_VISIBLE="floating_clock_visible";
+    private static final String KEY_CLOCK_X="floating_clock_x";
+    private static final String KEY_CLOCK_Y="floating_clock_y";
+    private static final String KEY_TOGGLE_X="floating_toggle_x";
+    private static final String KEY_TOGGLE_Y="floating_toggle_y";
+    private static final String KEY_NAV_WIDTH="navigation_width_dp";
     private android.os.Handler scrollHandler=new android.os.Handler();
-    private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+autoScrollSpeed+")",null);scrollHandler.postDelayed(this,40);}}};
+    private final Runnable scrollTask=new Runnable(){@Override public void run(){
+        if(autoScroll&&web!=null){
+            float delta=autoScrollReverse?-autoScrollSpeed:autoScrollSpeed;
+            String js="(function(d){function find(e){while(e&&e!==document.body&&e!==document.documentElement){if(e.scrollHeight>e.clientHeight+1){var o=getComputedStyle(e).overflowY;if(o===\u0027auto\u0027||o===\u0027scroll\u0027)return e;}e=e.parentElement;}return null;}var e=find(document.elementFromPoint(innerWidth/2,innerHeight/2))||find(document.activeElement);if(e)e.scrollBy({top:d,left:0,behavior:\u0027auto\u0027});else{var r=document.scrollingElement||document.documentElement||document.body;if(r)r.scrollTop+=d;}})("+delta+");";
+            web.evaluateJavascript(js,null);scrollHandler.postDelayed(this,40);
+        }
+    }};
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     private static class Session {
         final Uri uri; final OutputStream out;
@@ -58,6 +91,7 @@ public class MainActivity extends Activity {
     private android.widget.LinearLayout tabsRow;
     private final java.util.ArrayList<Tab> tabs = new java.util.ArrayList<>();
     private final java.util.ArrayList<HistoryEntry> history = new java.util.ArrayList<>();
+    private final java.util.ArrayList<HistoryEntry> bookmarks = new java.util.ArrayList<>();
     private int selectedTab = 0;
     private String lastVpnStatus = "";
     private VpnTabs.Source vpnSource;
@@ -66,6 +100,7 @@ public class MainActivity extends Activity {
     private static final String KEY_TABS = "tabs";
     private static final String KEY_SELECTED = "selected";
     private static final String KEY_HISTORY = "history";
+    private static final String KEY_BOOKMARKS = "bookmarks";
     private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
     private static final int MAX_TABS = 20;
     private static final int MAX_HISTORY = 300;
@@ -77,6 +112,8 @@ public class MainActivity extends Activity {
         boolean sharedSession = true; // old tabs keep the existing Default profile
         String url = "https://www.google.com/";
         String title = "New tab";
+        int scrollY;
+        boolean restoreScroll;
         Tab(WebView v) { view = v; }
     }
     private static class HistoryEntry {
@@ -92,6 +129,8 @@ public class MainActivity extends Activity {
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
         fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
         compactToolbar=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_COMPACT_TOOLBAR,false);
+        navigationWidthDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_NAV_WIDTH,180);
+        textZoom=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_TEXT_ZOOM,100);
         buildLayout();
         if (standaloneMode) {
             addressRow.setVisibility(View.GONE);
@@ -168,6 +207,8 @@ public class MainActivity extends Activity {
         toolbar=new LinearLayout(this); toolbar.setOrientation(1);
         addressRow=new LinearLayout(this); addressRow.setPadding(6,5,6,2);
         address=new EditText(this); address.setSingleLine(true); address.setTextSize(14);
+        address.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        address.setSelectAllOnFocus(true);
         address.setHint("Search or enter website address"); address.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressRow.addView(address,new LinearLayout.LayoutParams(0,dp(46),1));
         Button go=btn("Go"); addressRow.addView(go,new LinearLayout.LayoutParams(dp(58),dp(46)));
@@ -177,25 +218,17 @@ public class MainActivity extends Activity {
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
         tabScroll.addView(tabsRow); toolbar.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), more=btn("⋮");
-        for(Button x:new Button[]{back,forward,reload,more})
+        android.widget.ImageButton home=iconButton(android.R.drawable.ic_menu_view,"Home");
+        android.widget.ImageButton back=iconButton(android.R.drawable.ic_media_previous,"Back");
+        android.widget.ImageButton forward=iconButton(android.R.drawable.ic_media_next,"Forward");
+        android.widget.ImageButton reload=iconButton(android.R.drawable.ic_popup_sync,"Reload");
+        android.widget.ImageButton more=iconButton(android.R.drawable.ic_menu_more,"More tools");
+        for(android.widget.ImageButton x:new android.widget.ImageButton[]{home,back,forward,reload,more})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
         toolbar.addView(nav);
-        more.setOnClickListener(v->{
-            android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
-            menu.getMenu().add("History").setOnMenuItemClickListener(item->{showHistory();return true;});
-            menu.getMenu().add("Downloads").setOnMenuItemClickListener(item->{showDownloadManager();return true;});
-            menu.getMenu().add("Install").setOnMenuItemClickListener(item->{if(web!=null)PwaInstaller.install(this,web);return true;});
-            menu.getMenu().add("VPN / Helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
-            menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
-            menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
-            menu.getMenu().add("Full screen mode").setOnMenuItemClickListener(item->{showFullScreenOptions();return true;});
-            if(fullScreenMode!=0&&!buttonsHidden)menu.getMenu().add("Hide buttons").setOnMenuItemClickListener(item->{hideBrowserButtons();return true;});
-            menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
-            menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
-            menu.show();
-        });
+        more.setOnClickListener(v->showMainMenu(more));
         root.addView(toolbar);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         mergedRow=new LinearLayout(this); mergedRow.setOrientation(0);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
@@ -208,7 +241,20 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout.LayoutParams toggleParams=new android.widget.FrameLayout.LayoutParams(dp(48),dp(48),android.view.Gravity.BOTTOM|android.view.Gravity.END);
         toggleParams.setMargins(0,0,dp(16),dp(16));
         tabHost.addView(controlsToggle,toggleParams);
-        controlsToggle.setOnClickListener(v->showBrowserButtons());
+        installMovableOverlay(controlsToggle,KEY_TOGGLE_X,KEY_TOGGLE_Y,()->showBrowserButtons(),false);
+        floatingClock=new TextView(this);
+        floatingClock.setTextSize(13);floatingClock.setTextColor(0xFFFFFFFF);
+        floatingClock.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
+        floatingClock.setPadding(dp(10),dp(6),dp(10),dp(6));
+        floatingClock.setBackground(new android.graphics.drawable.GradientDrawable(){ {setColor(0xCC202124);setCornerRadius(dp(18));setStroke(dp(1),0x66FFFFFF);} });
+        floatingClock.setElevation(dp(8));
+        android.widget.FrameLayout.LayoutParams clockParams=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.END);
+        clockParams.setMargins(0,dp(80),dp(12),0);
+        tabHost.addView(floatingClock,clockParams);
+        installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,null,true);
+        floatingClock.setVisibility(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)?View.VISIBLE:View.GONE);
+        updateFloatingClock();
+        clockHandler.post(clockTick);
         status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
         status.setText(""); status.setVisibility(View.GONE); root.addView(status);
         setContentView(root);
@@ -220,18 +266,39 @@ public class MainActivity extends Activity {
             if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}
             return false;
         });
+        home.setOnClickListener(v->{if(web!=null)web.loadUrl("https://www.google.com/");});
         back.setOnClickListener(v->{if(web!=null&&web.canGoBack())web.goBack();});
         forward.setOnClickListener(v->{if(web!=null&&web.canGoForward())web.goForward();});
         reload.setOnClickListener(v->{if(web!=null)web.reload();});
     }
 
-    private void showReadingOptions() {
-        String[] options={keepScreenOn?"Turn keep screen on OFF":"Keep screen on","Auto-scroll: "+(autoScroll?"ON":"OFF"),"Auto-scroll speed"};
-        new android.app.AlertDialog.Builder(this).setTitle("Reading options").setItems(options,(d,which)->{
-            if(which==0){keepScreenOn=!keepScreenOn;applyKeepScreenOn();showReadingOptions();}
-            else if(which==1){autoScroll=!autoScroll;if(autoScroll)scrollHandler.post(scrollTask);else scrollHandler.removeCallbacks(scrollTask);showReadingOptions();}
-            else showScrollSpeed();
-        }).setNegativeButton("Close",null).show();
+    private void showReadingOptions(){
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(20),dp(12),dp(20),dp(4));
+        TextView keep=new TextView(this);keep.setText(keepScreenOn?"Keep screen on: ON":"Keep screen on: OFF");
+        Button keepButton=btn(keep.getText().toString());
+        TextView speedLabel=new TextView(this);
+        android.widget.SeekBar speed=new android.widget.SeekBar(this);speed.setMax(100);
+        speed.setProgress(Math.max(0,Math.min(100,Math.round((autoScrollSpeed-0.5f)*10))));
+        Runnable label=()->speedLabel.setText(String.format(java.util.Locale.getDefault(),"Auto-scroll speed: %.1f px / tick",autoScrollSpeed));
+        label.run();
+        speed.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){autoScrollSpeed=0.5f+p/10f;label.run();if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}
+            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        Button startPause=btn(autoScroll?"Pause scrolling":"Start scrolling");
+        Button stop=btn("Stop scrolling");
+        Button direction=btn(autoScrollReverse?"Direction: Up":"Direction: Down");
+        direction.setOnClickListener(v->{autoScrollReverse=!autoScrollReverse;direction.setText(autoScrollReverse?"Direction: Up":"Direction: Down");});
+        keepButton.setOnClickListener(v->{keepScreenOn=!keepScreenOn;applyKeepScreenOn();keepButton.setText(keepScreenOn?"Keep screen on: ON":"Keep screen on: OFF");});
+        startPause.setOnClickListener(v->{autoScroll=!autoScroll;if(autoScroll)scrollHandler.post(scrollTask);else scrollHandler.removeCallbacks(scrollTask);startPause.setText(autoScroll?"Pause scrolling":"Start scrolling");});
+        stop.setOnClickListener(v->{autoScroll=false;scrollHandler.removeCallbacks(scrollTask);startPause.setText("Start scrolling");});
+        panel.addView(keepButton);panel.addView(direction);panel.addView(speedLabel);panel.addView(speed);
+        android.widget.LinearLayout actions=new android.widget.LinearLayout(this);actions.setOrientation(0);
+        actions.addView(startPause,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        actions.addView(stop,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        panel.addView(actions);
+        new android.app.AlertDialog.Builder(this).setTitle("Reading controls").setView(panel).setNegativeButton("Close",null).show();
     }
 
     private void showScrollSpeed() {
@@ -252,20 +319,32 @@ public class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Full screen page mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{fullScreenMode=w;buttonsHidden=false;getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();applyFullScreenMode();d.dismiss();}).setNegativeButton("Close",null).show();
     }
     private void applyFullScreenMode(){
-        int flags=0;
-        if(fullScreenMode!=0){
-            flags|=View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
-            if(fullScreenMode==1||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
-            if(fullScreenMode==2||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-            flags|=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-            if(Build.VERSION.SDK_INT>=21){getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);}
-        }else{
-            if(Build.VERSION.SDK_INT>=21){getWindow().setStatusBarColor(0xFF000000);getWindow().setNavigationBarColor(0xFF000000);}
+        if(getWindow()==null||getWindow().getDecorView()==null)return;
+        android.view.Window window=getWindow();
+        View decor=window.getDecorView();
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,fullScreenMode==0);
+        androidx.core.view.WindowInsetsControllerCompat controller=androidx.core.view.WindowCompat.getInsetsController(window,decor);
+        controller.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        int statusType=androidx.core.view.WindowInsetsCompat.Type.statusBars();
+        int navType=androidx.core.view.WindowInsetsCompat.Type.navigationBars();
+        if(Build.VERSION.SDK_INT>=21){
+            if(fullScreenMode==0){
+                window.setStatusBarColor(0xFF000000);
+                window.setNavigationBarColor(0xFF000000);
+            }else{
+                window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+                window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+            }
         }
-        getWindow().getDecorView().setSystemUiVisibility(flags);
-        if(toolbar!=null){toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);progress.setVisibility(buttonsHidden?View.GONE:progress.getVisibility());}
+        controller.show(statusType|navType);
+        if(fullScreenMode==1)controller.hide(statusType);
+        else if(fullScreenMode==2)controller.hide(navType);
+        else if(fullScreenMode==3)controller.hide(statusType|navType);
+        if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
+        if(progress!=null&&buttonsHidden)progress.setVisibility(View.GONE);
         if(controlsToggle!=null)controlsToggle.setVisibility(fullScreenMode!=0&&buttonsHidden?View.VISIBLE:View.GONE);
     }
+
     private void hideBrowserButtons(){buttonsHidden=true;toolbar.setVisibility(View.GONE);progress.setVisibility(View.GONE);controlsToggle.setVisibility(View.VISIBLE);}
     private void showBrowserButtons(){buttonsHidden=false;toolbar.setVisibility(View.VISIBLE);controlsToggle.setVisibility(View.GONE);applyToolbarPosition();}
     private void setCompactToolbar(boolean compact){
@@ -280,7 +359,7 @@ public class MainActivity extends Activity {
             toolbar.removeView(addressRow);toolbar.removeView(nav);
             mergedRow.removeAllViews();
             mergedRow.addView(addressRow,new LinearLayout.LayoutParams(0,dp(46),1));
-            mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(180),dp(46)));
+            mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(navigationWidthDp),dp(46)));
             int tabIndex=toolbar.indexOfChild(tabScroll);
             toolbar.addView(mergedRow,Math.max(0,tabIndex));
             for(int i=0;i<nav.getChildCount();i++){
@@ -372,7 +451,15 @@ public class MainActivity extends Activity {
                 t.sharedSession=o.optBoolean("sharedSession",true);
                 t.url=o.optString("url","https://www.google.com/");
                 t.title=o.optString("title","New tab");
+                t.scrollY=Math.max(0,o.optInt("scrollY",0));t.restoreScroll=t.scrollY>0;
                 tabs.add(t);
+            }
+        } catch(Exception ignored) {}
+        try {
+            org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_BOOKMARKS,"[]"));
+            for(int i=0;i<a.length();i++){
+                org.json.JSONObject o=a.optJSONObject(i);if(o==null)continue;
+                bookmarks.add(new HistoryEntry(o.optString("url",""),o.optString("title",""),o.optLong("time",0)));
             }
         } catch(Exception ignored) {}
         try {
@@ -390,10 +477,10 @@ public class MainActivity extends Activity {
         try {
             org.json.JSONArray a=new org.json.JSONArray();
             for(Tab t:tabs){
-                if(t.view!=null&&t.view.getUrl()!=null)t.url=t.view.getUrl();
+                if(t.view!=null){if(t.view.getUrl()!=null)t.url=t.view.getUrl();t.scrollY=Math.max(0,t.view.getScrollY());}
                 org.json.JSONObject o=new org.json.JSONObject();
                 o.put("id",t.id); o.put("local",t.local); o.put("sharedSession",t.sharedSession);
-                o.put("url",t.url); o.put("title",t.title); a.put(o);
+                o.put("url",t.url); o.put("title",t.title);o.put("scrollY",t.scrollY); a.put(o);
             }
             org.json.JSONArray h=new org.json.JSONArray();
             int from=Math.max(0,history.size()-MAX_HISTORY);
@@ -401,9 +488,11 @@ public class MainActivity extends Activity {
                 HistoryEntry e=history.get(i); org.json.JSONObject o=new org.json.JSONObject();
                 o.put("url",e.url); o.put("title",e.title); o.put("time",e.time); h.put(o);
             }
+            org.json.JSONArray bm=new org.json.JSONArray();
+            for(HistoryEntry e:bookmarks){org.json.JSONObject o=new org.json.JSONObject();o.put("url",e.url);o.put("title",e.title);o.put("time",e.time);bm.put(o);}
             getSharedPreferences(PREFS,MODE_PRIVATE).edit()
                 .putString(KEY_TABS,a.toString()).putInt(KEY_SELECTED,selectedTab)
-                .putString(KEY_HISTORY,h.toString()).apply();
+                .putString(KEY_HISTORY,h.toString()).putString(KEY_BOOKMARKS,bm.toString()).apply();
         } catch(Exception e) { android.util.Log.w("ABBrowser","Could not save browser state",e); }
     }
 
@@ -626,13 +715,7 @@ public class MainActivity extends Activity {
         } catch(Exception e) { toast("Could not open helper installer: "+e.getMessage()); }
     }
 
-    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data) {
-        super.onActivityResult(requestCode,resultCode,data);
-        if(requestCode==REQUEST_INSTALL_HELPER){
-            if(Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls())installHelperApk();
-            else toast("Allow A B to install unknown apps, then choose Install helper again.");
-        }
-    }
+    // File chooser and helper-install results are handled by the shared onActivityResult above.
 
     private void closeTab(int index) {
         if(index<0||index>=tabs.size())return;
@@ -646,6 +729,43 @@ public class MainActivity extends Activity {
             showSelectedTab();
         }
         persistState();
+    }
+
+
+    private void addBookmark(){
+        if(web==null||web.getUrl()==null){toast("No page to bookmark");return;}
+        String url=web.getUrl();
+        for(HistoryEntry e:bookmarks)if(url.equals(e.url)){toast("Already bookmarked");return;}
+        bookmarks.add(0,new HistoryEntry(url,web.getTitle(),System.currentTimeMillis()));
+        persistState();toast("Bookmark saved");
+    }
+
+    private void showBookmarks(){
+        if(bookmarks.isEmpty()){toast("No bookmarks yet");return;}
+        String[] labels=new String[bookmarks.size()];
+        for(int i=0;i<bookmarks.size();i++){HistoryEntry e=bookmarks.get(i);labels[i]=(e.title==null||e.title.isEmpty()?e.url:e.title)+"\\n"+e.url;}
+        new android.app.AlertDialog.Builder(this).setTitle("Bookmarks").setItems(labels,(d,which)->{
+            if(which>=0&&which<bookmarks.size()){String url=bookmarks.get(which).url;Tab t=findTab(web);if(t!=null)VpnTabs.learn(t.id,Uri.parse(url).getHost());web.loadUrl(url);}
+        }).setNegativeButton("Close",null).show();
+    }
+
+
+    private void printCurrentPage(){
+        if(web==null)return;
+        try{
+            android.print.PrintManager manager=(android.print.PrintManager)getSystemService(PRINT_SERVICE);
+            String title=web.getTitle();if(title==null||title.trim().isEmpty())title="A B webpage";
+            manager.print(safe(title),web.createPrintDocumentAdapter(safe(title)),
+                new android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).setResolution(new android.print.PrintAttributes.Resolution("ab","A B",300,300)).setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).build());
+        }catch(Exception e){toast("Cannot open print dialog: "+e.getMessage());}
+    }
+
+    private void shareCurrentPage(){
+        if(web==null||web.getUrl()==null)return;
+        android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
+        share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,web.getUrl());
+        share.putExtra(android.content.Intent.EXTRA_SUBJECT,web.getTitle());
+        startActivity(android.content.Intent.createChooser(share,"Share page"));
     }
 
     private void showHistory() {
@@ -692,13 +812,43 @@ public class MainActivity extends Activity {
 
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
+        s.setTextZoom(textZoom); s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSupportMultipleWindows(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(true); s.setSupportMultipleWindows(true);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager cookies = cookieManagerFor(findTab(web));
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView view,android.webkit.ValueCallback<Uri[]> callback,FileChooserParams params){
+                return launchFileChooser(callback,params);
+            }
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request){
+                runOnUiThread(()->requestWebMediaPermission(request));
+            }
+            @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request){
+                if(pendingWebPermissionRequest==request){pendingWebPermissionRequest=null;pendingRuntimePermissions=null;}
+            }
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback callback){
+                runOnUiThread(()->requestWebLocationPermission(origin,callback));
+            }
+            @Override public void onGeolocationPermissionsHidePrompt(){
+                if(pendingGeoCallback!=null){pendingGeoCallback.invoke(pendingGeoOrigin,false,false);pendingGeoCallback=null;pendingGeoOrigin=null;}
+            }
+            @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,android.os.Message resultMsg){
+                if(!userGesture||standaloneMode)return false;
+                createTab("about:blank",false);
+                if(web==null)return false;
+                WebView.WebViewTransport transport=(WebView.WebViewTransport)resultMsg.obj;
+                transport.setWebView(web);
+                resultMsg.sendToTarget();
+                return true;
+            }
+            @Override public void onCloseWindow(WebView window){
+                Tab t=findTab(window); if(t!=null){int index=tabs.indexOf(t);if(index>=0&&tabs.size()>1)closeTab(index);}
+            }
+            @Override public void onShowCustomView(View view,CustomViewCallback callback){showHtml5Fullscreen(view,callback);}
+            @Override public void onHideCustomView(){hideHtml5Fullscreen();}
             @Override public void onProgressChanged(WebView v,int p){
                 if(v==web){progress.setProgress(p);progress.setVisibility(p>=100?View.GONE:View.VISIBLE);}
             }
@@ -708,6 +858,15 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        web.setOnLongClickListener(v->{
+            WebView.HitTestResult hit=web.getHitTestResult();
+            if(hit==null)return false;
+            int type=hit.getType();
+            if(type==WebView.HitTestResult.IMAGE_TYPE||type==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE){
+                String imageUrl=hit.getExtra(); if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions(web,imageUrl);return true;}
+            }
+            return false;
+        });
         web.setWebViewClient(new WebViewClient(){
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
                 Tab tab=findTab(v);
@@ -716,13 +875,25 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v,String url){
                 Tab tab=findTab(v);
-                if(tab!=null){tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);}
+                if(tab!=null){
+                    tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);
+                    if(tab.restoreScroll&&tab.scrollY>0){final int restoreY=tab.scrollY;tab.restoreScroll=false;v.postDelayed(()->v.evaluateJavascript("(function(y){var n=0;var timer=setInterval(function(){var r=document.scrollingElement||document.documentElement||document.body;var max=r?Math.max(0,r.scrollHeight-innerHeight):0;window.scrollTo(0,Math.min(y,max));if(++n>20||(max>0&&window.scrollY>=Math.min(y,max)-2))clearInterval(timer);},250);})("+restoreY+");",null),300);}
+                }
                 if(v==web){address.setText(url);refreshTabs();}
                 VpnTabs.sync();
                 persistState();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
-                String scheme=r.getUrl().getScheme();return !("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme));
+                Uri uri=r.getUrl();String scheme=uri.getScheme();
+                if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme))return false;
+                try{
+                    android.content.Intent intent;
+                    if("intent".equalsIgnoreCase(scheme))intent=android.content.Intent.parseUri(uri.toString(),android.content.Intent.URI_INTENT_SCHEME);
+                    else intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,uri);
+                    if(intent.resolveActivity(getPackageManager())!=null)startActivity(intent);
+                    else toast("No app can open this link");
+                }catch(Exception e){toast("Cannot open link: "+e.getMessage());}
+                return true;
             }
         });
         final WebView downloadView = web;
@@ -737,6 +908,342 @@ public class MainActivity extends Activity {
                 receive(msg.getData());
             });
                     installBlobHook();
+        }
+    }
+
+
+
+    private void requestWebMediaPermission(android.webkit.PermissionRequest request){
+        if(request==null)return;
+        String origin=request.getOrigin()==null?"this website":request.getOrigin().toString();
+        java.util.ArrayList<String> permissions=new java.util.ArrayList<>();
+        boolean valid=false;
+        for(String resource:request.getResources()){
+            if(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)){
+                permissions.add(android.Manifest.permission.CAMERA);valid=true;
+            }else if(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)){
+                permissions.add(android.Manifest.permission.RECORD_AUDIO);valid=true;
+            }else{
+                request.deny();return;
+            }
+        }
+        if(!valid){request.deny();return;}
+        String[] needed=permissions.toArray(new String[0]);
+        new android.app.AlertDialog.Builder(this).setTitle("Allow camera or microphone?")
+            .setMessage(origin+" wants to use "+(permissions.size()==2?"your camera and microphone":permissions.get(0).equals(android.Manifest.permission.CAMERA)?"your camera":"your microphone")+".")
+            .setPositiveButton("Continue",(d,w)->{
+                pendingWebPermissionRequest=request;pendingRuntimePermissions=needed;
+                boolean granted=true;
+                for(String permission:needed)if(android.content.pm.PackageManager.PERMISSION_GRANTED!=checkSelfPermission(permission))granted=false;
+                if(granted)grantPendingWebMediaPermission();
+                else requestPermissions(needed,REQUEST_WEB_MEDIA_PERMISSION);
+            }).setNegativeButton("Block",(d,w)->request.deny()).show();
+    }
+
+    private void grantPendingWebMediaPermission(){
+        if(pendingWebPermissionRequest==null||pendingRuntimePermissions==null)return;
+        boolean granted=true;
+        for(String permission:pendingRuntimePermissions)if(checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)granted=false;
+        android.webkit.PermissionRequest request=pendingWebPermissionRequest;
+        pendingWebPermissionRequest=null;pendingRuntimePermissions=null;
+        if(granted)request.grant(request.getResources());else request.deny();
+    }
+
+    private void requestWebLocationPermission(String origin,android.webkit.GeolocationPermissions.Callback callback){
+        if(origin==null||!(origin.startsWith("https://")||origin.startsWith("http://"))){callback.invoke(origin,false,false);return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Allow location access?")
+            .setMessage(origin+" wants to know your device location.")
+            .setPositiveButton("Allow",(d,w)->{
+                pendingGeoOrigin=origin;pendingGeoCallback=callback;
+                boolean coarse=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+                boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+                if(coarse||fine){pendingGeoCallback=null;pendingGeoOrigin=null;callback.invoke(origin,true,false);}
+                else requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},REQUEST_WEB_LOCATION_PERMISSION);
+            }).setNegativeButton("Block",(d,w)->callback.invoke(origin,false,false)).show();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==REQUEST_WEB_MEDIA_PERMISSION)grantPendingWebMediaPermission();
+        else if(requestCode==REQUEST_WEB_LOCATION_PERMISSION){
+            boolean granted=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if(pendingGeoCallback!=null)pendingGeoCallback.invoke(pendingGeoOrigin,granted,false);
+            pendingGeoCallback=null;pendingGeoOrigin=null;
+        }
+    }
+
+    private boolean launchFileChooser(android.webkit.ValueCallback<Uri[]> callback,WebChromeClient.FileChooserParams params){
+        if(pendingFileCallback!=null)pendingFileCallback.onReceiveValue(null);
+        pendingFileCallback=callback; pendingCameraUri=null; pendingCameraFile=null;
+        try{
+            android.content.Intent pick=params.createIntent();
+            pick.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            android.content.Intent chooser=android.content.Intent.createChooser(pick,"Choose a file");
+            boolean acceptsImages=false;
+            String[] types=params.getAcceptTypes();
+            if(types!=null)for(String type:types)if(type!=null&&(type.startsWith("image/")||type.equals("*/*"))){acceptsImages=true;break;}
+            if(acceptsImages){
+                File dir=new File(getCacheDir(),"camera");
+                if(!dir.exists()&&!dir.mkdirs())throw new IOException("Cannot create camera cache");
+                pendingCameraFile=new File(dir,"upload-"+System.currentTimeMillis()+".jpg");
+                pendingCameraUri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".fileprovider",pendingCameraFile);
+                android.content.Intent camera=new android.content.Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                camera.putExtra(MediaStore.EXTRA_OUTPUT,pendingCameraUri);
+                camera.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION|android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                chooser.putExtra(android.content.Intent.EXTRA_INITIAL_INTENTS,new android.content.Intent[]{camera});
+            }
+            startActivityForResult(chooser,REQUEST_FILE_CHOOSER);
+            return true;
+        }catch(Exception e){
+            pendingFileCallback=null; callback.onReceiveValue(null);
+            toast("Cannot open file picker: "+e.getMessage()); return false;
+        }
+    }
+
+    private void showHtml5Fullscreen(View view,WebChromeClient.CustomViewCallback callback){
+        if(view==null)return;
+        if(fullscreenCustomView!=null){if(callback!=null)callback.onCustomViewHidden();return;}
+        fullscreenCustomView=view; fullscreenCallback=callback;
+        fullscreenContainer=new FrameLayout(this); fullscreenContainer.setBackgroundColor(android.graphics.Color.BLACK);
+        fullscreenContainer.addView(view,new FrameLayout.LayoutParams(-1,-1));
+        ((FrameLayout)getWindow().getDecorView()).addView(fullscreenContainer,new FrameLayout.LayoutParams(-1,-1));
+        if(toolbar!=null)toolbar.setVisibility(View.GONE);
+        if(progress!=null)progress.setVisibility(View.GONE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private void hideHtml5Fullscreen(){
+        if(fullscreenCustomView==null)return;
+        if(fullscreenContainer!=null){
+            ((FrameLayout)getWindow().getDecorView()).removeView(fullscreenContainer);
+            fullscreenContainer.removeAllViews();
+        }
+        fullscreenCustomView=null; fullscreenContainer=null;
+        WebChromeClient.CustomViewCallback callback=fullscreenCallback; fullscreenCallback=null;
+        if(callback!=null)callback.onCustomViewHidden();
+        if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
+        applyFullScreenMode();
+    }
+
+    private void showImageActions(WebView source,String imageUrl){
+        String[] actions={"Save image","Open image in new tab","Copy image address","Share image address"};
+        new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(actions,(d,which)->{
+            if(which==0)httpDownload(source,imageUrl,null,null,guessImageMime(imageUrl));
+            else if(which==1)createTab(imageUrl,true);
+            else if(which==2){
+                ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Image address",imageUrl));
+                toast("Image address copied");
+            }else{
+                android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,imageUrl);
+                startActivity(android.content.Intent.createChooser(share,"Share image"));
+            }
+        }).setNegativeButton("Cancel",null).show();
+    }
+
+    private String guessImageMime(String url){
+        String u=url.toLowerCase(java.util.Locale.ROOT);
+        if(u.contains(".png"))return "image/png";
+        if(u.contains(".webp"))return "image/webp";
+        if(u.contains(".gif"))return "image/gif";
+        if(u.contains(".svg"))return "image/svg+xml";
+        return "image/jpeg";
+    }
+
+
+    private void installMovableOverlay(View view,String keyX,String keyY,Runnable clickAction,boolean initiallyHidden){
+        android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+        if(prefs.contains(keyX)&&prefs.contains(keyY)){
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)view.getLayoutParams();
+            lp.gravity=android.view.Gravity.TOP|android.view.Gravity.START;
+            lp.leftMargin=dp(prefs.getInt(keyX,0));lp.topMargin=dp(prefs.getInt(keyY,0));
+            view.setLayoutParams(lp);
+        }
+        final int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        view.setOnTouchListener(new View.OnTouchListener(){
+            float downX,downY;int startLeft,startTop;boolean dragging;
+            @Override public boolean onTouch(View v,android.view.MotionEvent event){
+                FrameLayout parent=(FrameLayout)v.getParent();
+                if(parent==null)return false;
+                FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)v.getLayoutParams();
+                if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+                    int[] pos=new int[2];v.getLocationOnScreen(pos);
+                    int[] parentPos=new int[2];parent.getLocationOnScreen(parentPos);
+                    startLeft=pos[0]-parentPos[0];startTop=pos[1]-parentPos[1];
+                    downX=event.getRawX();downY=event.getRawY();dragging=false;return true;
+                }
+                if(event.getAction()==android.view.MotionEvent.ACTION_MOVE){
+                    float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
+                    if(!dragging&&(Math.abs(dx)>slop||Math.abs(dy)>slop))dragging=true;
+                    if(dragging){
+                        lp.gravity=android.view.Gravity.TOP|android.view.Gravity.START;
+                        lp.leftMargin=Math.max(0,Math.min(parent.getWidth()-v.getWidth(),startLeft+Math.round(dx)));
+                        lp.topMargin=Math.max(0,Math.min(parent.getHeight()-v.getHeight(),startTop+Math.round(dy)));
+                        lp.rightMargin=0;lp.bottomMargin=0;v.setLayoutParams(lp);
+                    }
+                    return true;
+                }
+                if(event.getAction()==android.view.MotionEvent.ACTION_UP){
+                    if(dragging){
+                        prefs.edit().putInt(keyX,Math.round(lp.leftMargin/getResources().getDisplayMetrics().density))
+                            .putInt(keyY,Math.round(lp.topMargin/getResources().getDisplayMetrics().density)).apply();
+                    }else if(clickAction!=null)clickAction.run();
+                    v.performClick();return true;
+                }
+                return true;
+            }
+        });
+        view.setOnClickListener(v->{});
+    }
+
+    private void updateFloatingClock(){
+        if(floatingClock==null)return;
+        String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date());
+        floatingClock.setText(time);
+    }
+
+    private void setFloatingClockVisible(boolean visible){
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_CLOCK_VISIBLE,visible).apply();
+        if(floatingClock!=null)floatingClock.setVisibility(visible?View.VISIBLE:View.GONE);
+        updateFloatingClock();
+        toast(visible?"Floating clock enabled — drag it anywhere":"Floating clock hidden");
+    }
+
+    private void showNavigationWidth(){
+        android.widget.LinearLayout box=new android.widget.LinearLayout(this);box.setOrientation(1);box.setPadding(dp(20),dp(12),dp(20),0);
+        TextView value=new TextView(this);value.setText("Navigation row width: "+navigationWidthDp+" dp");
+        android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(180);bar.setProgress(Math.max(0,Math.min(180,navigationWidthDp-100)));
+        box.addView(value);box.addView(bar);
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){navigationWidthDp=100+p;value.setText("Navigation row width: "+navigationWidthDp+" dp");applyNavigationWidth();}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}
+            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        new android.app.AlertDialog.Builder(this).setTitle("Resize navigation buttons").setView(box)
+            .setPositiveButton("Save",(d,w)->getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_NAV_WIDTH,navigationWidthDp).apply())
+            .setNegativeButton("Close",null).show();
+    }
+
+    private void applyNavigationWidth(){
+        if(compactToolbar&&mergedRow!=null&&nav!=null){
+            LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)nav.getLayoutParams();
+            p.width=dp(navigationWidthDp);p.weight=0;nav.setLayoutParams(p);
+        }
+    }
+
+
+    private android.widget.ImageButton iconButton(int resource,String description){
+        android.widget.ImageButton b=new android.widget.ImageButton(this);
+        b.setImageResource(resource);b.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        b.setColorFilter(0xFF263238);b.setContentDescription(description);
+        b.setBackgroundResource(android.R.drawable.btn_default);
+        b.setPadding(dp(4),dp(4),dp(4),dp(4));
+        return b;
+    }
+
+    private void showMainMenu(View anchor){
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Text size","Translate page"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","Aa","文"};
+        Runnable[] actions={
+            ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
+            ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
+            ()->showVpnHelperInfo(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
+            ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
+            ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
+            ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
+            ()->showTextZoom(),()->translateCurrentPage()
+        };
+        android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
+        for(int i=0;i<labels.length;i++){
+            final Runnable action=actions[i];
+            android.widget.LinearLayout cell=new android.widget.LinearLayout(this);cell.setOrientation(1);
+            cell.setGravity(android.view.Gravity.CENTER);cell.setPadding(dp(4),dp(7),dp(4),dp(7));
+            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xFFF4F6F8);bg.setCornerRadius(dp(12));bg.setStroke(dp(1),0xFFE0E5EA);
+            cell.setBackground(bg);
+            TextView glyph=new TextView(this);glyph.setText(icons[i]);glyph.setTextSize(26);glyph.setTextColor(0xFF334155);glyph.setGravity(android.view.Gravity.CENTER);
+            TextView caption=new TextView(this);caption.setText(labels[i]);caption.setTextSize(11);caption.setTextColor(0xFF263238);caption.setGravity(android.view.Gravity.CENTER);caption.setMaxLines(2);
+            cell.addView(glyph,new android.widget.LinearLayout.LayoutParams(-1,dp(38)));
+            cell.addView(caption,new android.widget.LinearLayout.LayoutParams(-1,dp(32)));
+            cell.setOnClickListener(v->{menuDialogHolder[0].dismiss();action.run();});
+            android.widget.GridLayout.LayoutParams lp=new android.widget.GridLayout.LayoutParams();
+            lp.width=0;lp.height=dp(82);lp.columnSpec=android.widget.GridLayout.spec(i%3,1f);
+            lp.rowSpec=android.widget.GridLayout.spec(i/3);lp.setMargins(dp(4),dp(4),dp(4),dp(4));
+            grid.addView(cell,lp);
+        }
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);scroll.addView(grid);
+        menuDialogHolder[0]=new android.app.AlertDialog.Builder(this).setTitle("A B tools").setView(scroll).setNegativeButton("Close",null).create();
+        menuDialogHolder[0].show();
+    }
+
+
+    private void showTextZoom(){
+        android.widget.LinearLayout box=new android.widget.LinearLayout(this);box.setOrientation(1);box.setPadding(dp(20),dp(10),dp(20),0);
+        TextView value=new TextView(this);value.setText("Page text size: "+textZoom+"%");
+        android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(150);bar.setProgress(Math.max(0,Math.min(150,textZoom-50)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){textZoom=50+p;value.setText("Page text size: "+textZoom+"%");for(Tab t:tabs)if(t.view!=null)t.view.getSettings().setTextZoom(textZoom);}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}
+            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        box.addView(value);box.addView(bar);
+        new android.app.AlertDialog.Builder(this).setTitle("Text size").setView(box)
+            .setPositiveButton("Save",(d,w)->getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_TEXT_ZOOM,textZoom).apply())
+            .setNegativeButton("Cancel",null).show();
+    }
+
+    private void translateCurrentPage(){
+        if(web==null||web.getUrl()==null)return;
+        String target="https://translate.google.com/translate?sl=auto&tl=en&u="+Uri.encode(web.getUrl());
+        createTab(target,true);
+    }
+
+    private void showFindInPage(){
+        if(web==null)return;
+        EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Find on this page");
+        LinearLayout box=new LinearLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(query,new LinearLayout.LayoutParams(-1,dp(48)));
+        new android.app.AlertDialog.Builder(this).setTitle("Find in page").setView(box)
+            .setPositiveButton("Find next",(d,w)->{String q=query.getText().toString();if(!q.isEmpty())web.findAllAsync(q);})
+            .setNeutralButton("Clear highlights",(d,w)->web.clearMatches()).setNegativeButton("Close",null).show();
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+            public void onTextChanged(CharSequence s,int st,int before,int count){if(web!=null){if(s.length()==0)web.clearMatches();else web.findAllAsync(s.toString());}}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+    }
+
+    private void toggleDesktopMode(){
+        if(web==null)return;
+        WebSettings settings=web.getSettings();
+        boolean desktop=!settings.getUserAgentString().contains("X11");
+        if(desktop){
+            String ua=settings.getUserAgentString().replace("Mobile ","").replace("Android ","X11; Linux x86_64 ");
+            settings.setUserAgentString(ua);
+            settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
+        }else{
+            settings.setUserAgentString(null);
+            settings.setUseWideViewPort(false);settings.setLoadWithOverviewMode(false);
+        }
+        web.reload();
+        toast(desktop?"Desktop site enabled":"Mobile site enabled");
+    }
+
+    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==REQUEST_FILE_CHOOSER){
+            Uri[] result=null;
+            if(resultCode==RESULT_OK){
+                if(data!=null)result=WebChromeClient.FileChooserParams.parseResult(resultCode,data);
+                if((result==null||result.length==0)&&pendingCameraUri!=null&&pendingCameraFile!=null&&pendingCameraFile.exists()&&pendingCameraFile.length()>0)
+                    result=new Uri[]{pendingCameraUri};
+            }
+            if(pendingFileCallback!=null)pendingFileCallback.onReceiveValue(result);
+            pendingFileCallback=null;pendingCameraUri=null;pendingCameraFile=null;
+        }
+        if(requestCode==REQUEST_INSTALL_HELPER){
+            if(Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls())installHelperApk();
+            else toast("Allow A B to install unknown apps, then choose Install helper again.");
         }
     }
 
@@ -892,6 +1399,9 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
     @Override protected void onDestroy(){
         scrollHandler.removeCallbacks(scrollTask);
+        clockHandler.removeCallbacks(clockTick);
+        if(pendingFileCallback!=null){pendingFileCallback.onReceiveValue(null);pendingFileCallback=null;}
+        if(pendingWebPermissionRequest!=null){pendingWebPermissionRequest.deny();pendingWebPermissionRequest=null;pendingRuntimePermissions=null;}
         persistState();
         for(String id:sessions.keySet())discard(id);
         for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
