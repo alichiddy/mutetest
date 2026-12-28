@@ -212,6 +212,7 @@ public class MainActivity extends Activity {
             menu.getMenu().add("Bookmarks").setOnMenuItemClickListener(item->{showBookmarks();return true;});
             menu.getMenu().add("Bookmark this page").setOnMenuItemClickListener(item->{addBookmark();return true;});
             menu.getMenu().add("Share page").setOnMenuItemClickListener(item->{shareCurrentPage();return true;});
+            menu.getMenu().add("Print / Save as PDF").setOnMenuItemClickListener(item->{printCurrentPage();return true;});
             menu.getMenu().add("Downloads").setOnMenuItemClickListener(item->{showDownloadManager();return true;});
             menu.getMenu().add("Install").setOnMenuItemClickListener(item->{if(web!=null)PwaInstaller.install(this,web);return true;});
             menu.getMenu().add("VPN / Helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
@@ -733,6 +734,17 @@ public class MainActivity extends Activity {
         }).setNegativeButton("Close",null).show();
     }
 
+
+    private void printCurrentPage(){
+        if(web==null)return;
+        try{
+            android.print.PrintManager manager=(android.print.PrintManager)getSystemService(PRINT_SERVICE);
+            String title=web.getTitle();if(title==null||title.trim().isEmpty())title="A B webpage";
+            manager.print(safe(title),web.createPrintDocumentAdapter(safe(title)),
+                new android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).setResolution(new android.print.PrintAttributes.Resolution("ab","A B",300,300)).setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).build());
+        }catch(Exception e){toast("Cannot open print dialog: "+e.getMessage());}
+    }
+
     private void shareCurrentPage(){
         if(web==null||web.getUrl()==null)return;
         android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
@@ -847,7 +859,16 @@ public class MainActivity extends Activity {
                 persistState();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
-                String scheme=r.getUrl().getScheme();return !("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme));
+                Uri uri=r.getUrl();String scheme=uri.getScheme();
+                if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme))return false;
+                try{
+                    android.content.Intent intent;
+                    if("intent".equalsIgnoreCase(scheme))intent=android.content.Intent.parseUri(uri.toString(),android.content.Intent.URI_INTENT_SCHEME);
+                    else intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,uri);
+                    if(intent.resolveActivity(getPackageManager())!=null)startActivity(intent);
+                    else toast("No app can open this link");
+                }catch(Exception e){toast("Cannot open link: "+e.getMessage());}
+                return true;
             }
         });
         final WebView downloadView = web;
