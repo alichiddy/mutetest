@@ -454,6 +454,8 @@ public class MainActivity extends Activity {
         Tab selected=tabs.get(selectedTab);
         if(selected.view==null){
             if(selected.url==null||selected.url.isEmpty())selected.url="https://www.google.com/";
+            VpnTabs.learn(selected.id,Uri.parse(selected.url).getHost());
+            VpnTabs.sync();
             createWebView(selected);
             selected.view.loadUrl(selected.url);
         }
