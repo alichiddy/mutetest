@@ -930,7 +930,6 @@ public class MainActivity extends Activity {
 
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
-        web.setLayerType(View.LAYER_TYPE_HARDWARE,null);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
         s.setUserAgentString(defaultWebViewUserAgent);
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -995,6 +994,7 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
+                if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
                 applyUserAgentForUrl(v,url);
                 super.onPageStarted(v,url,favicon);
             }
@@ -1336,9 +1336,9 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(js,value->{
             String report=value==null?"No media information returned":value;
             try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)report=(String)parsed;report=new org.json.JSONObject(report).toString(2);}catch(Exception ignored){}
-            StringBuilder full=new StringBuilder(report).append("\\n\\nNetwork errors:");
-            if(youtubeNetworkIssues.isEmpty())full.append("\\nNone recorded");
-            else for(String issue:youtubeNetworkIssues)full.append("\\n").append(issue);
+            StringBuilder full=new StringBuilder(report).append("\n\nNetwork errors:");
+            if(youtubeNetworkIssues.isEmpty())full.append("\nNone recorded");
+            else for(String issue:youtubeNetworkIssues)full.append("\n").append(issue);
             final String reportText=full.toString();
             new android.app.AlertDialog.Builder(this).setTitle("YouTube playback report").setMessage(reportText)
                 .setPositiveButton("Copy",(d,w)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("YouTube playback report",reportText));toast("Report copied");})
