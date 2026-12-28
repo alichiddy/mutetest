@@ -802,8 +802,7 @@ public class MainActivity extends Activity {
         DownloadManager dm=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
         java.util.ArrayList<Long> ids=new java.util.ArrayList<>();
         java.util.ArrayList<String> labels=new java.util.ArrayList<>();
-        java.util.ArrayList<Uri> blobUris=new java.util.ArrayList<>();
-        java.util.ArrayList<String> blobNames=new java.util.ArrayList<>();
+        java.util.ArrayList<Uri> fileUris=new java.util.ArrayList<>();
         try{
             DownloadManager.Query q=new DownloadManager.Query();
             android.database.Cursor c=dm.query(q);
@@ -820,7 +819,7 @@ public class MainActivity extends Activity {
                     String state=st==DownloadManager.STATUS_SUCCESSFUL?"Complete":st==DownloadManager.STATUS_FAILED?"Failed":st==DownloadManager.STATUS_PAUSED?"Paused":st==DownloadManager.STATUS_PENDING?"Waiting":"Downloading";
                     if(st==DownloadManager.STATUS_FAILED&&reasonCol>=0)state+=" ("+c.getInt(reasonCol)+")";
                     String size=total>0?android.text.format.Formatter.formatFileSize(this,done)+" / "+android.text.format.Formatter.formatFileSize(this,total):android.text.format.Formatter.formatFileSize(this,done);
-                    ids.add(id);labels.add(c.getString(titleCol)+"\n"+state+" · "+size);
+                    ids.add(id);fileUris.add(null);labels.add(c.getString(titleCol)+"\n"+state+" · "+size);
                 }
             }finally{c.close();}
         }catch(Exception e){toast("Cannot read downloads: "+e.getMessage());}
@@ -833,7 +832,7 @@ public class MainActivity extends Activity {
                 if(c!=null)while(c.moveToNext()){
                     long id=c.getLong(0);String name=c.getString(1);
                     Uri u=android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,id);
-                    blobUris.add(u);blobNames.add(name);labels.add(name+"\nSaved · Blob / browser file");
+                    fileUris.add(u);labels.add(name+"\nSaved · Blob / browser file");
                     ids.add(-1L);
                 }
             }catch(Exception ignored){}finally{if(c!=null)c.close();}
@@ -846,7 +845,7 @@ public class MainActivity extends Activity {
             if(position>=ids.size())return;
             long id=ids.get(position);
             if(id==-1L){
-                Uri u=blobUris.get(blobUris.size()-1);
+                Uri u=fileUris.get(position);
                 try{android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW);intent.setDataAndType(u,getContentResolver().getType(u));intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);}catch(Exception e){toast("No app can open this file");}
             }else{
                 try{Uri u=dm.getUriForDownloadedFile(id);if(u!=null){android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW);intent.setDataAndType(u,dm.getMimeTypeForDownloadedFile(id));intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);}else toast("This download is not complete yet");}catch(Exception e){toast("Cannot open download: "+e.getMessage());}
@@ -858,7 +857,7 @@ public class MainActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setItems(new String[]{"Open","Delete from download list and storage"},(d,which)->{
                 if(which==0)list.performItemClick(list.getChildAt(position),position, list.getItemIdAtPosition(position));
                 else if(id==-1L){
-                    Uri u=blobUris.get(blobUris.size()-1);
+                    Uri u=fileUris.get(position);
                     getContentResolver().delete(u,null,null);toast("Download deleted");showDownloadManager();
                 }else{dm.remove(id);toast("Download removed");showDownloadManager();}
             }).setNegativeButton("Cancel",null).show();
