@@ -52,6 +52,9 @@ public class MainActivity extends Activity {
     private File pendingCameraFile;
     private android.webkit.PermissionRequest pendingWebPermissionRequest;
     private String[] pendingRuntimePermissions;
+    private android.webkit.GeolocationPermissions.Callback pendingGeoCallback;
+    private String pendingGeoOrigin;
+    private static final int REQUEST_WEB_LOCATION_PERMISSION=7105;
     private static final int REQUEST_WEB_MEDIA_PERMISSION=7104;
     private View fullscreenCustomView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
@@ -797,7 +800,7 @@ public class MainActivity extends Activity {
 
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
-        s.setTextZoom(textZoom);
+        s.setTextZoom(textZoom); s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(true); s.setSupportMultipleWindows(true);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
@@ -813,6 +816,12 @@ public class MainActivity extends Activity {
             }
             @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request){
                 if(pendingWebPermissionRequest==request){pendingWebPermissionRequest=null;pendingRuntimePermissions=null;}
+            }
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback callback){
+                runOnUiThread(()->requestWebLocationPermission(origin,callback));
+            }
+            @Override public void onGeolocationPermissionsHidePrompt(){
+                if(pendingGeoCallback!=null){pendingGeoCallback.invoke(pendingGeoOrigin,false,false);pendingGeoCallback=null;pendingGeoOrigin=null;}
             }
             @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,android.os.Message resultMsg){
                 if(!userGesture||standaloneMode)return false;
@@ -925,9 +934,27 @@ public class MainActivity extends Activity {
         if(granted)request.grant(request.getResources());else request.deny();
     }
 
+    private void requestWebLocationPermission(String origin,android.webkit.GeolocationPermissions.Callback callback){
+        if(origin==null||!(origin.startsWith("https://")||origin.startsWith("http://"))){callback.invoke(origin,false,false);return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Allow location access?")
+            .setMessage(origin+" wants to know your device location.")
+            .setPositiveButton("Allow",(d,w)->{
+                pendingGeoOrigin=origin;pendingGeoCallback=callback;
+                boolean coarse=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+                boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+                if(coarse||fine){pendingGeoCallback=null;pendingGeoOrigin=null;callback.invoke(origin,true,false);}
+                else requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},REQUEST_WEB_LOCATION_PERMISSION);
+            }).setNegativeButton("Block",(d,w)->callback.invoke(origin,false,false)).show();
+    }
+
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
         if(requestCode==REQUEST_WEB_MEDIA_PERMISSION)grantPendingWebMediaPermission();
+        else if(requestCode==REQUEST_WEB_LOCATION_PERMISSION){
+            boolean granted=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if(pendingGeoCallback!=null)pendingGeoCallback.invoke(pendingGeoOrigin,granted,false);
+            pendingGeoCallback=null;pendingGeoOrigin=null;
+        }
     }
 
     private boolean launchFileChooser(android.webkit.ValueCallback<Uri[]> callback,WebChromeClient.FileChooserParams params){
