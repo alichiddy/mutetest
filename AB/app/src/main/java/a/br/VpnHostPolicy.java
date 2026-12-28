@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -52,16 +51,14 @@ final class VpnHostPolicy {
             return new Plan(NONE, Collections.emptyList(), Collections.emptySet());
         }
 
+        // Routing must not depend on which tab happened to be selected at app startup.
+        // Include saved host knowledge for every Local tab, even before its WebView is
+        // attached; otherwise opening on a VPN tab can produce an incomplete Local plan.
         Set<String> local = new TreeSet<>();
         if (hostsByTab != null) {
-            if (currentLocal && currentId != null) {
-                Set<String> currentHosts = hostsByTab.get(currentId);
-                if (currentHosts != null) for (String host : currentHosts) addHost(local, host);
-            } else {
-                for (String id : liveLocalIds == null ? Collections.<String>emptySet() : liveLocalIds) {
-                    Set<String> hosts = hostsByTab.get(id);
-                    if (hosts != null) for (String host : hosts) addHost(local, host);
-                }
+            for (String id : localIds) {
+                Set<String> hosts = hostsByTab.get(id);
+                if (hosts != null) for (String host : hosts) addHost(local, host);
             }
         }
 
