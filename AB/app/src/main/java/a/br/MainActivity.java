@@ -50,6 +50,9 @@ public class MainActivity extends Activity {
     private android.webkit.ValueCallback<Uri[]> pendingFileCallback;
     private Uri pendingCameraUri;
     private File pendingCameraFile;
+    private android.webkit.PermissionRequest pendingWebPermissionRequest;
+    private String[] pendingRuntimePermissions;
+    private static final int REQUEST_WEB_MEDIA_PERMISSION=7104;
     private View fullscreenCustomView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private FrameLayout fullscreenContainer;
@@ -792,6 +795,12 @@ public class MainActivity extends Activity {
             @Override public boolean onShowFileChooser(WebView view,android.webkit.ValueCallback<Uri[]> callback,FileChooserParams params){
                 return launchFileChooser(callback,params);
             }
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request){
+                runOnUiThread(()->requestWebMediaPermission(request));
+            }
+            @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request){
+                if(pendingWebPermissionRequest==request){pendingWebPermissionRequest=null;pendingRuntimePermissions=null;}
+            }
             @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,android.os.Message resultMsg){
                 if(!userGesture||standaloneMode)return false;
                 createTab("about:blank",false);
@@ -856,6 +865,48 @@ public class MainActivity extends Activity {
         }
     }
 
+
+
+    private void requestWebMediaPermission(android.webkit.PermissionRequest request){
+        if(request==null)return;
+        String origin=request.getOrigin()==null?"this website":request.getOrigin().toString();
+        java.util.ArrayList<String> permissions=new java.util.ArrayList<>();
+        boolean valid=false;
+        for(String resource:request.getResources()){
+            if(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)){
+                permissions.add(android.Manifest.permission.CAMERA);valid=true;
+            }else if(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)){
+                permissions.add(android.Manifest.permission.RECORD_AUDIO);valid=true;
+            }else{
+                request.deny();return;
+            }
+        }
+        if(!valid){request.deny();return;}
+        String[] needed=permissions.toArray(new String[0]);
+        new android.app.AlertDialog.Builder(this).setTitle("Allow camera or microphone?")
+            .setMessage(origin+" wants to use "+(permissions.size()==2?"your camera and microphone":permissions.get(0).equals(android.Manifest.permission.CAMERA)?"your camera":"your microphone")+".")
+            .setPositiveButton("Continue",(d,w)->{
+                pendingWebPermissionRequest=request;pendingRuntimePermissions=needed;
+                boolean granted=true;
+                for(String permission:needed)if(android.content.pm.PackageManager.PERMISSION_GRANTED!=checkSelfPermission(permission))granted=false;
+                if(granted)grantPendingWebMediaPermission();
+                else requestPermissions(needed,REQUEST_WEB_MEDIA_PERMISSION);
+            }).setNegativeButton("Block",(d,w)->request.deny()).show();
+    }
+
+    private void grantPendingWebMediaPermission(){
+        if(pendingWebPermissionRequest==null||pendingRuntimePermissions==null)return;
+        boolean granted=true;
+        for(String permission:pendingRuntimePermissions)if(checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)granted=false;
+        android.webkit.PermissionRequest request=pendingWebPermissionRequest;
+        pendingWebPermissionRequest=null;pendingRuntimePermissions=null;
+        if(granted)request.grant(request.getResources());else request.deny();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==REQUEST_WEB_MEDIA_PERMISSION)grantPendingWebMediaPermission();
+    }
 
     private boolean launchFileChooser(android.webkit.ValueCallback<Uri[]> callback,WebChromeClient.FileChooserParams params){
         if(pendingFileCallback!=null)pendingFileCallback.onReceiveValue(null);
@@ -1218,6 +1269,7 @@ public class MainActivity extends Activity {
         scrollHandler.removeCallbacks(scrollTask);
         clockHandler.removeCallbacks(clockTick);
         if(pendingFileCallback!=null){pendingFileCallback.onReceiveValue(null);pendingFileCallback=null;}
+        if(pendingWebPermissionRequest!=null){pendingWebPermissionRequest.deny();pendingWebPermissionRequest=null;pendingRuntimePermissions=null;}
         persistState();
         for(String id:sessions.keySet())discard(id);
         for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
