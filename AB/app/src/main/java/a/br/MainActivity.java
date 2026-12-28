@@ -877,7 +877,7 @@ public class MainActivity extends Activity {
                 Tab tab=findTab(v);
                 if(tab!=null){
                     tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);
-                    if(tab.restoreScroll&&tab.scrollY>0){final int restoreY=tab.scrollY;tab.restoreScroll=false;v.postDelayed(()->v.evaluateJavascript("(function(y){var n=0;var timer=setInterval(function(){var r=document.scrollingElement||document.documentElement||document.body;var max=r?Math.max(0,r.scrollHeight-innerHeight):0;window.scrollTo(0,Math.min(y,max));if(++n>20||window.scrollY>=Math.min(y,max)-2)clearInterval(timer);},250);})("+restoreY+");",null),300);}
+                    if(tab.restoreScroll&&tab.scrollY>0){final int restoreY=tab.scrollY;tab.restoreScroll=false;v.postDelayed(()->v.evaluateJavascript("(function(y){var n=0;var timer=setInterval(function(){var r=document.scrollingElement||document.documentElement||document.body;var max=r?Math.max(0,r.scrollHeight-innerHeight):0;window.scrollTo(0,Math.min(y,max));if(++n>20||(max>0&&window.scrollY>=Math.min(y,max)-2))clearInterval(timer);},250);})("+restoreY+");",null),300);}
                 }
                 if(v==web){address.setText(url);refreshTabs();}
                 VpnTabs.sync();
