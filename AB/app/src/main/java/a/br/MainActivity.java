@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private Button goButton;
     private boolean keyboardVisible;
     private String defaultWebViewUserAgent;
+    private final java.util.ArrayList<String> youtubeNetworkIssues=new java.util.ArrayList<>();
     private final android.app.AlertDialog[] menuDialogHolder=new android.app.AlertDialog[1];
     private final android.os.Handler clockHandler=new android.os.Handler();
     private final Runnable clockTick=new Runnable(){@Override public void run(){updateFloatingClock();clockHandler.postDelayed(this,1000);}};
@@ -897,6 +898,19 @@ public class MainActivity extends Activity {
         web.loadUrl(s);
     }
 
+    private void recordYouTubeNetworkIssue(String issue){
+        if(issue==null||issue.isEmpty())return;
+        if(youtubeNetworkIssues.size()>=30)youtubeNetworkIssues.remove(0);
+        youtubeNetworkIssues.add(issue);
+        android.util.Log.w("ABYouTubeNetwork",issue);
+    }
+
+    private boolean isYouTubeMediaHost(String host){
+        if(host==null)return false;
+        String h=host.toLowerCase(java.util.Locale.ROOT);
+        return h.equals("youtube.com")||h.endsWith(".youtube.com")||h.equals("googlevideo.com")||h.endsWith(".googlevideo.com")||h.equals("ytimg.com")||h.endsWith(".ytimg.com");
+    }
+
     private boolean isYouTubeUrl(String url){
         try{
             String host=Uri.parse(url).getHost();
@@ -999,6 +1013,16 @@ public class MainActivity extends Activity {
                 if(v==web){address.setText(url);refreshTabs();}
                 VpnTabs.sync();
                 persistState();
+            }
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest request,android.webkit.WebResourceResponse response){
+                if(request!=null&&request.getUrl()!=null&&response!=null&&isYouTubeMediaHost(request.getUrl().getHost())&&response.getStatusCode()>=400)
+                    recordYouTubeNetworkIssue("HTTP "+response.getStatusCode()+" "+request.getUrl().getHost()+request.getUrl().getPath());
+                super.onReceivedHttpError(v,request,response);
+            }
+            @Override public void onReceivedError(WebView v,WebResourceRequest request,android.webkit.WebResourceError error){
+                if(request!=null&&request.getUrl()!=null&&error!=null&&isYouTubeMediaHost(request.getUrl().getHost()))
+                    recordYouTubeNetworkIssue("Network "+error.getErrorCode()+" "+error.getDescription()+" "+request.getUrl().getHost());
+                super.onReceivedError(v,request,error);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();
@@ -1308,8 +1332,18 @@ public class MainActivity extends Activity {
 
     private void showYoutubePlaybackReport(){
         if(web==null||!isYouTubeUrl(web.getUrl())){toast("Open a YouTube Shorts or video page first");return;}
-        String js="(function(){var v=document.querySelector(\u0027video\u0027);if(!v)return JSON.stringify({video:false,url:location.href});var e=v.error;var b=[];try{for(var i=0;i<v.buffered.length;i++)b.push([v.buffered.start(i),v.buffered.end(i)]);}catch(x){}return JSON.stringify({video:true,paused:v.paused,muted:v.muted,ended:v.ended,currentTime:v.currentTime,duration:v.duration,readyState:v.readyState,networkState:v.networkState,videoWidth:v.videoWidth,videoHeight:v.videoHeight,currentSrc:v.currentSrc?new URL(v.currentSrc).hostname:\u0027\u0027,error:e?{code:e.code,message:e.message}:null,buffered:b,mp4:v.canPlayType(\u0027video/mp4; codecs=\\\"avc1.42E01E\\\"\u0027),webm:v.canPlayType(\u0027video/webm; codecs=\\\"vp9\\\"\u0027)});})()";
-        web.evaluateJavascript(js,value->{String report=value==null?"No media information returned":value;try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)report=(String)parsed;report=new org.json.JSONObject(report).toString(2);}catch(Exception ignored){}new android.app.AlertDialog.Builder(this).setTitle("YouTube playback report").setMessage(report).setPositiveButton("Copy",(d,w)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("YouTube playback report",report));toast("Report copied");}).setNegativeButton("Close",null).show();});
+        String js="(function(){var v=document.querySelector('video');if(!v)return JSON.stringify({video:false});var e=v.error;var b=[];try{for(var i=0;i<v.buffered.length;i++)b.push([v.buffered.start(i),v.buffered.end(i)]);}catch(x){}return JSON.stringify({video:true,paused:v.paused,muted:v.muted,ended:v.ended,currentTime:v.currentTime,duration:v.duration,readyState:v.readyState,networkState:v.networkState,videoWidth:v.videoWidth,videoHeight:v.videoHeight,currentSrc:v.currentSrc?new URL(v.currentSrc).hostname:'',error:e?{code:e.code,message:e.message}:null,buffered:b,mp4:v.canPlayType('video/mp4'),webm:v.canPlayType('video/webm')});})()";
+        web.evaluateJavascript(js,value->{
+            String report=value==null?"No media information returned":value;
+            try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)report=(String)parsed;report=new org.json.JSONObject(report).toString(2);}catch(Exception ignored){}
+            StringBuilder full=new StringBuilder(report).append("\\n\\nNetwork errors:");
+            if(youtubeNetworkIssues.isEmpty())full.append("\\nNone recorded");
+            else for(String issue:youtubeNetworkIssues)full.append("\\n").append(issue);
+            final String reportText=full.toString();
+            new android.app.AlertDialog.Builder(this).setTitle("YouTube playback report").setMessage(reportText)
+                .setPositiveButton("Copy",(d,w)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("YouTube playback report",reportText));toast("Report copied");})
+                .setNegativeButton("Close",null).show();
+        });
     }
 
     private void showTextZoom(){
