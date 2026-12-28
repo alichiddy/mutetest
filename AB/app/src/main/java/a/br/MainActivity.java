@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private FrameLayout fullscreenContainer;
     private TextView floatingClock;
+    private final android.app.AlertDialog[] menuDialogHolder=new android.app.AlertDialog[1];
     private final android.os.Handler clockHandler=new android.os.Handler();
     private final Runnable clockTick=new Runnable(){@Override public void run(){updateFloatingClock();clockHandler.postDelayed(this,1000);}};
     private int navigationWidthDp=180;
@@ -202,32 +203,14 @@ public class MainActivity extends Activity {
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
         tabScroll.addView(tabsRow); toolbar.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), more=btn("⋮");
-        for(Button x:new Button[]{back,forward,reload,more})
+        android.widget.ImageButton back=iconButton(android.R.drawable.ic_media_previous,"Back");
+        android.widget.ImageButton forward=iconButton(android.R.drawable.ic_media_next,"Forward");
+        android.widget.ImageButton reload=iconButton(android.R.drawable.ic_popup_sync,"Reload");
+        android.widget.ImageButton more=iconButton(android.R.drawable.ic_menu_more,"More tools");
+        for(android.widget.ImageButton x:new android.widget.ImageButton[]{back,forward,reload,more})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
         toolbar.addView(nav);
-        more.setOnClickListener(v->{
-            android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
-            menu.getMenu().add("History").setOnMenuItemClickListener(item->{showHistory();return true;});
-            menu.getMenu().add("Bookmarks").setOnMenuItemClickListener(item->{showBookmarks();return true;});
-            menu.getMenu().add("Bookmark this page").setOnMenuItemClickListener(item->{addBookmark();return true;});
-            menu.getMenu().add("Share page").setOnMenuItemClickListener(item->{shareCurrentPage();return true;});
-            menu.getMenu().add("Print / Save as PDF").setOnMenuItemClickListener(item->{printCurrentPage();return true;});
-            menu.getMenu().add("Downloads").setOnMenuItemClickListener(item->{showDownloadManager();return true;});
-            menu.getMenu().add("Install").setOnMenuItemClickListener(item->{if(web!=null)PwaInstaller.install(this,web);return true;});
-            menu.getMenu().add("VPN / Helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
-            menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
-            menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
-            menu.getMenu().add("Full screen mode").setOnMenuItemClickListener(item->{showFullScreenOptions();return true;});
-            if(fullScreenMode!=0&&!buttonsHidden)menu.getMenu().add("Hide buttons").setOnMenuItemClickListener(item->{hideBrowserButtons();return true;});
-            menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
-            menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
-            menu.getMenu().add("Find in page").setOnMenuItemClickListener(item->{showFindInPage();return true;});
-            menu.getMenu().add("Navigation button width").setOnMenuItemClickListener(item->{showNavigationWidth();return true;});
-            menu.getMenu().add("Floating clock").setCheckable(true).setChecked(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)).setOnMenuItemClickListener(item->{setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false));return true;});
-            menu.getMenu().add("Desktop site").setCheckable(true).setChecked(web!=null&&web.getSettings().getUserAgentString().contains("X11")).setOnMenuItemClickListener(item->{toggleDesktopMode();return true;});
-            menu.show();
-        });
+        more.setOnClickListener(v->showMainMenu(more));
         root.addView(toolbar);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         mergedRow=new LinearLayout(this); mergedRow.setOrientation(0);
@@ -1086,6 +1069,51 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)nav.getLayoutParams();
             p.width=dp(navigationWidthDp);p.weight=0;nav.setLayoutParams(p);
         }
+    }
+
+
+    private android.widget.ImageButton iconButton(int resource,String description){
+        android.widget.ImageButton b=new android.widget.ImageButton(this);
+        b.setImageResource(resource);b.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        b.setColorFilter(0xFF263238);b.setContentDescription(description);
+        b.setBackgroundResource(android.R.drawable.btn_default);
+        b.setPadding(dp(4),dp(4),dp(4),dp(4));
+        return b;
+    }
+
+    private void showMainMenu(View anchor){
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴"};
+        Runnable[] actions={
+            ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
+            ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
+            ()->showVpnHelperInfo(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
+            ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
+            ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
+            ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false))
+        };
+        android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
+        for(int i=0;i<labels.length;i++){
+            final Runnable action=actions[i];
+            android.widget.LinearLayout cell=new android.widget.LinearLayout(this);cell.setOrientation(1);
+            cell.setGravity(android.view.Gravity.CENTER);cell.setPadding(dp(4),dp(7),dp(4),dp(7));
+            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xFFF4F6F8);bg.setCornerRadius(dp(12));bg.setStroke(dp(1),0xFFE0E5EA);
+            cell.setBackground(bg);
+            TextView glyph=new TextView(this);glyph.setText(icons[i]);glyph.setTextSize(26);glyph.setTextColor(0xFF334155);glyph.setGravity(android.view.Gravity.CENTER);
+            TextView caption=new TextView(this);caption.setText(labels[i]);caption.setTextSize(11);caption.setTextColor(0xFF263238);caption.setGravity(android.view.Gravity.CENTER);caption.setMaxLines(2);
+            cell.addView(glyph,new android.widget.LinearLayout.LayoutParams(-1,dp(38)));
+            cell.addView(caption,new android.widget.LinearLayout.LayoutParams(-1,dp(32)));
+            cell.setOnClickListener(v->{menuDialogHolder[0].dismiss();action.run();});
+            android.widget.GridLayout.LayoutParams lp=new android.widget.GridLayout.LayoutParams();
+            lp.width=0;lp.height=dp(82);lp.columnSpec=android.widget.GridLayout.spec(i%3,1f);
+            lp.rowSpec=android.widget.GridLayout.spec(i/3);lp.setMargins(dp(4),dp(4),dp(4),dp(4));
+            grid.addView(cell,lp);
+        }
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);scroll.addView(grid);
+        menuDialogHolder[0]=new android.app.AlertDialog.Builder(this).setTitle("A B tools").setView(scroll).setNegativeButton("Close",null).create();
+        menuDialogHolder[0].show();
     }
 
     private void showFindInPage(){
