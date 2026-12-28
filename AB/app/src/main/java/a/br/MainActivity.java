@@ -328,7 +328,7 @@ public class MainActivity extends Activity {
         if(getWindow()==null||getWindow().getDecorView()==null)return;
         android.view.Window window=getWindow();
         View decor=window.getDecorView();
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,fullScreenMode==0);
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,fullScreenMode==0||keyboardVisible);
         androidx.core.view.WindowInsetsControllerCompat controller=androidx.core.view.WindowCompat.getInsetsController(window,decor);
         controller.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         int statusType=androidx.core.view.WindowInsetsCompat.Type.statusBars();
@@ -398,7 +398,7 @@ public class MainActivity extends Activity {
     private void applyToolbarPosition() {
         if(rootLayout==null||toolbar==null)return;
         rootLayout.removeView(toolbar);
-        if(toolbarBottom&&!keyboardVisible)rootLayout.addView(toolbar,rootLayout.getChildCount());
+        if(toolbarBottom)rootLayout.addView(toolbar,rootLayout.getChildCount());
         else rootLayout.addView(toolbar,0);
     }
 
@@ -419,7 +419,7 @@ public class MainActivity extends Activity {
     private void setKeyboardVisible(boolean visible){
         if(keyboardVisible==visible)return;
         keyboardVisible=visible;
-        applyToolbarPosition();
+        applyFullScreenMode();
     }
 
     private void showNotificationMethods() {
