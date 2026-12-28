@@ -46,6 +46,13 @@ public class MainActivity extends Activity {
     private LinearLayout mergedRow;
     private Button controlsToggle;
     private boolean buttonsHidden=false;
+    private static final int REQUEST_FILE_CHOOSER=7103;
+    private android.webkit.ValueCallback<Uri[]> pendingFileCallback;
+    private Uri pendingCameraUri;
+    private File pendingCameraFile;
+    private View fullscreenCustomView;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private FrameLayout fullscreenContainer;
     private android.os.Handler scrollHandler=new android.os.Handler();
     private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+autoScrollSpeed+")",null);scrollHandler.postDelayed(this,40);}}};
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
@@ -168,6 +175,8 @@ public class MainActivity extends Activity {
         toolbar=new LinearLayout(this); toolbar.setOrientation(1);
         addressRow=new LinearLayout(this); addressRow.setPadding(6,5,6,2);
         address=new EditText(this); address.setSingleLine(true); address.setTextSize(14);
+        address.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        address.setSelectAllOnFocus(true);
         address.setHint("Search or enter website address"); address.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressRow.addView(address,new LinearLayout.LayoutParams(0,dp(46),1));
         Button go=btn("Go"); addressRow.addView(go,new LinearLayout.LayoutParams(dp(58),dp(46)));
@@ -193,9 +202,12 @@ public class MainActivity extends Activity {
             if(fullScreenMode!=0&&!buttonsHidden)menu.getMenu().add("Hide buttons").setOnMenuItemClickListener(item->{hideBrowserButtons();return true;});
             menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
             menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
+            menu.getMenu().add("Find in page").setOnMenuItemClickListener(item->{showFindInPage();return true;});
+            menu.getMenu().add("Desktop site").setCheckable(true).setChecked(web!=null&&web.getSettings().getUserAgentString().contains("X11")).setOnMenuItemClickListener(item->{toggleDesktopMode();return true;});
             menu.show();
         });
         root.addView(toolbar);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         mergedRow=new LinearLayout(this); mergedRow.setOrientation(0);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
@@ -626,13 +638,7 @@ public class MainActivity extends Activity {
         } catch(Exception e) { toast("Could not open helper installer: "+e.getMessage()); }
     }
 
-    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data) {
-        super.onActivityResult(requestCode,resultCode,data);
-        if(requestCode==REQUEST_INSTALL_HELPER){
-            if(Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls())installHelperApk();
-            else toast("Allow A B to install unknown apps, then choose Install helper again.");
-        }
-    }
+    // File chooser and helper-install results are handled by the shared onActivityResult above.
 
     private void closeTab(int index) {
         if(index<0||index>=tabs.size())return;
@@ -693,12 +699,29 @@ public class MainActivity extends Activity {
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSupportMultipleWindows(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(true); s.setSupportMultipleWindows(true);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager cookies = cookieManagerFor(findTab(web));
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView view,android.webkit.ValueCallback<Uri[]> callback,FileChooserParams params){
+                return launchFileChooser(callback,params);
+            }
+            @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,android.os.Message resultMsg){
+                if(!userGesture||standaloneMode)return false;
+                createTab("about:blank",false);
+                if(web==null)return false;
+                WebView.WebViewTransport transport=(WebView.WebViewTransport)resultMsg.obj;
+                transport.setWebView(web);
+                resultMsg.sendToTarget();
+                return true;
+            }
+            @Override public void onCloseWindow(WebView window){
+                Tab t=findTab(window); if(t!=null){int index=tabs.indexOf(t);if(index>=0&&tabs.size()>1)closeTab(index);}
+            }
+            @Override public void onShowCustomView(View view,CustomViewCallback callback){showHtml5Fullscreen(view,callback);}
+            @Override public void onHideCustomView(){hideHtml5Fullscreen();}
             @Override public void onProgressChanged(WebView v,int p){
                 if(v==web){progress.setProgress(p);progress.setVisibility(p>=100?View.GONE:View.VISIBLE);}
             }
@@ -707,6 +730,15 @@ public class MainActivity extends Activity {
                     Tab tab=findTab(v); if(tab!=null){tab.title=t;if(v==web)setTitle(t+" — A B");refreshTabs();persistState();}
                 }
             }
+        });
+        web.setOnLongClickListener(v->{
+            WebView.HitTestResult hit=web.getHitTestResult();
+            if(hit==null)return false;
+            int type=hit.getType();
+            if(type==WebView.HitTestResult.IMAGE_TYPE||type==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE){
+                String imageUrl=hit.getExtra(); if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions(web,imageUrl);return true;}
+            }
+            return false;
         });
         web.setWebViewClient(new WebViewClient(){
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
@@ -737,6 +769,133 @@ public class MainActivity extends Activity {
                 receive(msg.getData());
             });
                     installBlobHook();
+        }
+    }
+
+
+    private boolean launchFileChooser(android.webkit.ValueCallback<Uri[]> callback,WebChromeClient.FileChooserParams params){
+        if(pendingFileCallback!=null)pendingFileCallback.onReceiveValue(null);
+        pendingFileCallback=callback; pendingCameraUri=null; pendingCameraFile=null;
+        try{
+            android.content.Intent pick=params.createIntent();
+            pick.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            android.content.Intent chooser=android.content.Intent.createChooser(pick,"Choose a file");
+            boolean acceptsImages=false;
+            String[] types=params.getAcceptTypes();
+            if(types!=null)for(String type:types)if(type!=null&&(type.startsWith("image/")||type.equals("*/*"))){acceptsImages=true;break;}
+            if(acceptsImages){
+                File dir=new File(getCacheDir(),"camera");
+                if(!dir.exists()&&!dir.mkdirs())throw new IOException("Cannot create camera cache");
+                pendingCameraFile=new File(dir,"upload-"+System.currentTimeMillis()+".jpg");
+                pendingCameraUri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".fileprovider",pendingCameraFile);
+                android.content.Intent camera=new android.content.Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                camera.putExtra(MediaStore.EXTRA_OUTPUT,pendingCameraUri);
+                camera.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION|android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                chooser.putExtra(android.content.Intent.EXTRA_INITIAL_INTENTS,new android.content.Intent[]{camera});
+            }
+            startActivityForResult(chooser,REQUEST_FILE_CHOOSER);
+            return true;
+        }catch(Exception e){
+            pendingFileCallback=null; callback.onReceiveValue(null);
+            toast("Cannot open file picker: "+e.getMessage()); return false;
+        }
+    }
+
+    private void showHtml5Fullscreen(View view,WebChromeClient.CustomViewCallback callback){
+        if(view==null)return;
+        if(fullscreenCustomView!=null){if(callback!=null)callback.onCustomViewHidden();return;}
+        fullscreenCustomView=view; fullscreenCallback=callback;
+        fullscreenContainer=new FrameLayout(this); fullscreenContainer.setBackgroundColor(android.graphics.Color.BLACK);
+        fullscreenContainer.addView(view,new FrameLayout.LayoutParams(-1,-1));
+        ((FrameLayout)getWindow().getDecorView()).addView(fullscreenContainer,new FrameLayout.LayoutParams(-1,-1));
+        if(toolbar!=null)toolbar.setVisibility(View.GONE);
+        if(progress!=null)progress.setVisibility(View.GONE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private void hideHtml5Fullscreen(){
+        if(fullscreenCustomView==null)return;
+        if(fullscreenContainer!=null){
+            ((FrameLayout)getWindow().getDecorView()).removeView(fullscreenContainer);
+            fullscreenContainer.removeAllViews();
+        }
+        fullscreenCustomView=null; fullscreenContainer=null;
+        WebChromeClient.CustomViewCallback callback=fullscreenCallback; fullscreenCallback=null;
+        if(callback!=null)callback.onCustomViewHidden();
+        if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
+        applyFullScreenMode();
+    }
+
+    private void showImageActions(WebView source,String imageUrl){
+        String[] actions={"Save image","Open image in new tab","Copy image address","Share image address"};
+        new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(actions,(d,which)->{
+            if(which==0)httpDownload(source,imageUrl,null,null,guessImageMime(imageUrl));
+            else if(which==1)createTab(imageUrl,true);
+            else if(which==2){
+                ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Image address",imageUrl));
+                toast("Image address copied");
+            }else{
+                android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,imageUrl);
+                startActivity(android.content.Intent.createChooser(share,"Share image"));
+            }
+        }).setNegativeButton("Cancel",null).show();
+    }
+
+    private String guessImageMime(String url){
+        String u=url.toLowerCase(java.util.Locale.ROOT);
+        if(u.contains(".png"))return "image/png";
+        if(u.contains(".webp"))return "image/webp";
+        if(u.contains(".gif"))return "image/gif";
+        if(u.contains(".svg"))return "image/svg+xml";
+        return "image/jpeg";
+    }
+
+    private void showFindInPage(){
+        if(web==null)return;
+        EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Find on this page");
+        LinearLayout box=new LinearLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(query,new LinearLayout.LayoutParams(-1,dp(48)));
+        new android.app.AlertDialog.Builder(this).setTitle("Find in page").setView(box)
+            .setPositiveButton("Find next",(d,w)->{String q=query.getText().toString();if(!q.isEmpty())web.findAllAsync(q);})
+            .setNeutralButton("Clear highlights",(d,w)->web.clearMatches()).setNegativeButton("Close",null).show();
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+            public void onTextChanged(CharSequence s,int st,int before,int count){if(web!=null){if(s.length()==0)web.clearMatches();else web.findAllAsync(s.toString());}}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+    }
+
+    private void toggleDesktopMode(){
+        if(web==null)return;
+        WebSettings settings=web.getSettings();
+        boolean desktop=!settings.getUserAgentString().contains("X11");
+        if(desktop){
+            String ua=settings.getUserAgentString().replace("Mobile ","").replace("Android ","X11; Linux x86_64 ");
+            settings.setUserAgentString(ua);
+            settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
+        }else{
+            settings.setUserAgentString(null);
+            settings.setUseWideViewPort(false);settings.setLoadWithOverviewMode(false);
+        }
+        web.reload();
+        toast(desktop?"Desktop site enabled":"Mobile site enabled");
+    }
+
+    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==REQUEST_FILE_CHOOSER){
+            Uri[] result=null;
+            if(resultCode==RESULT_OK){
+                if(data!=null)result=WebChromeClient.FileChooserParams.parseResult(resultCode,data);
+                if((result==null||result.length==0)&&pendingCameraUri!=null&&pendingCameraFile!=null&&pendingCameraFile.exists()&&pendingCameraFile.length()>0)
+                    result=new Uri[]{pendingCameraUri};
+            }
+            if(pendingFileCallback!=null)pendingFileCallback.onReceiveValue(result);
+            pendingFileCallback=null;pendingCameraUri=null;pendingCameraFile=null;
+        }
+        if(requestCode==REQUEST_INSTALL_HELPER){
+            if(Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls())installHelperApk();
+            else toast("Allow A B to install unknown apps, then choose Install helper again.");
         }
     }
 
