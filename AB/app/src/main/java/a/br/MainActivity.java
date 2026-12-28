@@ -53,6 +53,16 @@ public class MainActivity extends Activity {
     private View fullscreenCustomView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private FrameLayout fullscreenContainer;
+    private TextView floatingClock;
+    private final android.os.Handler clockHandler=new android.os.Handler();
+    private final Runnable clockTick=new Runnable(){@Override public void run(){updateFloatingClock();clockHandler.postDelayed(this,1000);}};
+    private int navigationWidthDp=180;
+    private static final String KEY_CLOCK_VISIBLE="floating_clock_visible";
+    private static final String KEY_CLOCK_X="floating_clock_x";
+    private static final String KEY_CLOCK_Y="floating_clock_y";
+    private static final String KEY_TOGGLE_X="floating_toggle_x";
+    private static final String KEY_TOGGLE_Y="floating_toggle_y";
+    private static final String KEY_NAV_WIDTH="navigation_width_dp";
     private android.os.Handler scrollHandler=new android.os.Handler();
     private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+autoScrollSpeed+")",null);scrollHandler.postDelayed(this,40);}}};
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
@@ -99,6 +109,7 @@ public class MainActivity extends Activity {
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
         fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
         compactToolbar=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_COMPACT_TOOLBAR,false);
+        navigationWidthDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_NAV_WIDTH,180);
         buildLayout();
         if (standaloneMode) {
             addressRow.setVisibility(View.GONE);
@@ -203,6 +214,8 @@ public class MainActivity extends Activity {
             menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
             menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
             menu.getMenu().add("Find in page").setOnMenuItemClickListener(item->{showFindInPage();return true;});
+            menu.getMenu().add("Navigation button width").setOnMenuItemClickListener(item->{showNavigationWidth();return true;});
+            menu.getMenu().add("Floating clock").setCheckable(true).setChecked(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)).setOnMenuItemClickListener(item->{setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false));return true;});
             menu.getMenu().add("Desktop site").setCheckable(true).setChecked(web!=null&&web.getSettings().getUserAgentString().contains("X11")).setOnMenuItemClickListener(item->{toggleDesktopMode();return true;});
             menu.show();
         });
@@ -220,7 +233,19 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout.LayoutParams toggleParams=new android.widget.FrameLayout.LayoutParams(dp(48),dp(48),android.view.Gravity.BOTTOM|android.view.Gravity.END);
         toggleParams.setMargins(0,0,dp(16),dp(16));
         tabHost.addView(controlsToggle,toggleParams);
-        controlsToggle.setOnClickListener(v->showBrowserButtons());
+        installMovableOverlay(controlsToggle,KEY_TOGGLE_X,KEY_TOGGLE_Y,()->showBrowserButtons(),false);
+        floatingClock=new TextView(this);
+        floatingClock.setTextSize(13);floatingClock.setTextColor(0xFFFFFFFF);
+        floatingClock.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
+        floatingClock.setPadding(dp(10),dp(6),dp(10),dp(6));
+        floatingClock.setBackground(new android.graphics.drawable.GradientDrawable(){ {setColor(0xCC202124);setCornerRadius(dp(18));setStroke(dp(1),0x66FFFFFF);} });
+        floatingClock.setElevation(dp(8));
+        android.widget.FrameLayout.LayoutParams clockParams=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.END);
+        clockParams.setMargins(0,dp(80),dp(12),0);
+        tabHost.addView(floatingClock,clockParams);
+        installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,null,true);
+        setFloatingClockVisible(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false));
+        clockHandler.post(clockTick);
         status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
         status.setText(""); status.setVisibility(View.GONE); root.addView(status);
         setContentView(root);
@@ -292,7 +317,7 @@ public class MainActivity extends Activity {
             toolbar.removeView(addressRow);toolbar.removeView(nav);
             mergedRow.removeAllViews();
             mergedRow.addView(addressRow,new LinearLayout.LayoutParams(0,dp(46),1));
-            mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(180),dp(46)));
+            mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(navigationWidthDp),dp(46)));
             int tabIndex=toolbar.indexOfChild(tabScroll);
             toolbar.addView(mergedRow,Math.max(0,tabIndex));
             for(int i=0;i<nav.getChildCount();i++){
@@ -851,6 +876,87 @@ public class MainActivity extends Activity {
         return "image/jpeg";
     }
 
+
+    private void installMovableOverlay(View view,String keyX,String keyY,Runnable clickAction,boolean initiallyHidden){
+        android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+        if(prefs.contains(keyX)&&prefs.contains(keyY)){
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)view.getLayoutParams();
+            lp.gravity=android.view.Gravity.TOP|android.view.Gravity.START;
+            lp.leftMargin=dp(prefs.getInt(keyX,0));lp.topMargin=dp(prefs.getInt(keyY,0));
+            view.setLayoutParams(lp);
+        }
+        final int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        view.setOnTouchListener(new View.OnTouchListener(){
+            float downX,downY;int startLeft,startTop;boolean dragging;
+            @Override public boolean onTouch(View v,android.view.MotionEvent event){
+                FrameLayout parent=(FrameLayout)v.getParent();
+                if(parent==null)return false;
+                FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)v.getLayoutParams();
+                if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+                    int[] pos=new int[2];v.getLocationOnScreen(pos);
+                    int[] parentPos=new int[2];parent.getLocationOnScreen(parentPos);
+                    startLeft=pos[0]-parentPos[0];startTop=pos[1]-parentPos[1];
+                    downX=event.getRawX();downY=event.getRawY();dragging=false;return true;
+                }
+                if(event.getAction()==android.view.MotionEvent.ACTION_MOVE){
+                    float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
+                    if(!dragging&&(Math.abs(dx)>slop||Math.abs(dy)>slop))dragging=true;
+                    if(dragging){
+                        lp.gravity=android.view.Gravity.TOP|android.view.Gravity.START;
+                        lp.leftMargin=Math.max(0,Math.min(parent.getWidth()-v.getWidth(),startLeft+Math.round(dx)));
+                        lp.topMargin=Math.max(0,Math.min(parent.getHeight()-v.getHeight(),startTop+Math.round(dy)));
+                        lp.rightMargin=0;lp.bottomMargin=0;v.setLayoutParams(lp);
+                    }
+                    return true;
+                }
+                if(event.getAction()==android.view.MotionEvent.ACTION_UP){
+                    if(dragging){
+                        prefs.edit().putInt(keyX,Math.round(lp.leftMargin/getResources().getDisplayMetrics().density))
+                            .putInt(keyY,Math.round(lp.topMargin/getResources().getDisplayMetrics().density)).apply();
+                    }else if(clickAction!=null)clickAction.run();
+                    v.performClick();return true;
+                }
+                return true;
+            }
+        });
+        view.setOnClickListener(v->{});
+    }
+
+    private void updateFloatingClock(){
+        if(floatingClock==null)return;
+        String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date());
+        floatingClock.setText(time);
+    }
+
+    private void setFloatingClockVisible(boolean visible){
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_CLOCK_VISIBLE,visible).apply();
+        if(floatingClock!=null)floatingClock.setVisibility(visible?View.VISIBLE:View.GONE);
+        updateFloatingClock();
+        toast(visible?"Floating clock enabled — drag it anywhere":"Floating clock hidden");
+    }
+
+    private void showNavigationWidth(){
+        android.widget.LinearLayout box=new android.widget.LinearLayout(this);box.setOrientation(1);box.setPadding(dp(20),dp(12),dp(20),0);
+        TextView value=new TextView(this);value.setText("Navigation row width: "+navigationWidthDp+" dp");
+        android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(180);bar.setProgress(Math.max(0,Math.min(180,navigationWidthDp-100)));
+        box.addView(value);box.addView(bar);
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){navigationWidthDp=100+p;value.setText("Navigation row width: "+navigationWidthDp+" dp");applyNavigationWidth();}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}
+            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        new android.app.AlertDialog.Builder(this).setTitle("Resize navigation buttons").setView(box)
+            .setPositiveButton("Save",(d,w)->getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_NAV_WIDTH,navigationWidthDp).apply())
+            .setNegativeButton("Close",null).show();
+    }
+
+    private void applyNavigationWidth(){
+        if(compactToolbar&&mergedRow!=null&&nav!=null){
+            LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)nav.getLayoutParams();
+            p.width=dp(navigationWidthDp);p.weight=0;nav.setLayoutParams(p);
+        }
+    }
+
     private void showFindInPage(){
         if(web==null)return;
         EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Find on this page");
@@ -1051,6 +1157,8 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
     @Override protected void onDestroy(){
         scrollHandler.removeCallbacks(scrollTask);
+        clockHandler.removeCallbacks(clockTick);
+        if(pendingFileCallback!=null){pendingFileCallback.onReceiveValue(null);pendingFileCallback=null;}
         persistState();
         for(String id:sessions.keySet())discard(id);
         for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
