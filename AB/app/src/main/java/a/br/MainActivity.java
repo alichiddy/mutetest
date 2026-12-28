@@ -905,10 +905,6 @@ public class MainActivity extends Activity {
             }
             @Override public void onShowCustomView(View view,CustomViewCallback callback){showHtml5Fullscreen(view,callback);}
             @Override public void onHideCustomView(){hideHtml5Fullscreen();}
-            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
-                applyUserAgentForUrl(v,url);
-                super.onPageStarted(v,url,favicon);
-            }
             @Override public void onProgressChanged(WebView v,int p){
                 if(v==web){progress.setProgress(p);progress.setVisibility(p>=100?View.GONE:View.VISIBLE);}
             }
@@ -928,6 +924,10 @@ public class MainActivity extends Activity {
             return false;
         });
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
+                applyUserAgentForUrl(v,url);
+                super.onPageStarted(v,url,favicon);
+            }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
                 Tab tab=findTab(v);
                 if(tab!=null&&request!=null&&request.getUrl()!=null)VpnTabs.learn(tab.id,request.getUrl().getHost());
