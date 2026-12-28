@@ -181,15 +181,15 @@ public class MainActivity extends Activity {
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
         tabScroll.addView(tabsRow); toolbar.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         nav=new LinearLayout(this);
-        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), historyButton=btn("History"), downloads=btn("↓"), install=btn("Install"), vpnSetup=btn("VPN"), more=btn("⋮");
-        vpnSetup.setTextSize(10);
-        for(Button x:new Button[]{back,forward,reload,historyButton,downloads,install,vpnSetup,more})
+        Button back=btn("‹"), forward=btn("›"), reload=btn("↻"), more=btn("⋮");
+        for(Button x:new Button[]{back,forward,reload,more})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
-        install.setOnClickListener(v->{if(web!=null)PwaInstaller.install(this,web);});
-        vpnSetup.setOnClickListener(v->showVpnHelperInfo());
         toolbar.addView(nav);
         more.setOnClickListener(v->{
             android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
+            menu.getMenu().add("History").setOnMenuItemClickListener(item->{showHistory();return true;});
+            menu.getMenu().add("Downloads").setOnMenuItemClickListener(item->{showDownloadManager();return true;});
+            menu.getMenu().add("Install").setOnMenuItemClickListener(item->{if(web!=null)PwaInstaller.install(this,web);return true;});
             menu.getMenu().add("VPN / Helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
             menu.getMenu().add("Notification methods").setOnMenuItemClickListener(item->{showNotificationMethods();return true;});
             menu.getMenu().add(toolbarBottom?"Move toolbar to top":"Move toolbar to bottom").setOnMenuItemClickListener(item->{setToolbarBottom(!toolbarBottom);return true;});
@@ -197,7 +197,6 @@ public class MainActivity extends Activity {
             if(fullScreenMode!=0&&!buttonsHidden)menu.getMenu().add("Hide buttons").setOnMenuItemClickListener(item->{hideBrowserButtons();return true;});
             menu.getMenu().add(compactToolbar?"Use three toolbar rows":"Merge address and navigation rows").setOnMenuItemClickListener(item->{setCompactToolbar(!compactToolbar);return true;});
             menu.getMenu().add("Reading options").setOnMenuItemClickListener(item->{showReadingOptions();return true;});
-
             menu.show();
         });
         root.addView(toolbar);
@@ -290,7 +289,7 @@ public class MainActivity extends Activity {
             toolbar.removeView(addressRow);toolbar.removeView(nav);
             mergedRow.removeAllViews();
             mergedRow.addView(addressRow,new LinearLayout.LayoutParams(0,dp(46),1));
-            mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(270),dp(46)));
+            mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(180),dp(46)));
             int tabIndex=toolbar.indexOfChild(tabScroll);
             toolbar.addView(mergedRow,Math.max(0,tabIndex));
             for(int i=0;i<nav.getChildCount();i++){
@@ -799,6 +798,75 @@ public class MainActivity extends Activity {
         for(Tab t:tabs)if(t.view==v)return t;
         return null;
     }
+    private void showDownloadManager(){
+        DownloadManager dm=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+        java.util.ArrayList<Long> ids=new java.util.ArrayList<>();
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+        java.util.ArrayList<Uri> blobUris=new java.util.ArrayList<>();
+        java.util.ArrayList<String> blobNames=new java.util.ArrayList<>();
+        try{
+            DownloadManager.Query q=new DownloadManager.Query();
+            android.database.Cursor c=dm.query(q);
+            if(c!=null)try{
+                int idCol=c.getColumnIndex(DownloadManager.COLUMN_ID);
+                int titleCol=c.getColumnIndex(DownloadManager.COLUMN_TITLE);
+                int statusCol=c.getColumnIndex(DownloadManager.COLUMN_STATUS);
+                int doneCol=c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR);
+                int totalCol=c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES);
+                int reasonCol=c.getColumnIndex(DownloadManager.COLUMN_REASON);
+                while(c.moveToNext()){
+                    long id=c.getLong(idCol);int st=c.getInt(statusCol);
+                    long done=c.getLong(doneCol),total=c.getLong(totalCol);
+                    String state=st==DownloadManager.STATUS_SUCCESSFUL?"Complete":st==DownloadManager.STATUS_FAILED?"Failed":st==DownloadManager.STATUS_PAUSED?"Paused":st==DownloadManager.STATUS_PENDING?"Waiting":"Downloading";
+                    if(st==DownloadManager.STATUS_FAILED&&reasonCol>=0)state+=" ("+c.getInt(reasonCol)+")";
+                    String size=total>0?android.text.format.Formatter.formatFileSize(this,done)+" / "+android.text.format.Formatter.formatFileSize(this,total):android.text.format.Formatter.formatFileSize(this,done);
+                    ids.add(id);labels.add(c.getString(titleCol)+"\n"+state+" · "+size);
+                }
+            }finally{c.close();}
+        }catch(Exception e){toast("Cannot read downloads: "+e.getMessage());}
+        if(Build.VERSION.SDK_INT>=29){
+            android.database.Cursor c=null;
+            try{
+                c=getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.MediaColumns._ID,MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.RELATIVE_PATH},
+                    MediaStore.MediaColumns.RELATIVE_PATH+"=?",new String[]{Environment.DIRECTORY_DOWNLOADS+"/A B/"},MediaStore.MediaColumns.DATE_ADDED+" DESC");
+                if(c!=null)while(c.moveToNext()){
+                    long id=c.getLong(0);String name=c.getString(1);
+                    Uri u=android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,id);
+                    blobUris.add(u);blobNames.add(name);labels.add(name+"\nSaved · Blob / browser file");
+                    ids.add(-1L);
+                }
+            }catch(Exception ignored){}finally{if(c!=null)c.close();}
+        }
+        if(labels.isEmpty()){labels.add("No downloads yet");}
+        android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels);
+        android.widget.ListView list=new android.widget.ListView(this);list.setAdapter(adapter);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Download manager").setView(list).setNegativeButton("Close",null).create();
+        list.setOnItemClickListener((parent,view,position,row)->{
+            if(position>=ids.size())return;
+            long id=ids.get(position);
+            if(id==-1L){
+                Uri u=blobUris.get(blobUris.size()-1);
+                try{android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW);intent.setDataAndType(u,getContentResolver().getType(u));intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);}catch(Exception e){toast("No app can open this file");}
+            }else{
+                try{Uri u=dm.getUriForDownloadedFile(id);if(u!=null){android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW);intent.setDataAndType(u,dm.getMimeTypeForDownloadedFile(id));intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);}else toast("This download is not complete yet");}catch(Exception e){toast("Cannot open download: "+e.getMessage());}
+            }
+        });
+        list.setOnItemLongClickListener((parent,view,position,row)->{
+            if(position>=ids.size())return true;
+            long id=ids.get(position);
+            new android.app.AlertDialog.Builder(this).setItems(new String[]{"Open","Delete from download list and storage"},(d,which)->{
+                if(which==0)list.performItemClick(list.getChildAt(position),position, list.getItemIdAtPosition(position));
+                else if(id==-1L){
+                    Uri u=blobUris.get(blobUris.size()-1);
+                    getContentResolver().delete(u,null,null);toast("Download deleted");showDownloadManager();
+                }else{dm.remove(id);toast("Download removed");showDownloadManager();}
+            }).setNegativeButton("Cancel",null).show();
+            return true;
+        });
+        dialog.show();
+    }
+
     private void httpDownload(WebView source,String url,String ua,String cd,String mime){
         try{
             DownloadManager.Request r=new DownloadManager.Request(Uri.parse(url));r.setTitle("A B download");
