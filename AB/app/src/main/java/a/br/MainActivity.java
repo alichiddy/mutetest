@@ -300,20 +300,32 @@ public class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Full screen page mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{fullScreenMode=w;buttonsHidden=false;getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();applyFullScreenMode();d.dismiss();}).setNegativeButton("Close",null).show();
     }
     private void applyFullScreenMode(){
-        int flags=0;
-        if(fullScreenMode!=0){
-            flags|=View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
-            if(fullScreenMode==1||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
-            if(fullScreenMode==2||fullScreenMode==3)flags|=View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-            flags|=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-            if(Build.VERSION.SDK_INT>=21){getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);}
-        }else{
-            if(Build.VERSION.SDK_INT>=21){getWindow().setStatusBarColor(0xFF000000);getWindow().setNavigationBarColor(0xFF000000);}
+        if(getWindow()==null||getWindow().getDecorView()==null)return;
+        android.view.Window window=getWindow();
+        View decor=window.getDecorView();
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,fullScreenMode==0);
+        androidx.core.view.WindowInsetsControllerCompat controller=androidx.core.view.WindowCompat.getInsetsController(window,decor);
+        controller.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        int statusType=androidx.core.view.WindowInsetsCompat.Type.statusBars();
+        int navType=androidx.core.view.WindowInsetsCompat.Type.navigationBars();
+        if(Build.VERSION.SDK_INT>=21){
+            if(fullScreenMode==0){
+                window.setStatusBarColor(0xFF000000);
+                window.setNavigationBarColor(0xFF000000);
+            }else{
+                window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+                window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+            }
         }
-        getWindow().getDecorView().setSystemUiVisibility(flags);
-        if(toolbar!=null){toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);progress.setVisibility(buttonsHidden?View.GONE:progress.getVisibility());}
+        controller.show(statusType|navType);
+        if(fullScreenMode==1)controller.hide(statusType);
+        else if(fullScreenMode==2)controller.hide(navType);
+        else if(fullScreenMode==3)controller.hide(statusType|navType);
+        if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
+        if(progress!=null&&buttonsHidden)progress.setVisibility(View.GONE);
         if(controlsToggle!=null)controlsToggle.setVisibility(fullScreenMode!=0&&buttonsHidden?View.VISIBLE:View.GONE);
     }
+
     private void hideBrowserButtons(){buttonsHidden=true;toolbar.setVisibility(View.GONE);progress.setVisibility(View.GONE);controlsToggle.setVisibility(View.VISIBLE);}
     private void showBrowserButtons(){buttonsHidden=false;toolbar.setVisibility(View.VISIBLE);controlsToggle.setVisibility(View.GONE);applyToolbarPosition();}
     private void setCompactToolbar(boolean compact){
