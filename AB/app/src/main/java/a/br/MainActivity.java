@@ -112,6 +112,8 @@ public class MainActivity extends Activity {
         boolean sharedSession = true; // old tabs keep the existing Default profile
         String url = "https://www.google.com/";
         String title = "New tab";
+        int scrollY;
+        boolean restoreScroll;
         Tab(WebView v) { view = v; }
     }
     private static class HistoryEntry {
@@ -449,6 +451,7 @@ public class MainActivity extends Activity {
                 t.sharedSession=o.optBoolean("sharedSession",true);
                 t.url=o.optString("url","https://www.google.com/");
                 t.title=o.optString("title","New tab");
+                t.scrollY=Math.max(0,o.optInt("scrollY",0));t.restoreScroll=t.scrollY>0;
                 tabs.add(t);
             }
         } catch(Exception ignored) {}
@@ -474,10 +477,10 @@ public class MainActivity extends Activity {
         try {
             org.json.JSONArray a=new org.json.JSONArray();
             for(Tab t:tabs){
-                if(t.view!=null&&t.view.getUrl()!=null)t.url=t.view.getUrl();
+                if(t.view!=null){if(t.view.getUrl()!=null)t.url=t.view.getUrl();t.scrollY=Math.max(0,t.view.getScrollY());}
                 org.json.JSONObject o=new org.json.JSONObject();
                 o.put("id",t.id); o.put("local",t.local); o.put("sharedSession",t.sharedSession);
-                o.put("url",t.url); o.put("title",t.title); a.put(o);
+                o.put("url",t.url); o.put("title",t.title);o.put("scrollY",t.scrollY); a.put(o);
             }
             org.json.JSONArray h=new org.json.JSONArray();
             int from=Math.max(0,history.size()-MAX_HISTORY);
@@ -872,7 +875,10 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v,String url){
                 Tab tab=findTab(v);
-                if(tab!=null){tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);}
+                if(tab!=null){
+                    tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);
+                    if(tab.restoreScroll&&tab.scrollY>0){final int restoreY=tab.scrollY;tab.restoreScroll=false;v.postDelayed(()->v.evaluateJavascript("(function(y){var n=0;var timer=setInterval(function(){var r=document.scrollingElement||document.documentElement||document.body;var max=r?Math.max(0,r.scrollHeight-innerHeight):0;window.scrollTo(0,Math.min(y,max));if(++n>20||window.scrollY>=Math.min(y,max)-2)clearInterval(timer);},250);})("+restoreY+");",null),300);}
+                }
                 if(v==web){address.setText(url);refreshTabs();}
                 VpnTabs.sync();
                 persistState();
