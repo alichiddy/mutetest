@@ -244,7 +244,8 @@ public class MainActivity extends Activity {
         clockParams.setMargins(0,dp(80),dp(12),0);
         tabHost.addView(floatingClock,clockParams);
         installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,null,true);
-        setFloatingClockVisible(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false));
+        floatingClock.setVisibility(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)?View.VISIBLE:View.GONE);
+        updateFloatingClock();
         clockHandler.post(clockTick);
         status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
         status.setText(""); status.setVisibility(View.GONE); root.addView(status);
