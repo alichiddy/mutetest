@@ -110,13 +110,9 @@ public class MainActivity extends Activity {
         loadSavedState();
         if (tabs.isEmpty()) createTab("https://www.google.com/", true);
         else {
-            for (int i=0;i<tabs.size();i++) {
-                Tab t=tabs.get(i);
-                createWebView(t);
-                if (t.url==null || t.url.isEmpty()) t.url="https://www.google.com/";
-                t.view.loadUrl(t.url);
-            }
             selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
+            // Restore only the previously selected tab. Other tabs stay saved and
+            // create their WebViews only when the user switches to them.
             showSelectedTab();
         }
         vpnSource = new VpnTabs.Source() {
@@ -455,12 +451,21 @@ public class MainActivity extends Activity {
     private void showSelectedTab() {
         if(tabs.isEmpty()){web=null;return;}
         selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
+        Tab selected=tabs.get(selectedTab);
+        if(selected.view==null){
+            if(selected.url==null||selected.url.isEmpty())selected.url="https://www.google.com/";
+            createWebView(selected);
+            selected.view.loadUrl(selected.url);
+        }
         for(int i=0;i<tabs.size();i++){
             Tab t=tabs.get(i);
             if(t.view!=null)t.view.setVisibility(i==selectedTab?View.VISIBLE:View.GONE);
         }
-        web=tabs.get(selectedTab).view;
-        if(web!=null&&web.getUrl()!=null)address.setText(web.getUrl());
+        web=selected.view;
+        if(web!=null){
+            String currentUrl=web.getUrl();
+            address.setText(currentUrl!=null?currentUrl:selected.url);
+        }
         refreshTabs();
         VpnTabs.sync();
         persistState();
@@ -557,8 +562,8 @@ public class MainActivity extends Activity {
             t.view = null;
         }
         t.sharedSession = shared;
-        createWebView(t);
-        if (t.url != null && !t.url.isEmpty()) t.view.loadUrl(t.url);
+        // A dormant background tab remains dormant after changing its session mode.
+        // showSelectedTab() creates it only if it is the selected tab.
         showSelectedTab();
         refreshTabs();
         persistState();
