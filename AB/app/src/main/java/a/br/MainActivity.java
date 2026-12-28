@@ -61,6 +61,8 @@ public class MainActivity extends Activity {
     private final android.os.Handler clockHandler=new android.os.Handler();
     private final Runnable clockTick=new Runnable(){@Override public void run(){updateFloatingClock();clockHandler.postDelayed(this,1000);}};
     private int navigationWidthDp=180;
+    private int textZoom=100;
+    private static final String KEY_TEXT_ZOOM="text_zoom_percent";
     private static final String KEY_CLOCK_VISIBLE="floating_clock_visible";
     private static final String KEY_CLOCK_X="floating_clock_x";
     private static final String KEY_CLOCK_Y="floating_clock_y";
@@ -116,6 +118,7 @@ public class MainActivity extends Activity {
         fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
         compactToolbar=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_COMPACT_TOOLBAR,false);
         navigationWidthDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_NAV_WIDTH,180);
+        textZoom=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_TEXT_ZOOM,100);
         buildLayout();
         if (standaloneMode) {
             addressRow.setVisibility(View.GONE);
@@ -203,11 +206,12 @@ public class MainActivity extends Activity {
         tabsRow=new LinearLayout(this); tabsRow.setOrientation(0); tabsRow.setPadding(4,0,4,2);
         tabScroll.addView(tabsRow); toolbar.addView(tabScroll,new LinearLayout.LayoutParams(-1,dp(42)));
         nav=new LinearLayout(this);
+        android.widget.ImageButton home=iconButton(android.R.drawable.ic_menu_view,"Home");
         android.widget.ImageButton back=iconButton(android.R.drawable.ic_media_previous,"Back");
         android.widget.ImageButton forward=iconButton(android.R.drawable.ic_media_next,"Forward");
         android.widget.ImageButton reload=iconButton(android.R.drawable.ic_popup_sync,"Reload");
         android.widget.ImageButton more=iconButton(android.R.drawable.ic_menu_more,"More tools");
-        for(android.widget.ImageButton x:new android.widget.ImageButton[]{back,forward,reload,more})
+        for(android.widget.ImageButton x:new android.widget.ImageButton[]{home,back,forward,reload,more})
             nav.addView(x,new LinearLayout.LayoutParams(0,dp(40),1));
         toolbar.addView(nav);
         more.setOnClickListener(v->showMainMenu(more));
@@ -250,6 +254,7 @@ public class MainActivity extends Activity {
             if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}
             return false;
         });
+        home.setOnClickListener(v->{if(web!=null)web.loadUrl("https://www.google.com/");});
         back.setOnClickListener(v->{if(web!=null&&web.canGoBack())web.goBack();});
         forward.setOnClickListener(v->{if(web!=null&&web.canGoForward())web.goForward();});
         reload.setOnClickListener(v->{if(web!=null)web.reload();});
@@ -792,6 +797,7 @@ public class MainActivity extends Activity {
 
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
+        s.setTextZoom(textZoom);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(true); s.setSupportMultipleWindows(true);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
@@ -1094,15 +1100,16 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Text size","Translate page"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","Aa","文"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
             ()->showVpnHelperInfo(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
-            ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false))
+            ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
+            ()->showTextZoom(),()->translateCurrentPage()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
         for(int i=0;i<labels.length;i++){
@@ -1126,6 +1133,28 @@ public class MainActivity extends Activity {
         scroll.setFillViewport(true);scroll.addView(grid);
         menuDialogHolder[0]=new android.app.AlertDialog.Builder(this).setTitle("A B tools").setView(scroll).setNegativeButton("Close",null).create();
         menuDialogHolder[0].show();
+    }
+
+
+    private void showTextZoom(){
+        android.widget.LinearLayout box=new android.widget.LinearLayout(this);box.setOrientation(1);box.setPadding(dp(20),dp(10),dp(20),0);
+        TextView value=new TextView(this);value.setText("Page text size: "+textZoom+"%");
+        android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(150);bar.setProgress(Math.max(0,Math.min(150,textZoom-50)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){textZoom=50+p;value.setText("Page text size: "+textZoom+"%");for(Tab t:tabs)if(t.view!=null)t.view.getSettings().setTextZoom(textZoom);}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}
+            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        box.addView(value);box.addView(bar);
+        new android.app.AlertDialog.Builder(this).setTitle("Text size").setView(box)
+            .setPositiveButton("Save",(d,w)->getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_TEXT_ZOOM,textZoom).apply())
+            .setNegativeButton("Cancel",null).show();
+    }
+
+    private void translateCurrentPage(){
+        if(web==null||web.getUrl()==null)return;
+        String target="https://translate.google.com/translate?sl=auto&tl=en&u="+Uri.encode(web.getUrl());
+        createTab(target,true);
     }
 
     private void showFindInPage(){
