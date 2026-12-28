@@ -72,6 +72,8 @@ public class MainActivity extends Activity {
     private static final String KEY_TEXT_ZOOM="text_zoom_percent";
     private static final String KEY_CLOCK_VISIBLE="floating_clock_visible";
     private static final String KEY_CLOCK_SHOW_SECONDS="floating_clock_show_seconds";
+    private static final String KEY_LOCAL_TAB_COLOR="local_tab_color";
+    private int localTabColor=0xFFB7E3FF;
     private static final String KEY_CLOCK_X="floating_clock_x";
     private static final String KEY_CLOCK_Y="floating_clock_y";
     private static final String KEY_TOGGLE_X="floating_toggle_x";
@@ -134,6 +136,7 @@ public class MainActivity extends Activity {
         fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
         compactToolbar=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_COMPACT_TOOLBAR,false);
         navigationWidthDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_NAV_WIDTH,180);
+        localTabColor=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_LOCAL_TAB_COLOR,0xFFB7E3FF);
         textZoom=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_TEXT_ZOOM,100);
         buildLayout();
         if (standaloneMode) {
@@ -255,7 +258,7 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout.LayoutParams clockParams=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.END);
         clockParams.setMargins(0,dp(80),dp(12),0);
         tabHost.addView(floatingClock,clockParams);
-        installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,null,true);
+        installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,()->toggleClockSeconds(),true);
         floatingClock.setVisibility(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)?View.VISIBLE:View.GONE);
         updateFloatingClock();
         clockHandler.post(clockTick);
@@ -597,38 +600,63 @@ public class MainActivity extends Activity {
         persistState();
     }
 
+    private android.graphics.drawable.GradientDrawable tabCardBackground(int color,int strokeColor,int strokeWidth){
+        android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+        shape.setColor(color);shape.setCornerRadius(dp(12));shape.setStroke(dp(strokeWidth),strokeColor);
+        return shape;
+    }
+
     private void refreshTabs() {
         if(tabsRow==null)return;
         tabsRow.removeAllViews();
-        VpnTabs.Snapshot snapshot=buildVpnSnapshot();
+        int normalFill=0xFFFFFFFF;
         for(int i=0;i<tabs.size();i++){
             final int index=i; Tab t=tabs.get(i);
-            String label=t.title==null||t.title.trim().isEmpty()?"Tab "+(i+1):t.title;
-            if(label.length()>12)label=label.substring(0,11)+"…";
-            boolean conflict=t.local&&VpnTabs.hasConflict(t.id,snapshot);
-            boolean waiting=t.local&&VpnTabs.isVpnActive()&&!VpnTabs.isRoutingActive();
-            String mode=t.local?(conflict?"LOCAL ⚠ ":waiting?"LOCAL ! ":"LOCAL "):"VPN ";
-            mode += t.sharedSession ? "SH " : "SEP ";
-            Button b=btn((i==selectedTab?"● ":"")+mode+label);
-            b.setTextSize(10); b.setMinWidth(dp(78));
-            int tint=t.local?(i==selectedTab?0xFFFFD6A8:0xFFFFE9D5):(i==selectedTab?0xFFD5E5F8:0xFFECECEC);
-            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tint));
-            b.setOnClickListener(v->{selectedTab=index;showSelectedTab();});
+            String label=t.title==null||t.title.trim().isEmpty()?"Tab "+(i+1):t.title.trim();
+            int fill=t.local?localTabColor:normalFill;
+            int edge=i==selectedTab?(t.local?0xFF1676B8:0xFF64748B):(t.local?0xFF79BFEA:0xFFD8DEE6);
             LinearLayout item=new LinearLayout(this);
-            item.setOrientation(0);
-            item.addView(b,new LinearLayout.LayoutParams(-2,dp(38)));
-            Button menuButton=btn("⋮");
-            menuButton.setTextSize(16);
-            menuButton.setMinWidth(dp(30));
-            menuButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tint));
+            item.setOrientation(0);item.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(7),0,dp(3),0);
+            item.setBackground(tabCardBackground(fill,edge,i==selectedTab?2:1));
+            item.setElevation(dp(i==selectedTab?3:1));
+            View indicator=new View(this);
+            android.graphics.drawable.GradientDrawable dot=new android.graphics.drawable.GradientDrawable();
+            dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dot.setColor(i==selectedTab?0xFF176FA8:(t.local?0xFF4A9DCE:0xFF9AA5B1));
+            indicator.setBackground(dot);
+            LinearLayout.LayoutParams dotLp=new LinearLayout.LayoutParams(dp(7),dp(7));
+            dotLp.rightMargin=dp(6);
+            item.addView(indicator,dotLp);
+
+            TextView title=new TextView(this);
+            title.setText(label);title.setTextColor(0xFF17212B);title.setTextSize(11.5f);
+            title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            title.setContentDescription(label);
+            item.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+
+            TextView menuButton=new TextView(this);
+            menuButton.setText("⋮");menuButton.setTextSize(20);menuButton.setTextColor(0xFF344454);
+            menuButton.setGravity(android.view.Gravity.CENTER);
+            menuButton.setBackgroundResource(android.R.color.transparent);
+            menuButton.setContentDescription("Tab options");
+            item.addView(menuButton,new LinearLayout.LayoutParams(dp(27),-1));
             menuButton.setOnClickListener(v->showTabMenu(index,menuButton));
-            item.addView(menuButton,new LinearLayout.LayoutParams(dp(30),dp(38)));
-            item.setOnLongClickListener(v->{showTabMenu(index,b);return true;});
-            tabsRow.addView(item,new LinearLayout.LayoutParams(-2,dp(38)));
+            item.setOnClickListener(v->{selectedTab=index;showSelectedTab();});
+            item.setOnLongClickListener(v->{showTabMenu(index,item);return true;});
+            item.setContentDescription((t.local?"Local route":"VPN route")+", "+label);
+            LinearLayout.LayoutParams itemLp=new LinearLayout.LayoutParams(dp(154),dp(40));
+            itemLp.setMargins(dp(3),dp(1),dp(3),dp(1));
+            tabsRow.addView(item,itemLp);
         }
-        Button add=btn("+"); add.setTextSize(19);
+        TextView add=new TextView(this);add.setText("+");add.setTextSize(23);add.setTextColor(0xFF344454);
+        add.setGravity(android.view.Gravity.CENTER);
+        add.setBackground(tabCardBackground(0xFFFFFFFF,0xFFD8DEE6,1));
         add.setOnClickListener(v->createTab("https://www.google.com/",true));
-        tabsRow.addView(add,new LinearLayout.LayoutParams(dp(46),dp(38)));
+        LinearLayout.LayoutParams addLp=new LinearLayout.LayoutParams(dp(42),dp(40));
+        addLp.setMargins(dp(3),dp(1),dp(5),dp(1));
+        tabsRow.addView(add,addLp);
     }
 
     private VpnTabs.Snapshot buildVpnSnapshot() {
@@ -665,10 +693,33 @@ public class MainActivity extends Activity {
 
                 return true;
             });
+        if(tab.local)menu.getMenu().add("Change Local tab color")
+            .setOnMenuItemClickListener(item->{showLocalTabColorPicker();return true;});
         if(index!=selectedTab)menu.getMenu().add("Switch to this tab")
             .setOnMenuItemClickListener(item->{selectedTab=index;showSelectedTab();return true;});
         menu.getMenu().add("Close tab").setOnMenuItemClickListener(item->{closeTab(index);return true;});
         menu.show();
+    }
+
+    private void showLocalTabColorPicker(){
+        float[] hsv=new float[3];android.graphics.Color.colorToHSV(localTabColor,hsv);
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(20),dp(14),dp(20),dp(4));
+        TextView preview=new TextView(this);preview.setText("Local / VPN-helper tabs");preview.setTextColor(0xFF17212B);preview.setGravity(android.view.Gravity.CENTER);preview.setTextSize(14);preview.setPadding(dp(12),dp(12),dp(12),dp(12));
+        Runnable paint=()->preview.setBackground(tabCardBackground(android.graphics.Color.HSVToColor(hsv),0xFF1676B8,2));paint.run();
+        panel.addView(preview,new android.widget.LinearLayout.LayoutParams(-1,dp(54)));
+        String[] names={"Hue","Saturation","Brightness"};int[] max={360,100,100};
+        for(int i=0;i<3;i++){
+            final int component=i;TextView caption=new TextView(this);caption.setText(names[i]);panel.addView(caption);
+            android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(max[i]);bar.setProgress(Math.round(hsv[i]*(i==0?360:100)));panel.addView(bar);
+            bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){hsv[component]=p/(float)max[component];paint.run();}
+                public void onStartTrackingTouch(android.widget.SeekBar b){}
+                public void onStopTrackingTouch(android.widget.SeekBar b){}
+            });
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Local tab color").setView(panel)
+            .setPositiveButton("Apply",(d,w)->{localTabColor=android.graphics.Color.HSVToColor(hsv);getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_LOCAL_TAB_COLOR,localTabColor).apply();refreshTabs();toast("Local tab color updated");})
+            .setNegativeButton("Cancel",null).show();
     }
 
     private void setSessionMode(int index, boolean shared) {
@@ -865,6 +916,7 @@ public class MainActivity extends Activity {
 
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
+        web.setLayerType(View.LAYER_TYPE_HARDWARE,null);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
         s.setUserAgentString(defaultWebViewUserAgent);
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -898,6 +950,10 @@ public class MainActivity extends Activity {
                 WebView.WebViewTransport transport=(WebView.WebViewTransport)resultMsg.obj;
                 transport.setWebView(web);
                 resultMsg.sendToTarget();
+                return true;
+            }
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message){
+                if(message!=null){Tab tab=findTab(web);if(tab!=null&&isYouTubeUrl(tab.url))android.util.Log.w("ABYouTubeConsole",message.message()+" ["+message.messageLevel()+"]");}
                 return true;
             }
             @Override public void onCloseWindow(WebView window){
@@ -934,6 +990,7 @@ public class MainActivity extends Activity {
                 return null;
             }
             @Override public void onPageFinished(WebView v,String url){
+                if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
                 if(tab!=null){
                     tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);
@@ -1166,10 +1223,10 @@ public class MainActivity extends Activity {
         floatingClock.setText(time);
     }
 
-    private void setClockSecondsVisible(boolean visible){
-        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_CLOCK_SHOW_SECONDS,visible).apply();
+    private void toggleClockSeconds(){
+        boolean show=!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_SHOW_SECONDS,true);
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_CLOCK_SHOW_SECONDS,show).apply();
         updateFloatingClock();
-        toast(visible?"Clock seconds shown":"Clock seconds hidden");
     }
 
     private void setFloatingClockVisible(boolean visible){
@@ -1212,8 +1269,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock seconds","Text size","Translate page"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","◷","Aa","文"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Text size","Translate page"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","Aa","文"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
@@ -1221,7 +1278,7 @@ public class MainActivity extends Activity {
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
-            ()->setClockSecondsVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_SHOW_SECONDS,true)),
+            ()->showYoutubePlaybackReport(),
             ()->showTextZoom(),()->translateCurrentPage()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
@@ -1248,6 +1305,12 @@ public class MainActivity extends Activity {
         menuDialogHolder[0].show();
     }
 
+
+    private void showYoutubePlaybackReport(){
+        if(web==null||!isYouTubeUrl(web.getUrl())){toast("Open a YouTube Shorts or video page first");return;}
+        String js="(function(){var v=document.querySelector(\u0027video\u0027);if(!v)return JSON.stringify({video:false,url:location.href});var e=v.error;var b=[];try{for(var i=0;i<v.buffered.length;i++)b.push([v.buffered.start(i),v.buffered.end(i)]);}catch(x){}return JSON.stringify({video:true,paused:v.paused,muted:v.muted,ended:v.ended,currentTime:v.currentTime,duration:v.duration,readyState:v.readyState,networkState:v.networkState,videoWidth:v.videoWidth,videoHeight:v.videoHeight,currentSrc:v.currentSrc?new URL(v.currentSrc).hostname:\u0027\u0027,error:e?{code:e.code,message:e.message}:null,buffered:b,mp4:v.canPlayType(\u0027video/mp4; codecs=\\\"avc1.42E01E\\\"\u0027),webm:v.canPlayType(\u0027video/webm; codecs=\\\"vp9\\\"\u0027)});})()";
+        web.evaluateJavascript(js,value->{String report=value==null?"No media information returned":value;try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)report=(String)parsed;report=new org.json.JSONObject(report).toString(2);}catch(Exception ignored){}new android.app.AlertDialog.Builder(this).setTitle("YouTube playback report").setMessage(report).setPositiveButton("Copy",(d,w)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("YouTube playback report",report));toast("Report copied");}).setNegativeButton("Close",null).show();});
+    }
 
     private void showTextZoom(){
         android.widget.LinearLayout box=new android.widget.LinearLayout(this);box.setOrientation(1);box.setPadding(dp(20),dp(10),dp(20),0);
