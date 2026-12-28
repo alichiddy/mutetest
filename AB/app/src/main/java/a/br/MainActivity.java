@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private android.widget.LinearLayout tabsRow;
     private final java.util.ArrayList<Tab> tabs = new java.util.ArrayList<>();
     private final java.util.ArrayList<HistoryEntry> history = new java.util.ArrayList<>();
+    private final java.util.ArrayList<HistoryEntry> bookmarks = new java.util.ArrayList<>();
     private int selectedTab = 0;
     private String lastVpnStatus = "";
     private VpnTabs.Source vpnSource;
@@ -83,6 +84,7 @@ public class MainActivity extends Activity {
     private static final String KEY_TABS = "tabs";
     private static final String KEY_SELECTED = "selected";
     private static final String KEY_HISTORY = "history";
+    private static final String KEY_BOOKMARKS = "bookmarks";
     private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
     private static final int MAX_TABS = 20;
     private static final int MAX_HISTORY = 300;
@@ -204,6 +206,9 @@ public class MainActivity extends Activity {
         more.setOnClickListener(v->{
             android.widget.PopupMenu menu=new android.widget.PopupMenu(this,more);
             menu.getMenu().add("History").setOnMenuItemClickListener(item->{showHistory();return true;});
+            menu.getMenu().add("Bookmarks").setOnMenuItemClickListener(item->{showBookmarks();return true;});
+            menu.getMenu().add("Bookmark this page").setOnMenuItemClickListener(item->{addBookmark();return true;});
+            menu.getMenu().add("Share page").setOnMenuItemClickListener(item->{shareCurrentPage();return true;});
             menu.getMenu().add("Downloads").setOnMenuItemClickListener(item->{showDownloadManager();return true;});
             menu.getMenu().add("Install").setOnMenuItemClickListener(item->{if(web!=null)PwaInstaller.install(this,web);return true;});
             menu.getMenu().add("VPN / Helper setup").setOnMenuItemClickListener(item->{showVpnHelperInfo();return true;});
@@ -263,13 +268,31 @@ public class MainActivity extends Activity {
         reload.setOnClickListener(v->{if(web!=null)web.reload();});
     }
 
-    private void showReadingOptions() {
-        String[] options={keepScreenOn?"Turn keep screen on OFF":"Keep screen on","Auto-scroll: "+(autoScroll?"ON":"OFF"),"Auto-scroll speed"};
-        new android.app.AlertDialog.Builder(this).setTitle("Reading options").setItems(options,(d,which)->{
-            if(which==0){keepScreenOn=!keepScreenOn;applyKeepScreenOn();showReadingOptions();}
-            else if(which==1){autoScroll=!autoScroll;if(autoScroll)scrollHandler.post(scrollTask);else scrollHandler.removeCallbacks(scrollTask);showReadingOptions();}
-            else showScrollSpeed();
-        }).setNegativeButton("Close",null).show();
+    private void showReadingOptions(){
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(20),dp(12),dp(20),dp(4));
+        TextView keep=new TextView(this);keep.setText(keepScreenOn?"Keep screen on: ON":"Keep screen on: OFF");
+        Button keepButton=btn(keep.getText().toString());
+        TextView speedLabel=new TextView(this);
+        android.widget.SeekBar speed=new android.widget.SeekBar(this);speed.setMax(100);
+        speed.setProgress(Math.max(0,Math.min(100,Math.round((autoScrollSpeed-0.5f)*10))));
+        Runnable label=()->speedLabel.setText(String.format(java.util.Locale.getDefault(),"Auto-scroll speed: %.1f px / tick",autoScrollSpeed));
+        label.run();
+        speed.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){autoScrollSpeed=0.5f+p/10f;label.run();if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}
+            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        Button startPause=btn(autoScroll?"Pause scrolling":"Start scrolling");
+        Button stop=btn("Stop scrolling");
+        keepButton.setOnClickListener(v->{keepScreenOn=!keepScreenOn;applyKeepScreenOn();keepButton.setText(keepScreenOn?"Keep screen on: ON":"Keep screen on: OFF");});
+        startPause.setOnClickListener(v->{autoScroll=!autoScroll;if(autoScroll)scrollHandler.post(scrollTask);else scrollHandler.removeCallbacks(scrollTask);startPause.setText(autoScroll?"Pause scrolling":"Start scrolling");});
+        stop.setOnClickListener(v->{autoScroll=false;scrollHandler.removeCallbacks(scrollTask);startPause.setText("Start scrolling");});
+        panel.addView(keepButton);panel.addView(speedLabel);panel.addView(speed);
+        android.widget.LinearLayout actions=new android.widget.LinearLayout(this);actions.setOrientation(0);
+        actions.addView(startPause,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        actions.addView(stop,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        panel.addView(actions);
+        new android.app.AlertDialog.Builder(this).setTitle("Reading controls").setView(panel).setNegativeButton("Close",null).show();
     }
 
     private void showScrollSpeed() {
@@ -414,6 +437,13 @@ public class MainActivity extends Activity {
             }
         } catch(Exception ignored) {}
         try {
+            org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_BOOKMARKS,"[]"));
+            for(int i=0;i<a.length();i++){
+                org.json.JSONObject o=a.optJSONObject(i);if(o==null)continue;
+                bookmarks.add(new HistoryEntry(o.optString("url",""),o.optString("title",""),o.optLong("time",0)));
+            }
+        } catch(Exception ignored) {}
+        try {
             org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_HISTORY,"[]"));
             for(int i=0;i<a.length()&&i<MAX_HISTORY;i++){
                 org.json.JSONObject o=a.optJSONObject(i); if(o==null)continue;
@@ -439,9 +469,11 @@ public class MainActivity extends Activity {
                 HistoryEntry e=history.get(i); org.json.JSONObject o=new org.json.JSONObject();
                 o.put("url",e.url); o.put("title",e.title); o.put("time",e.time); h.put(o);
             }
+            org.json.JSONArray bm=new org.json.JSONArray();
+            for(HistoryEntry e:bookmarks){org.json.JSONObject o=new org.json.JSONObject();o.put("url",e.url);o.put("title",e.title);o.put("time",e.time);bm.put(o);}
             getSharedPreferences(PREFS,MODE_PRIVATE).edit()
                 .putString(KEY_TABS,a.toString()).putInt(KEY_SELECTED,selectedTab)
-                .putString(KEY_HISTORY,h.toString()).apply();
+                .putString(KEY_HISTORY,h.toString()).putString(KEY_BOOKMARKS,bm.toString()).apply();
         } catch(Exception e) { android.util.Log.w("ABBrowser","Could not save browser state",e); }
     }
 
@@ -678,6 +710,32 @@ public class MainActivity extends Activity {
             showSelectedTab();
         }
         persistState();
+    }
+
+
+    private void addBookmark(){
+        if(web==null||web.getUrl()==null){toast("No page to bookmark");return;}
+        String url=web.getUrl();
+        for(HistoryEntry e:bookmarks)if(url.equals(e.url)){toast("Already bookmarked");return;}
+        bookmarks.add(0,new HistoryEntry(url,web.getTitle(),System.currentTimeMillis()));
+        persistState();toast("Bookmark saved");
+    }
+
+    private void showBookmarks(){
+        if(bookmarks.isEmpty()){toast("No bookmarks yet");return;}
+        String[] labels=new String[bookmarks.size()];
+        for(int i=0;i<bookmarks.size();i++){HistoryEntry e=bookmarks.get(i);labels[i]=(e.title==null||e.title.isEmpty()?e.url:e.title)+"\\n"+e.url;}
+        new android.app.AlertDialog.Builder(this).setTitle("Bookmarks").setItems(labels,(d,which)->{
+            if(which>=0&&which<bookmarks.size()){String url=bookmarks.get(which).url;Tab t=findTab(web);if(t!=null)VpnTabs.learn(t.id,Uri.parse(url).getHost());web.loadUrl(url);}
+        }).setNegativeButton("Close",null).show();
+    }
+
+    private void shareCurrentPage(){
+        if(web==null||web.getUrl()==null)return;
+        android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
+        share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,web.getUrl());
+        share.putExtra(android.content.Intent.EXTRA_SUBJECT,web.getTitle());
+        startActivity(android.content.Intent.createChooser(share,"Share page"));
     }
 
     private void showHistory() {
