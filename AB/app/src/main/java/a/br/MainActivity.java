@@ -61,6 +61,9 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private FrameLayout fullscreenContainer;
     private TextView floatingClock;
+    private Button goButton;
+    private boolean keyboardVisible;
+    private String defaultWebViewUserAgent;
     private final android.app.AlertDialog[] menuDialogHolder=new android.app.AlertDialog[1];
     private final android.os.Handler clockHandler=new android.os.Handler();
     private final Runnable clockTick=new Runnable(){@Override public void run(){updateFloatingClock();clockHandler.postDelayed(this,1000);}};
@@ -68,6 +71,7 @@ public class MainActivity extends Activity {
     private int textZoom=100;
     private static final String KEY_TEXT_ZOOM="text_zoom_percent";
     private static final String KEY_CLOCK_VISIBLE="floating_clock_visible";
+    private static final String KEY_CLOCK_SHOW_SECONDS="floating_clock_show_seconds";
     private static final String KEY_CLOCK_X="floating_clock_x";
     private static final String KEY_CLOCK_Y="floating_clock_y";
     private static final String KEY_TOGGLE_X="floating_toggle_x";
@@ -207,11 +211,11 @@ public class MainActivity extends Activity {
         toolbar=new LinearLayout(this); toolbar.setOrientation(1);
         addressRow=new LinearLayout(this); addressRow.setPadding(6,5,6,2);
         address=new EditText(this); address.setSingleLine(true); address.setTextSize(14);
-        address.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        address.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI|EditorInfo.IME_FLAG_NO_FULLSCREEN);
         address.setSelectAllOnFocus(true);
-        address.setHint("Search or enter website address"); address.setImeOptions(EditorInfo.IME_ACTION_GO);
+        address.setHint("Search or enter website address");
         addressRow.addView(address,new LinearLayout.LayoutParams(0,dp(46),1));
-        Button go=btn("Go"); addressRow.addView(go,new LinearLayout.LayoutParams(dp(58),dp(46)));
+        goButton=btn("Go");
         toolbar.addView(addressRow);
         tabScroll=new android.widget.HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
@@ -258,15 +262,17 @@ public class MainActivity extends Activity {
         status=new TextView(this); status.setTextSize(11); status.setPadding(8,3,8,3);
         status.setText(""); status.setVisibility(View.GONE); root.addView(status);
         setContentView(root);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        installKeyboardToolbarHandling();
         applyCompactToolbar();
         applyToolbarPosition();
         applyFullScreenMode();
-        go.setOnClickListener(v->navigate(address.getText().toString()));
+        goButton.setOnClickListener(v->navigate(address.getText().toString()));
         address.setOnEditorActionListener((v,a,e)->{
             if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}
             return false;
         });
-        home.setOnClickListener(v->{if(web!=null)web.loadUrl("https://www.google.com/");});
+        home.setOnClickListener(v->{if(web!=null){applyUserAgentForUrl(web,"https://www.google.com/");web.loadUrl("https://www.google.com/");}});
         back.setOnClickListener(v->{if(web!=null&&web.canGoBack())web.goBack();});
         forward.setOnClickListener(v->{if(web!=null&&web.canGoForward())web.goForward();});
         reload.setOnClickListener(v->{if(web!=null)web.reload();});
@@ -322,7 +328,7 @@ public class MainActivity extends Activity {
         if(getWindow()==null||getWindow().getDecorView()==null)return;
         android.view.Window window=getWindow();
         View decor=window.getDecorView();
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,fullScreenMode==0);
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,fullScreenMode==0||keyboardVisible);
         androidx.core.view.WindowInsetsControllerCompat controller=androidx.core.view.WindowCompat.getInsetsController(window,decor);
         controller.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         int statusType=androidx.core.view.WindowInsetsCompat.Type.statusBars();
@@ -353,24 +359,32 @@ public class MainActivity extends Activity {
         applyCompactToolbar();
         toast(compact?"Address and navigation merged":"Address and navigation separated");
     }
+    private void detachFromParent(View view){
+        if(view!=null&&view.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup)view.getParent()).removeView(view);
+    }
+
     private void applyCompactToolbar(){
-        if(toolbar==null||addressRow==null||nav==null||mergedRow==null)return;
+        if(toolbar==null||addressRow==null||nav==null||mergedRow==null||goButton==null)return;
+        detachFromParent(goButton);
+        detachFromParent(addressRow);
+        detachFromParent(nav);
+        detachFromParent(mergedRow);
         if(compactToolbar){
-            toolbar.removeView(addressRow);toolbar.removeView(nav);
+            nav.addView(goButton,0,new LinearLayout.LayoutParams(0,dp(46),1));
             mergedRow.removeAllViews();
             mergedRow.addView(addressRow,new LinearLayout.LayoutParams(0,dp(46),1));
             mergedRow.addView(nav,new LinearLayout.LayoutParams(dp(navigationWidthDp),dp(46)));
             int tabIndex=toolbar.indexOfChild(tabScroll);
             toolbar.addView(mergedRow,Math.max(0,tabIndex));
-            for(int i=0;i<nav.getChildCount();i++){
-                View v=nav.getChildAt(i);
-                v.setLayoutParams(new LinearLayout.LayoutParams(0,dp(46),1));
-            }
+            for(int i=0;i<nav.getChildCount();i++)
+                nav.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(46),1));
         }else{
-            toolbar.removeView(mergedRow);
-            if(addressRow.getParent()!=toolbar)toolbar.addView(addressRow,0);
-            if(nav.getParent()!=toolbar)toolbar.addView(nav,toolbar.indexOfChild(tabScroll)+1);
-            for(int i=0;i<nav.getChildCount();i++)nav.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(40),1));
+            addressRow.addView(goButton,new LinearLayout.LayoutParams(dp(58),dp(46)));
+            toolbar.addView(addressRow,0);
+            toolbar.addView(nav,toolbar.indexOfChild(tabScroll)+1);
+            for(int i=0;i<nav.getChildCount();i++)
+                nav.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(40),1));
         }
     }
 
@@ -386,6 +400,26 @@ public class MainActivity extends Activity {
         rootLayout.removeView(toolbar);
         if(toolbarBottom)rootLayout.addView(toolbar,rootLayout.getChildCount());
         else rootLayout.addView(toolbar,0);
+    }
+
+    private void installKeyboardToolbarHandling(){
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootLayout,(view,insets)->{
+            setKeyboardVisible(insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()));
+            return insets;
+        });
+        rootLayout.getViewTreeObserver().addOnGlobalLayoutListener(()->{
+            android.graphics.Rect visible=new android.graphics.Rect();
+            rootLayout.getWindowVisibleDisplayFrame(visible);
+            int total=rootLayout.getRootView().getHeight();
+            setKeyboardVisible(total-visible.bottom>dp(180));
+        });
+        androidx.core.view.ViewCompat.requestApplyInsets(rootLayout);
+    }
+
+    private void setKeyboardVisible(boolean visible){
+        if(keyboardVisible==visible)return;
+        keyboardVisible=visible;
+        applyFullScreenMode();
     }
 
     private void showNotificationMethods() {
@@ -501,7 +535,7 @@ public class MainActivity extends Activity {
         Tab t=new Tab(null); t.url=url; tabs.add(t); selectedTab=tabs.size()-1;
         VpnTabs.learn(t.id, Uri.parse(url).getHost());
         createWebView(t); showSelectedTab(); refreshTabs();
-        if(load)t.view.loadUrl(url);
+        if(load){applyUserAgentForUrl(t.view,url);t.view.loadUrl(url);}
         persistState();
     }
 
@@ -546,6 +580,7 @@ public class MainActivity extends Activity {
             VpnTabs.learn(selected.id,Uri.parse(selected.url).getHost());
             VpnTabs.sync();
             createWebView(selected);
+            applyUserAgentForUrl(selected.view,selected.url);
             selected.view.loadUrl(selected.url);
         }
         for(int i=0;i<tabs.size();i++){
@@ -745,7 +780,7 @@ public class MainActivity extends Activity {
         String[] labels=new String[bookmarks.size()];
         for(int i=0;i<bookmarks.size();i++){HistoryEntry e=bookmarks.get(i);labels[i]=(e.title==null||e.title.isEmpty()?e.url:e.title)+"\\n"+e.url;}
         new android.app.AlertDialog.Builder(this).setTitle("Bookmarks").setItems(labels,(d,which)->{
-            if(which>=0&&which<bookmarks.size()){String url=bookmarks.get(which).url;Tab t=findTab(web);if(t!=null)VpnTabs.learn(t.id,Uri.parse(url).getHost());web.loadUrl(url);}
+            if(which>=0&&which<bookmarks.size()){String url=bookmarks.get(which).url;Tab t=findTab(web);if(t!=null)VpnTabs.learn(t.id,Uri.parse(url).getHost());applyUserAgentForUrl(web,url);web.loadUrl(url);}
         }).setNegativeButton("Close",null).show();
     }
 
@@ -781,7 +816,7 @@ public class MainActivity extends Activity {
                 if(index>=0&&index<history.size()){
                     String u=history.get(index).url;
                     Tab current=findTab(web); if(current!=null)VpnTabs.learn(current.id,Uri.parse(u).getHost());
-                    if(web!=null)web.loadUrl(u);
+                    if(web!=null){applyUserAgentForUrl(web,u);web.loadUrl(u);}
                 }
             }).setNegativeButton("Close",null).show();
     }
@@ -807,11 +842,32 @@ public class MainActivity extends Activity {
         String scheme=Uri.parse(s).getScheme();
         if(!"http".equalsIgnoreCase(scheme)&&!"https".equalsIgnoreCase(scheme)){toast("Only HTTP and HTTPS pages are supported");return;}
         Tab current=findTab(web); if(current!=null)VpnTabs.learn(current.id,Uri.parse(s).getHost());
+        applyUserAgentForUrl(web,s);
         web.loadUrl(s);
+    }
+
+    private boolean isYouTubeUrl(String url){
+        try{
+            String host=Uri.parse(url).getHost();
+            if(host==null)return false;
+            host=host.toLowerCase(java.util.Locale.ROOT);
+            return host.equals("youtube.com")||host.endsWith(".youtube.com")||host.equals("youtu.be")||host.endsWith(".youtube-nocookie.com");
+        }catch(Exception ignored){return false;}
+    }
+
+    private void applyUserAgentForUrl(WebView view,String url){
+        if(view==null||url==null)return;
+        if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
+        String userAgent=defaultWebViewUserAgent;
+        if(isYouTubeUrl(url))userAgent=userAgent.replace("; wv)",")").replace("Version/4.0 ","");
+        if(!userAgent.equals(view.getSettings().getUserAgentString()))view.getSettings().setUserAgentString(userAgent);
     }
 
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
+        if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
+        s.setUserAgentString(defaultWebViewUserAgent);
+        s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(textZoom); s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(true); s.setSupportMultipleWindows(true);
@@ -868,6 +924,10 @@ public class MainActivity extends Activity {
             return false;
         });
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
+                applyUserAgentForUrl(v,url);
+                super.onPageStarted(v,url,favicon);
+            }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
                 Tab tab=findTab(v);
                 if(tab!=null&&request!=null&&request.getUrl()!=null)VpnTabs.learn(tab.id,request.getUrl().getHost());
@@ -885,7 +945,10 @@ public class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();
-                if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme))return false;
+                if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
+                    applyUserAgentForUrl(v,uri.toString());
+                    return false;
+                }
                 try{
                     android.content.Intent intent;
                     if("intent".equalsIgnoreCase(scheme))intent=android.content.Intent.parseUri(uri.toString(),android.content.Intent.URI_INTENT_SCHEME);
@@ -1098,8 +1161,15 @@ public class MainActivity extends Activity {
 
     private void updateFloatingClock(){
         if(floatingClock==null)return;
-        String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date());
+        boolean showSeconds=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_SHOW_SECONDS,true);
+        String time=new java.text.SimpleDateFormat(showSeconds?"HH:mm:ss":"HH:mm",java.util.Locale.getDefault()).format(new java.util.Date());
         floatingClock.setText(time);
+    }
+
+    private void setClockSecondsVisible(boolean visible){
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putBoolean(KEY_CLOCK_SHOW_SECONDS,visible).apply();
+        updateFloatingClock();
+        toast(visible?"Clock seconds shown":"Clock seconds hidden");
     }
 
     private void setFloatingClockVisible(boolean visible){
@@ -1142,8 +1212,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Text size","Translate page"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","Aa","文"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock seconds","Text size","Translate page"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","◷","Aa","文"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
@@ -1151,6 +1221,7 @@ public class MainActivity extends Activity {
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
+            ()->setClockSecondsVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_SHOW_SECONDS,true)),
             ()->showTextZoom(),()->translateCurrentPage()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
