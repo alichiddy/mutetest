@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private boolean toolbarBottom;
     private boolean keepScreenOn;
     private boolean autoScroll;
+    private boolean autoScrollReverse;
     private float autoScrollSpeed=1.5f;
     private int fullScreenMode=0;
     private boolean compactToolbar=false;
@@ -73,7 +74,13 @@ public class MainActivity extends Activity {
     private static final String KEY_TOGGLE_Y="floating_toggle_y";
     private static final String KEY_NAV_WIDTH="navigation_width_dp";
     private android.os.Handler scrollHandler=new android.os.Handler();
-    private final Runnable scrollTask=new Runnable(){@Override public void run(){if(autoScroll&&web!=null){web.evaluateJavascript("window.scrollBy(0,"+autoScrollSpeed+")",null);scrollHandler.postDelayed(this,40);}}};
+    private final Runnable scrollTask=new Runnable(){@Override public void run(){
+        if(autoScroll&&web!=null){
+            float delta=autoScrollReverse?-autoScrollSpeed:autoScrollSpeed;
+            String js="(function(d){function find(e){while(e&&e!==document.body&&e!==document.documentElement){if(e.scrollHeight>e.clientHeight+1){var o=getComputedStyle(e).overflowY;if(o===\u0027auto\u0027||o===\u0027scroll\u0027)return e;}e=e.parentElement;}return null;}var e=find(document.elementFromPoint(innerWidth/2,innerHeight/2))||find(document.activeElement);if(e)e.scrollBy({top:d,left:0,behavior:\u0027auto\u0027});else{var r=document.scrollingElement||document.documentElement||document.body;if(r)r.scrollTop+=d;}})("+delta+");";
+            web.evaluateJavascript(js,null);scrollHandler.postDelayed(this,40);
+        }
+    }};
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     private static class Session {
         final Uri uri; final OutputStream out;
@@ -279,10 +286,12 @@ public class MainActivity extends Activity {
         });
         Button startPause=btn(autoScroll?"Pause scrolling":"Start scrolling");
         Button stop=btn("Stop scrolling");
+        Button direction=btn(autoScrollReverse?"Direction: Up":"Direction: Down");
+        direction.setOnClickListener(v->{autoScrollReverse=!autoScrollReverse;direction.setText(autoScrollReverse?"Direction: Up":"Direction: Down");});
         keepButton.setOnClickListener(v->{keepScreenOn=!keepScreenOn;applyKeepScreenOn();keepButton.setText(keepScreenOn?"Keep screen on: ON":"Keep screen on: OFF");});
         startPause.setOnClickListener(v->{autoScroll=!autoScroll;if(autoScroll)scrollHandler.post(scrollTask);else scrollHandler.removeCallbacks(scrollTask);startPause.setText(autoScroll?"Pause scrolling":"Start scrolling");});
         stop.setOnClickListener(v->{autoScroll=false;scrollHandler.removeCallbacks(scrollTask);startPause.setText("Start scrolling");});
-        panel.addView(keepButton);panel.addView(speedLabel);panel.addView(speed);
+        panel.addView(keepButton);panel.addView(direction);panel.addView(speedLabel);panel.addView(speed);
         android.widget.LinearLayout actions=new android.widget.LinearLayout(this);actions.setOrientation(0);
         actions.addView(startPause,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
         actions.addView(stop,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
