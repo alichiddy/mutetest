@@ -227,11 +227,6 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v->{if(web!=null&&web.canGoBack())web.goBack();});
         forward.setOnClickListener(v->{if(web!=null&&web.canGoForward())web.goForward();});
         reload.setOnClickListener(v->{if(web!=null)web.reload();});
-        historyButton.setOnClickListener(v->showHistory());
-        downloads.setOnClickListener(v->{
-            try{startActivity(new android.content.Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));}
-            catch(Exception ex){toast("Files are saved in Downloads");}
-        });
     }
 
     private void showReadingOptions() {
