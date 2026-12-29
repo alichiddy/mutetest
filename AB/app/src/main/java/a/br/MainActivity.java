@@ -1857,11 +1857,16 @@ public class MainActivity extends Activity {
             }
             @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,android.os.Message resultMsg){
                 if(!userGesture||standaloneMode)return false;
-                createTab("about:blank",false);
-                if(web==null)return false;
-                WebView.WebViewTransport transport=(WebView.WebViewTransport)resultMsg.obj;
-                transport.setWebView(web);
-                resultMsg.sendToTarget();
+                Tab sourceTab=findTab(view);
+                String origin=originForUrl(view.getUrl());
+                if(sourceTab==null||origin==null)return false;
+                int decision=getSitePermissionDecision(sourceTab,origin,"popup");
+                if(decision<0)return false;
+                if(decision>0){completePopupRequest(resultMsg);return true;}
+                showSiteActionPrompt(sourceTab,origin,"popup","Allow pop-up?",
+                    origin+" wants to open a new tab.",
+                    ()->completePopupRequest(resultMsg),
+                    ()->completePopupRequest(resultMsg));
                 return true;
             }
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message){
@@ -1974,6 +1979,23 @@ public class MainActivity extends Activity {
                     return filePath==null||!filePath.startsWith(savedDir)||!new java.io.File(filePath).isFile();
                 }
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
+                    if(r.isForMainFrame()&&r.isRedirect()&&("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme))){
+                        Tab sourceTab=findTab(v);
+                        String sourceOrigin=originForUrl(v.getUrl());
+                        String targetOrigin=originForUrl(uri.toString());
+                        if(sourceTab!=null&&sourceOrigin!=null&&targetOrigin!=null&&!sourceOrigin.equalsIgnoreCase(targetOrigin)){
+                            int decision=getSitePermissionDecision(sourceTab,sourceOrigin,"redirect");
+                            if(decision<0){recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+uri);return true;}
+                            if(decision==0){
+                                final String redirectTarget=uri.toString();
+                                showSiteActionPrompt(sourceTab,sourceOrigin,"redirect","Allow cross-origin redirect?",
+                                    sourceOrigin+" is redirecting this tab to "+targetOrigin+".",
+                                    ()->v.post(()->{if(!isFinishing()){applyUserAgentForUrl(v,redirectTarget);v.loadUrl(redirectTarget);}}),
+                                    ()->recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+redirectTarget));
+                                return true;
+                            }
+                        }
+                    }
                     applyUserAgentForUrl(v,uri.toString());
                     // Google sometimes completes its /goto redirect without committing the
                     // final YouTube main-frame navigation in WebView. Commit that destination
@@ -1992,8 +2014,17 @@ public class MainActivity extends Activity {
                     android.content.Intent intent;
                     if("intent".equalsIgnoreCase(scheme))intent=android.content.Intent.parseUri(uri.toString(),android.content.Intent.URI_INTENT_SCHEME);
                     else intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,uri);
-                    if(intent.resolveActivity(getPackageManager())!=null)startActivity(intent);
-                    else toast("No app can open this link");
+                    if(intent.resolveActivity(getPackageManager())!=null){
+                        final android.content.Intent launchIntent=intent;
+                        Tab sourceTab=findTab(v);String origin=originForUrl(v.getUrl());
+                        if(sourceTab==null||origin==null){startActivity(launchIntent);return true;}
+                        int decision=getSitePermissionDecision(sourceTab,origin,"external_app");
+                        Runnable launch=()->{try{startActivity(launchIntent);}catch(Exception e){toast("Cannot open link: "+e.getMessage());}};
+                        if(decision>0)launch.run();
+                        else if(decision==0)showSiteActionPrompt(sourceTab,origin,"external_app","Open another app?",
+                            origin+" wants to open an external app using this link.",
+                            launch,()->{});
+                    }else toast("No app can open this link");
                 }catch(Exception e){toast("Cannot open link: "+e.getMessage());}
                 return true;
             }
@@ -2021,6 +2052,44 @@ public class MainActivity extends Activity {
     }
 
 
+
+    private String originForUrl(String raw){
+        try{
+            android.net.Uri uri=android.net.Uri.parse(raw);
+            String scheme=uri.getScheme(),host=uri.getHost();
+            if(host==null||scheme==null||!("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)))return null;
+            int port=uri.getPort();
+            return scheme.toLowerCase(java.util.Locale.ROOT)+"://"+host.toLowerCase(java.util.Locale.ROOT)+(port<0?"":":"+port);
+        }catch(Throwable ignored){return null;}
+    }
+
+    private void showSiteActionPrompt(Tab tab,String origin,String kind,String title,String message,Runnable allow,Runnable block){
+        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block once","Always block in this tab","Always block in all tabs"};
+        new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(message).setItems(choices,(dialog,which)->{
+            if(which==0){allow.run();return;}
+            if(which==1||which==2){
+                saveSitePermissionDecision(which==1?"tab:"+tab.id:"all",origin,kind,1);
+                allow.run();return;
+            }
+            if(which==4||which==5)
+                saveSitePermissionDecision(which==4?"tab:"+tab.id:"all",origin,kind,-1);
+            block.run();
+        }).setOnCancelListener(d->block.run()).show();
+    }
+
+    private void completePopupRequest(android.os.Message resultMsg){
+        if(resultMsg==null)return;
+        try{
+            WebView.WebViewTransport transport=(WebView.WebViewTransport)resultMsg.obj;
+            if(isFinishing()){transport.setWebView(null);resultMsg.sendToTarget();return;}
+            createTab("about:blank",false);
+            Tab popup=getSelectedTab();
+            if(popup==null||popup.view==null){transport.setWebView(null);resultMsg.sendToTarget();return;}
+            transport.setWebView(popup.view);resultMsg.sendToTarget();
+        }catch(Throwable e){
+            try{WebView.WebViewTransport transport=(WebView.WebViewTransport)resultMsg.obj;transport.setWebView(null);resultMsg.sendToTarget();}catch(Throwable ignored){}
+        }
+    }
 
     private String permissionScopeKey(String scope,String origin,String kind){
         return scope+"|"+origin+"|"+kind;
