@@ -464,6 +464,43 @@ final class VpnTabs {
         }
     }
 
+    static String exportHosts() {
+        synchronized (HOSTS) {
+            try {
+                org.json.JSONObject root = new org.json.JSONObject();
+                for (Map.Entry<String, LinkedHashSet<String>> e : HOSTS.entrySet()) {
+                    org.json.JSONArray values = new org.json.JSONArray();
+                    for (String host : e.getValue()) values.put(host);
+                    root.put(e.getKey(), values);
+                }
+                return root.toString();
+            } catch (Throwable ignored) { return "{}"; }
+        }
+    }
+
+    static void importHosts(String raw) {
+        synchronized (HOSTS) {
+            HOSTS.clear();
+            try {
+                org.json.JSONObject root = new org.json.JSONObject(raw == null ? "{}" : raw);
+                java.util.Iterator<String> keys = root.keys();
+                while (keys.hasNext()) {
+                    String id = keys.next();
+                    org.json.JSONArray array = root.optJSONArray(id);
+                    if (array == null) continue;
+                    LinkedHashSet<String> values = new LinkedHashSet<>();
+                    for (int i = 0; i < array.length() && values.size() < 200; i++) {
+                        String host = VpnHostPolicy.normalize(array.optString(i));
+                        if (!host.isEmpty()) values.add(host);
+                    }
+                    if (!values.isEmpty()) HOSTS.put(id, values);
+                }
+            } catch (Throwable ignored) { }
+            saveHostsLocked();
+        }
+        sync();
+    }
+
     private static void loadHosts() {
         synchronized (HOSTS) {
             HOSTS.clear();
