@@ -2966,14 +2966,28 @@ public class MainActivity extends Activity {
         }
         boolean enabled=manager.isEnabled();
         int count=manager.getSubscriptions().size();
-        String[] actions={"Subscription filters: "+(enabled?"On":"Off"),"Manage filter subscriptions","Add filter subscription","Update all subscriptions","Marked ads"};
+        String[] actions={"Subscription filters: "+(enabled?"On":"Off"),"Manage filter subscriptions","Browse built-in filter lists","Add custom filter subscription","Update all subscriptions","Marked ads"};
         new android.app.AlertDialog.Builder(this).setTitle("Ad blocking · "+count+" subscriptions · "+manager.getFilterCount()+" rules")
             .setItems(actions,(d,which)->{
                 if(which==0){manager.setEnabled(!enabled);toast(!enabled?"Subscription ad blocking enabled":"Subscription ad blocking disabled; manually marked ads remain active");}
                 else if(which==1)showFilterSubscriptions();
-                else if(which==2)showAddFilterSubscription();
-                else if(which==3){manager.updateAll();toast("Filter updates queued");}
+                else if(which==2)showBuiltInFilterPresets();
+                else if(which==3)showAddFilterSubscription();
+                else if(which==4){manager.updateAll();toast("Filter updates queued");}
                 else showBlockedResourcesManager();
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void showBuiltInFilterPresets(){
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
+        java.util.List<FilterPresetCatalog.Preset> presets=FilterPresetCatalog.getAll();
+        String[] labels=new String[presets.size()];
+        for(int i=0;i<presets.size();i++)labels[i]=presets.get(i).name+" · "+presets.get(i).category;
+        new android.app.AlertDialog.Builder(this).setTitle("Built-in filter lists")
+            .setItems(labels,(d,which)->{
+                FilterPresetCatalog.Preset preset=presets.get(which);
+                if(manager.addSubscription(preset.name,preset.url))toast(preset.name+" added; download queued");
+                else toast(preset.name+" is already subscribed");
             }).setNegativeButton("Close",null).show();
     }
 

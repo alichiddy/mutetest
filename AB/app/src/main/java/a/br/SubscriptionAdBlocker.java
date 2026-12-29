@@ -44,8 +44,8 @@ public final class SubscriptionAdBlocker {
   enabled=prefs.getBoolean(KEY_ENABLED,true);loadSubscriptions();
   if(SubscriptionDefaultsPolicy.shouldInstallDefaults(prefs.getBoolean(KEY_INITIALIZED,false),subscriptions.size())){
    if(subscriptions.isEmpty()){
-    subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easylist.txt"),"EasyList","https://easylist.to/easylist/easylist.txt",true,0,0,""));
-    subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easyprivacy.txt"),"EasyPrivacy","https://easylist.to/easylist/easyprivacy.txt",true,0,0,""));
+    subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist-downloads.adblockplus.org/easylist.txt"),"EasyList","https://easylist.to/easylist/easylist.txt",true,0,0,""));
+    subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist-downloads.adblockplus.org/easyprivacy.txt"),"EasyPrivacy","https://easylist.to/easylist/easyprivacy.txt",true,0,0,""));
     saveSubscriptions();
    }
   }
