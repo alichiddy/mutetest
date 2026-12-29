@@ -387,6 +387,99 @@ public class MainActivity extends Activity {
             .replace(String.valueOf((char)34),"&quot;").replace("'","&#39;");
     }
 
+    private String normalizeHomeColor(String value,String fallback){
+        if(value==null)return fallback;
+        String color=value.trim().toUpperCase(java.util.Locale.ROOT);
+        return color.matches("#[0-9A-F]{6}")?color:fallback;
+    }
+
+    private String normalizeHomeBackgroundUrl(String value){
+        if(value==null||value.trim().isEmpty())return "";
+        String url=value.trim();Uri uri=Uri.parse(url);String scheme=uri.getScheme();
+        if(!"http".equalsIgnoreCase(scheme)&&!"https".equalsIgnoreCase(scheme))return "";
+        return url.replace("\\","%5C").replace("\"","%22").replace("'","%27").replace(")","%29");
+    }
+
+    private java.io.File faviconFileForUrl(String pageUrl){
+        try{
+            Uri uri=Uri.parse(pageUrl);String host=uri.getHost();
+            if(host==null||host.isEmpty())return null;
+            host=host.toLowerCase(java.util.Locale.ROOT);
+            String key=host.replaceAll("[^a-z0-9.-]","_")+"-"+Integer.toHexString(host.hashCode());
+            return new java.io.File(new java.io.File(getFilesDir(),"favicons"),key+".png");
+        }catch(Exception e){return null;}
+    }
+
+    private void cacheFavoriteIcon(String pageUrl,android.graphics.Bitmap icon){
+        Uri uri=Uri.parse(pageUrl);String scheme=uri.getScheme();
+        if(!"http".equalsIgnoreCase(scheme)&&!"https".equalsIgnoreCase(scheme))return;
+        java.io.File target=faviconFileForUrl(pageUrl);if(target==null)return;
+        android.graphics.Bitmap copy;
+        try{copy=icon.copy(android.graphics.Bitmap.Config.ARGB_8888,false);}catch(Exception e){return;}
+        if(copy==null)return;
+        new Thread(()->{
+            java.io.File temp=null;
+            try{
+                java.io.File dir=target.getParentFile();if(dir!=null&&!dir.exists()&&!dir.mkdirs())throw new java.io.IOException("Cannot create favicon cache");
+                temp=new java.io.File(target.getAbsolutePath()+".tmp");
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){copy.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);out.flush();}
+                if(target.exists())target.delete();
+                if(!temp.renameTo(target))throw new java.io.IOException("Cannot save favicon");
+            }catch(Exception ignored){if(temp!=null)temp.delete();}
+            finally{if(!copy.isRecycled())copy.recycle();}
+        }).start();
+    }
+
+    private String getCachedFaviconDataUrl(String pageUrl){
+        java.io.File file=faviconFileForUrl(pageUrl);
+        if(file==null||!file.isFile()||file.length()<=0||file.length()>512*1024)return "";
+        try(java.io.FileInputStream in=new java.io.FileInputStream(file);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+            byte[] buffer=new byte[4096];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+            return "data:image/png;base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+        }catch(Exception e){return "";}
+    }
+
+    private void clearFavoriteIcons(){
+        java.io.File dir=new java.io.File(getFilesDir(),"favicons");java.io.File[] files=dir.listFiles();int removed=0;
+        if(files!=null)for(java.io.File f:files)if(f.isFile()&&f.delete())removed++;
+        toast("Cleared "+removed+" cached favorite icons");
+        Tab t=getSelectedTab();if(t!=null&&isHomePageUrl(t.url))renderHomePage(t);
+    }
+
+    private void addHomeLabel(LinearLayout form,String text){
+        TextView label=new TextView(this);label.setText(text);label.setTextSize(13);label.setTextColor(0xFF536171);
+        label.setPadding(0,dp(9),0,dp(2));form.addView(label);
+    }
+
+    private android.widget.CheckBox addHomeCheckBox(LinearLayout form,String text,boolean checked){
+        android.widget.CheckBox box=new android.widget.CheckBox(this);box.setText(text);box.setChecked(checked);form.addView(box);return box;
+    }
+
+    private android.widget.Spinner addHomeSpinner(LinearLayout form,String label,String[] options,int selected){
+        addHomeLabel(form,label);
+        android.widget.Spinner spinner=new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);spinner.setAdapter(adapter);
+        spinner.setSelection(Math.max(0,Math.min(options.length-1,selected)));form.addView(spinner);return spinner;
+    }
+
+    private android.widget.EditText addHomeEditText(LinearLayout form,String label,String value,String hint,int inputType){
+        addHomeLabel(form,label);android.widget.EditText edit=new android.widget.EditText(this);
+        edit.setSingleLine(true);edit.setText(value);edit.setHint(hint);edit.setInputType(inputType);form.addView(edit);return edit;
+    }
+
+    private android.widget.SeekBar addHomeSlider(LinearLayout form,String label,int min,int max,int value){
+        TextView valueLabel=new TextView(this);valueLabel.setText(label+": "+value);valueLabel.setTextSize(13);valueLabel.setTextColor(0xFF536171);
+        valueLabel.setPadding(0,dp(9),0,0);form.addView(valueLabel);
+        android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(max-min);bar.setProgress(Math.max(0,Math.min(max-min,value-min)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar seek,int progress,boolean fromUser){valueLabel.setText(label+": "+(min+progress));}
+            public void onStartTrackingTouch(android.widget.SeekBar seek){}
+            public void onStopTrackingTouch(android.widget.SeekBar seek){}
+        });
+        form.addView(bar);return bar;
+    }
+
     private void renderHomePage(Tab tab){
         if(tab==null||tab.view==null)return;
         tab.url=HOME_URL;tab.title="A B Home";
@@ -1646,6 +1739,10 @@ public class MainActivity extends Activity {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onReceivedIcon(WebView view,android.graphics.Bitmap icon){
+                super.onReceivedIcon(view,icon);
+                if(icon!=null&&view.getUrl()!=null)cacheFavoriteIcon(view.getUrl(),icon);
+            }
             @Override public boolean onShowFileChooser(WebView view,android.webkit.ValueCallback<Uri[]> callback,FileChooserParams params){
                 return launchFileChooser(callback,params);
             }
