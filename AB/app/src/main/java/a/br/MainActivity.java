@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ContentValues;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -28,6 +32,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private boolean websiteNetworkCallbackRegistered;
+    private final ConnectivityManager.NetworkCallback websiteNetworkCallback=new ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(Network network){refreshWebsiteSettingsForNetwork();}
+        @Override public void onLost(Network network){refreshWebsiteSettingsForNetwork();}
+        @Override public void onCapabilitiesChanged(Network network,NetworkCapabilities capabilities){refreshWebsiteSettingsForNetwork();}
+        @Override public void onUnavailable(){refreshWebsiteSettingsForNetwork();}
+    };
     private EditText address;
     private ProgressBar progress;
     private android.widget.FrameLayout progressContainer;
@@ -434,6 +445,37 @@ public class MainActivity extends Activity {
             android.net.NetworkCapabilities caps=manager.getNetworkCapabilities(active);
             return caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
         }catch(Exception ignored){return false;}
+    }
+
+    private void registerWebsiteNetworkCallback(){
+        if(websiteNetworkCallbackRegistered)return;
+        try{
+            ConnectivityManager manager=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+            if(manager==null)return;
+            if(Build.VERSION.SDK_INT>=24)manager.registerDefaultNetworkCallback(websiteNetworkCallback);
+            else manager.registerNetworkCallback(new NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),websiteNetworkCallback);
+            websiteNetworkCallbackRegistered=true;
+        }catch(Exception ignored){}
+    }
+
+    private void unregisterWebsiteNetworkCallback(){
+        if(!websiteNetworkCallbackRegistered)return;
+        try{
+            ConnectivityManager manager=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+            if(manager!=null)manager.unregisterNetworkCallback(websiteNetworkCallback);
+        }catch(Exception ignored){}
+        websiteNetworkCallbackRegistered=false;
+    }
+
+    private void refreshWebsiteSettingsForNetwork(){
+        runOnUiThread(()->{
+            if(isFinishing()||isDestroyed())return;
+            for(Tab tab:tabs){
+                if(tab.view==null)continue;
+                String url=tab.view.getUrl();
+                if(url!=null)applyWebsiteSettings(tab.view,url);
+            }
+        });
     }
 
     private void applyWebsiteSettings(WebView view,String url){
@@ -3963,11 +4005,12 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if(hasFocus&&fullScreenMode==4)getWindow().getDecorView().post(this::applyFullScreenMode);
     }
-    @Override protected void onResume(){super.onResume();VpnTabs.sync();if(web!=null)applyWebsiteSettings(web,web.getUrl());updateAutoScrollScheduler();applyKeepScreenOn();applyReadingControlsForSelectedTab();applyFullScreenMode();}
-    @Override protected void onPause(){scrollHandler.removeCallbacks(scrollTask);persistState();super.onPause();}
+    @Override protected void onResume(){super.onResume();registerWebsiteNetworkCallback();VpnTabs.sync();refreshWebsiteSettingsForNetwork();updateAutoScrollScheduler();applyKeepScreenOn();applyReadingControlsForSelectedTab();applyFullScreenMode();}
+    @Override protected void onPause(){unregisterWebsiteNetworkCallback();scrollHandler.removeCallbacks(scrollTask);persistState();super.onPause();}
     @Override protected void onStop(){persistState();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
     @Override protected void onDestroy(){
+        unregisterWebsiteNetworkCallback();
         scrollHandler.removeCallbacks(scrollTask);
         clockHandler.removeCallbacks(clockTick);
         if(pendingFileCallback!=null){pendingFileCallback.onReceiveValue(null);pendingFileCallback=null;}
