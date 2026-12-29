@@ -1844,13 +1844,13 @@ public class MainActivity extends Activity {
                 return launchFileChooser(callback,params);
             }
             @Override public void onPermissionRequest(android.webkit.PermissionRequest request){
-                runOnUiThread(()->requestWebMediaPermission(view,request));
+                runOnUiThread(()->requestWebMediaPermission(ownerWeb,request));
             }
             @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request){
                 if(pendingWebPermissionRequest==request)clearPendingWebMedia();
             }
             @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback callback){
-                runOnUiThread(()->requestWebLocationPermission(origin,callback));
+                runOnUiThread(()->requestWebLocationPermission(ownerWeb,origin,callback));
             }
             @Override public void onGeolocationPermissionsHidePrompt(){
                 if(pendingGeoCallback!=null)completePendingWebLocation(false);
@@ -2107,9 +2107,9 @@ public class MainActivity extends Activity {
         if(granted)request.grant(request.getResources());else request.deny();
     }
 
-    private void requestWebLocationPermission(String origin,android.webkit.GeolocationPermissions.Callback callback){
+    private void requestWebLocationPermission(WebView requestingWeb,String origin,android.webkit.GeolocationPermissions.Callback callback){
         if(origin==null||!(origin.startsWith("https://")||origin.startsWith("http://"))){callback.invoke(origin,false,false);return;}
-        Tab tab=findTab(web);
+        Tab tab=findTab(requestingWeb);
         if(tab==null){callback.invoke(origin,false,false);return;}
         int decision=getSitePermissionDecision(tab,origin,"location");
         if(decision<0){callback.invoke(origin,false,false);return;}
