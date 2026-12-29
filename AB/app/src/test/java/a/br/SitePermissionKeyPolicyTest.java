@@ -8,6 +8,7 @@ public class SitePermissionKeyPolicyTest {
         assertTrue(SitePermissionKeyPolicy.belongsToHost("all|https://example.com|camera", "example.com"));
         assertTrue(SitePermissionKeyPolicy.belongsToHost("tab:42|http://example.com|location", "example.com"));
         assertTrue(SitePermissionKeyPolicy.belongsToHost("tab:7|https://example.com:8443|microphone", "example.com"));
+        assertTrue(SitePermissionKeyPolicy.belongsToHost("all|example.com|ssl-fingerprint", "example.com"));
     }
 
     @Test public void resetDoesNotMatchSubdomainsOrOtherHosts() {

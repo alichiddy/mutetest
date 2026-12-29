@@ -637,6 +637,11 @@ public class MainActivity extends Activity {
                 for(String key:permissionPrefs.getAll().keySet())
                     if(SitePermissionKeyPolicy.belongsToHost(key,site))permissionEdit.remove(key);
                 permissionEdit.apply();
+                android.content.SharedPreferences sslPrefs=getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE);
+                android.content.SharedPreferences.Editor sslEdit=sslPrefs.edit();
+                for(String key:sslPrefs.getAll().keySet())
+                    if(SitePermissionKeyPolicy.belongsToHost(key,site))sslEdit.remove(key);
+                sslEdit.apply();
                 applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());
                 tab.view.reload();toast("Website settings and saved permissions reset");return;
             }
