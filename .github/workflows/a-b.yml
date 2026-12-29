@@ -31,6 +31,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Validate embedded YouTube diagnostics JavaScript
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, pathlib, re
+          source = pathlib.Path("AB/app/src/main/java/a/br/MainActivity.java").read_text()
+          match = re.search(r'youtubeMediaDiagnosticScript\\(\\)\\{return new String\\(android\\.util\\.Base64\\.decode\\("([A-Za-z0-9+/=]+)"', source)
+          if not match:
+              raise SystemExit("Embedded YouTube diagnostics script not found")
+          output = pathlib.Path("$RUNNER_TEMP/youtube-media-diagnostics.js")
+          output.write_bytes(base64.b64decode(match.group(1), validate=True))
+          print(f"Decoded {output.stat().st_size} bytes of diagnostics JavaScript")
+          PY
+          node --check "$RUNNER_TEMP/youtube-media-diagnostics.js"
       - name: Build and test signed release
         working-directory: AB
         run: gradle --no-daemon clean test assembleRelease
