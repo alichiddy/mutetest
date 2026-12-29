@@ -16,8 +16,7 @@ import java.util.TreeSet;
  * Builds the best-effort, domain-based Helper routing plan used by A B's per-tab controls.
  *
  * AndroidX WebView proxy overrides are process-wide, not per-WebView. Therefore this
- * policy gives Helper routing applies only to known Helper-tab hosts. A host also used by a regular tab
- * stays direct because WebView proxy overrides are process-wide, not per-WebView.
+ * policy proxies known Helper-tab hosts only; a host also used by a regular tab stays direct.
  */
 final class VpnHostPolicy {
     static final int NONE = 0;
@@ -66,6 +65,7 @@ final class VpnHostPolicy {
         }
 
         Set<String> direct = new TreeSet<>();
+        Set<String> helperSeeds = new HashSet<>(HELPER_SEEDS);
         if (hostsByTab != null) {
             for (Map.Entry<String, ? extends Set<String>> entry : hostsByTab.entrySet()) {
                 if (localIds.contains(entry.getKey())) continue;
@@ -73,7 +73,7 @@ final class VpnHostPolicy {
                 if (hosts != null) {
                     for (String raw : hosts) {
                         String host = normalize(raw);
-                        if (!host.isEmpty() && !matchesAny(host, new HashSet<>(HELPER_SEEDS))) direct.add(host);
+                        if (!host.isEmpty() && !matchesAny(host, helperSeeds)) direct.add(host);
                     }
                 }
             }
