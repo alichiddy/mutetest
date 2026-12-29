@@ -1853,7 +1853,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->requestWebLocationPermission(ownerWeb,origin,callback));
             }
             @Override public void onGeolocationPermissionsHidePrompt(){
-                if(pendingGeoCallback!=null)completePendingWebLocation(false);
+                // Informational only: the custom permission dialog owns completion.
             }
             @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,android.os.Message resultMsg){
                 if(!userGesture||standaloneMode)return false;
@@ -2068,18 +2068,48 @@ public class MainActivity extends Activity {
         }catch(Throwable ignored){return null;}
     }
 
+    private interface SiteChoiceListener { void onChoice(int which); }
+
+    // A custom layout keeps the explanation and all choices visible together.
+    private void showSiteChoiceDialog(String title,String message,String[] choices,SiteChoiceListener listener,Runnable onCancel){
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20),dp(12),dp(20),dp(8));
+        TextView explanation=new TextView(this);
+        explanation.setText(message);
+        explanation.setTextSize(14);
+        explanation.setTextColor(0xFF263238);
+        explanation.setPadding(0,0,0,dp(12));
+        panel.addView(explanation,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<choices.length;i++){
+            final int choice=i;
+            Button option=new Button(this);
+            option.setText(choices[i]);
+            option.setAllCaps(false);
+            panel.addView(option,new LinearLayout.LayoutParams(-1,dp(48)));
+            option.setOnClickListener(v->{
+                android.app.AlertDialog dialog=(android.app.AlertDialog)panel.getTag();
+                if(dialog!=null)dialog.dismiss();
+                listener.onChoice(choice);
+            });
+        }
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(title).setView(panel).create();
+        panel.setTag(dialog);
+        dialog.setOnCancelListener(d->{if(onCancel!=null)onCancel.run();});
+        dialog.show();
+    }
+
     private void showSiteActionPrompt(Tab tab,String origin,String kind,String title,String message,Runnable allow,Runnable block){
-        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block once","Always block in this tab","Always block in all tabs"};
-        new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(message).setItems(choices,(dialog,which)->{
+        String[] choices={"Allow this time","Always allow in this tab","Always allow in all tabs","Block this time","Always block in this tab","Always block in all tabs"};
+        showSiteChoiceDialog(title,message,choices,which->{
             if(which==0){allow.run();return;}
             if(which==1||which==2){
                 saveSitePermissionDecision(which==1?"tab:"+tab.id:"all",origin,kind,1);
                 allow.run();return;
             }
-            if(which==4||which==5)
-                saveSitePermissionDecision(which==4?"tab:"+tab.id:"all",origin,kind,-1);
+            if(which==4||which==5)saveSitePermissionDecision(which==4?"tab:"+tab.id:"all",origin,kind,-1);
             block.run();
-        }).setOnCancelListener(d->block.run()).show();
+        },block);
     }
 
     private void rejectPopupRequest(android.os.Message resultMsg){
@@ -2155,19 +2185,17 @@ public class MainActivity extends Activity {
         }
         if(allAllowed){beginWebMediaGrant(request,tab,origin,kinds.toArray(new String[0]),runtime.toArray(new String[0]),null);return;}
         String what=kinds.size()==2?"camera and microphone":kinds.get(0);
-        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block once","Always block in this tab","Always block in all tabs"};
-        new android.app.AlertDialog.Builder(this).setTitle("Site permission")
-            .setMessage(origin+" wants to use your "+what+".")
-            .setItems(choices,(dialog,which)->{
-                if(which==3){request.deny();return;}
-                if(which==4||which==5){
-                    String scope=which==4?"tab:"+tab.id:"all";
-                    for(String kind:kinds)saveSitePermissionDecision(scope,origin,kind,-1);
-                    request.deny();return;
-                }
-                String scope=which==1?"tab:"+tab.id:which==2?"all":null;
-                beginWebMediaGrant(request,tab,origin,kinds.toArray(new String[0]),runtime.toArray(new String[0]),scope);
-            }).setOnCancelListener(d->request.deny()).show();
+        String[] choices={"Allow this time","Always allow in this tab","Always allow in all tabs","Block this time","Always block in this tab","Always block in all tabs"};
+        showSiteChoiceDialog("Site permission",origin+" wants to use your "+what+".",choices,which->{
+            if(which==3){request.deny();return;}
+            if(which==4||which==5){
+                String scope=which==4?"tab:"+tab.id:"all";
+                for(String kind:kinds)saveSitePermissionDecision(scope,origin,kind,-1);
+                request.deny();return;
+            }
+            String scope=which==1?"tab:"+tab.id:which==2?"all":null;
+            beginWebMediaGrant(request,tab,origin,kinds.toArray(new String[0]),runtime.toArray(new String[0]),scope);
+        },request::deny);
     }
 
     private void beginWebMediaGrant(android.webkit.PermissionRequest request,Tab tab,String origin,String[] kinds,String[] needed,String scope){
@@ -2196,18 +2224,16 @@ public class MainActivity extends Activity {
         int decision=getSitePermissionDecision(tab,origin,"location");
         if(decision<0){callback.invoke(origin,false,false);return;}
         if(decision>0){beginWebLocationGrant(origin,callback,tab,null);return;}
-        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block once","Always block in this tab","Always block in all tabs"};
-        new android.app.AlertDialog.Builder(this).setTitle("Site permission")
-            .setMessage(origin+" wants to know your device location.")
-            .setItems(choices,(dialog,which)->{
-                if(which==3){callback.invoke(origin,false,false);return;}
-                if(which==4||which==5){
-                    saveSitePermissionDecision(which==4?"tab:"+tab.id:"all",origin,"location",-1);
-                    callback.invoke(origin,false,false);return;
-                }
-                String scope=which==1?"tab:"+tab.id:which==2?"all":null;
-                beginWebLocationGrant(origin,callback,tab,scope);
-            }).setOnCancelListener(d->callback.invoke(origin,false,false)).show();
+        String[] choices={"Allow this time","Always allow in this tab","Always allow in all tabs","Block this time","Always block in this tab","Always block in all tabs"};
+        showSiteChoiceDialog("Location permission",origin+" wants to know your device location.",choices,which->{
+            if(which==3){callback.invoke(origin,false,false);return;}
+            if(which==4||which==5){
+                saveSitePermissionDecision(which==4?"tab:"+tab.id:"all",origin,"location",-1);
+                callback.invoke(origin,false,false);return;
+            }
+            String scope=which==1?"tab:"+tab.id:which==2?"all":null;
+            beginWebLocationGrant(origin,callback,tab,scope);
+        },()->callback.invoke(origin,false,false));
     }
 
     private void beginWebLocationGrant(String origin,android.webkit.GeolocationPermissions.Callback callback,Tab tab,String scope){
@@ -2270,46 +2296,53 @@ public class MainActivity extends Activity {
         String warning="A B cannot verify the identity of "+(sslHost==null?"this website":sslHost)+".\n\n"+detail+
             "\n\nAllowing this connection can expose passwords, messages and other data to interception. Only continue if you trust this site.";
         java.util.ArrayList<String> choices=new java.util.ArrayList<>();
-        choices.add("Allow once");
+        choices.add("Allow this time");
         if(fingerprint!=null&&tab!=null&&sslHost!=null&&!sslHost.isEmpty()){choices.add("Always allow in this tab");choices.add("Always allow in all tabs");}
         choices.add("Cancel");
         String[] items=choices.toArray(new String[0]);
-        new android.app.AlertDialog.Builder(this).setTitle("SSL certificate warning")
-            .setMessage(warning).setItems(items,(dialog,which)->{
-                String choice=items[which];
-                if("Cancel".equals(choice)){handler.cancel();return;}
-                if("Always allow in this tab".equals(choice)||"Always allow in all tabs".equals(choice)){
-                    String scope="Always allow in this tab".equals(choice)?"tab:"+tab.id:"all";
-                    getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE).edit()
-                        .putBoolean(scope+"|"+sslHost.toLowerCase(java.util.Locale.ROOT)+"|"+fingerprint,true).apply();
-                }
-                handler.proceed();
-            }).setOnCancelListener(d->handler.cancel()).show();
+        showSiteChoiceDialog("SSL certificate warning",warning,items,which->{
+            String choice=items[which];
+            if("Cancel".equals(choice)){handler.cancel();return;}
+            if("Always allow in this tab".equals(choice)||"Always allow in all tabs".equals(choice)){
+                String scope="Always allow in this tab".equals(choice)?"tab:"+tab.id:"all";
+                getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE).edit()
+                    .putBoolean(scope+"|"+sslHost.toLowerCase(java.util.Locale.ROOT)+"|"+fingerprint,true).apply();
+            }
+            handler.proceed();
+        },handler::cancel);
     }
 
     private void showSitePermissionSettings(String tabId){
         android.content.SharedPreferences p=getSharedPreferences(SITE_PERMISSION_PREFS,MODE_PRIVATE);
-        String prefix=tabId==null?"all|":"tab:"+tabId+"|";
+        String tabPrefix=tabId==null?null:"tab:"+tabId+"|";
         java.util.ArrayList<String> keys=new java.util.ArrayList<>();
         java.util.ArrayList<String> labels=new java.util.ArrayList<>();
         for(java.util.Map.Entry<String,?> entry:p.getAll().entrySet()){
-            String key=entry.getKey();if(!key.startsWith(prefix))continue;
+            String key=entry.getKey();
+            boolean tabRule=tabPrefix!=null&&key.startsWith(tabPrefix);
+            boolean allRule=key.startsWith("all|");
+            if(tabId==null?!allRule:!(tabRule||allRule))continue;
             int value=entry.getValue() instanceof Integer?(Integer)entry.getValue():0;
+            String prefix=tabRule?tabPrefix:"all|";
             String rest=key.substring(prefix.length());int split=rest.lastIndexOf('|');
             if(split<0)continue;
             String origin=rest.substring(0,split),kind=rest.substring(split+1);
-            keys.add(key);labels.add(origin+" — "+kind+" — "+(value>0?"Always allow":"Blocked"));
+            keys.add(key);
+            labels.add(origin+" — "+kind+" — "+(value>0?"Always allow":"Blocked")+(tabId!=null?(tabRule?" — This tab":" — All tabs"):""));
         }
-        if(labels.isEmpty()){new android.app.AlertDialog.Builder(this).setTitle(tabId==null?"All-tab site permissions":"This tab's site permissions")
-            .setMessage("No saved site permissions yet. When a site asks for camera, microphone or location, choose whether to allow it once or always.")
-            .setPositiveButton("OK",null).show();return;}
-        new android.app.AlertDialog.Builder(this).setTitle(tabId==null?"All-tab site permissions":"This tab's site permissions")
+        String title=tabId==null?"All-tab site permissions":"Site permissions affecting this tab";
+        if(labels.isEmpty()){
+            new android.app.AlertDialog.Builder(this).setTitle(title)
+                .setMessage("No saved site permissions yet. When a site asks for location, camera, microphone, clipboard or another supported permission, choose an option in its prompt. Saved choices will appear here.")
+                .setPositiveButton("OK",null).show();return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle(title)
             .setItems(labels.toArray(new String[0]),(d,which)->{
                 String key=keys.get(which);
                 new android.app.AlertDialog.Builder(this).setMessage(labels.get(which))
                     .setPositiveButton("Remove",(dd,ww)->{p.edit().remove(key).apply();showSitePermissionSettings(tabId);})
                     .setNegativeButton("Keep",null).show();
-            }).setNeutralButton("Clear all",(d,w)->{
+            }).setNeutralButton("Clear listed rules",(d,w)->{
                 android.content.SharedPreferences.Editor edit=p.edit();
                 for(String key:keys)edit.remove(key);
                 edit.apply();showSitePermissionSettings(tabId);
