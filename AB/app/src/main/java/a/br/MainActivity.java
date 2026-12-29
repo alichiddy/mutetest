@@ -486,13 +486,15 @@ public class MainActivity extends Activity {
         boolean imagesEnabled=Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.IMAGES,"true"));
         boolean imagesWifiOnly=Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY,"false"));
         settings.setLoadsImagesAutomatically(imagesEnabled&&(!imagesWifiOnly||isWifiConnected()));
-        String customUa=websiteSetting(host,WebsiteSettingsPolicy.Key.USER_AGENT,"");
+        boolean desktopSite=Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.DESKTOP_SITE,"false"));
+        String customUa=websiteSetting(host,desktopSite?WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT:WebsiteSettingsPolicy.Key.USER_AGENT,"");
         if(customUa!=null&&!customUa.trim().isEmpty())settings.setUserAgentString(customUa.trim());
-        else if(Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.DESKTOP_SITE,"false"))){
+        else if(desktopSite){
             String mobile=defaultWebViewUserAgent==null?WebSettings.getDefaultUserAgent(this):defaultWebViewUserAgent;
             settings.setUserAgentString(mobile.replace("Mobile ","").replace("Android ","X11; Linux x86_64 "));
-            settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
-        }else{settings.setUseWideViewPort(false);settings.setLoadWithOverviewMode(false);}
+        }
+        settings.setUseWideViewPort(desktopSite);
+        settings.setLoadWithOverviewMode(desktopSite);
         try{
             int zoom=Integer.parseInt(websiteSetting(host,WebsiteSettingsPolicy.Key.TEXT_ZOOM,String.valueOf(textZoom)));
             settings.setTextZoom(Math.max(50,Math.min(200,zoom)));
@@ -507,9 +509,9 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Text size","Pop-ups","Cross-site redirects","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
-            if(which==9){
+            if(which==10){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -519,22 +521,23 @@ public class MainActivity extends Activity {
                 applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());
                 tab.view.reload();toast("Website settings reset");return;
             }
-            if(which==5){
+            if(which==5||which==6){
+                WebsiteSettingsPolicy.Key uaKey=which==5?WebsiteSettingsPolicy.Key.USER_AGENT:WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT;
                 android.widget.EditText field=new android.widget.EditText(this);
-                field.setSingleLine(false);field.setMinLines(2);field.setText(websiteSetting(site,WebsiteSettingsPolicy.Key.USER_AGENT,""));
-                new android.app.AlertDialog.Builder(this).setTitle("User-agent for "+site).setMessage("Leave empty to use the browser's normal user-agent.").setView(field)
-                    .setPositiveButton("Save",(d,w)->{saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.USER_AGENT,field.getText().toString().trim());applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();})
+                field.setSingleLine(false);field.setMinLines(2);field.setText(websiteSetting(site,uaKey,""));
+                String uaTitle=which==5?"User-agent for ":"Desktop user-agent for ";
+                new android.app.AlertDialog.Builder(this).setTitle(uaTitle+site).setMessage("Leave empty to use the browser's default user-agent for this mode.").setView(field)
+                    .setPositiveButton("Save",(d,w)->{saveWebsiteSetting(site,uaKey,field.getText().toString().trim());applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();})
                     .setNegativeButton("Cancel",null).show();return;
             }
             if(which==4){
                 boolean desktop=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.DESKTOP_SITE,"false"));
                 saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.DESKTOP_SITE,String.valueOf(!desktop));
-                saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.USER_AGENT,"");
                 applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();
                 toast(!desktop?"Desktop site enabled for "+site:"Desktop site disabled for "+site);return;
             }
-            if(which==7||which==8){
-                WebsiteSettingsPolicy.Key policyKey=which==7?WebsiteSettingsPolicy.Key.POPUPS:WebsiteSettingsPolicy.Key.PAGE_REDIRECTION;
+            if(which==8||which==9){
+                WebsiteSettingsPolicy.Key policyKey=which==8?WebsiteSettingsPolicy.Key.POPUPS:WebsiteSettingsPolicy.Key.PAGE_REDIRECTION;
                 boolean enabled=Boolean.parseBoolean(websiteSetting(site,policyKey,"true"));
                 saveWebsiteSetting(site,policyKey,String.valueOf(!enabled));
                 toast(choices[which]+(!enabled?" allowed for ":" blocked for ")+site);return;
@@ -546,7 +549,7 @@ public class MainActivity extends Activity {
                 toast(!wifiOnly?"Images restricted to Wi-Fi for "+site:"Images allowed on all connections for "+site);return;
             }
             WebsiteSettingsPolicy.Key key=which==0?WebsiteSettingsPolicy.Key.JAVASCRIPT:which==1?WebsiteSettingsPolicy.Key.IMAGES:which==3?WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES:WebsiteSettingsPolicy.Key.TEXT_ZOOM;
-            if(which==6){
+            if(which==7){
                 final String[] sizes={"50%","75%","90%","100%","110%","125%","150%","175%","200%"};
                 String current=websiteSetting(site,key,String.valueOf(textZoom));int selected=4;
                 try{selected=Math.max(0,Math.min(sizes.length-1,java.util.Arrays.asList(sizes).indexOf(Integer.parseInt(current)+"%")));}catch(Exception ignored){}
