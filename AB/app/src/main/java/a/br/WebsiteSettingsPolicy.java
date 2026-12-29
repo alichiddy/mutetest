@@ -17,6 +17,7 @@ public final class WebsiteSettingsPolicy {
     public enum Key {
         JAVASCRIPT,
         IMAGES,
+        IMAGES_WIFI_ONLY,
         COOKIES,
         THIRD_PARTY_COOKIES,
         DESKTOP_SITE,
