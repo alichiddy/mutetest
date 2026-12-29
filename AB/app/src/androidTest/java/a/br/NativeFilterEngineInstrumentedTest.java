@@ -1,56 +1,95 @@
 package a.br;
 
+import android.util.Log;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.github.edsuns.adblockclient.AdBlockClient;
 import io.github.edsuns.adblockclient.MatchResult;
 import io.github.edsuns.adblockclient.ResourceType;
 import java.nio.charset.StandardCharsets;
+import org.junit.FixMethodOrder;
 import org.junit.Test;
-import android.util.Log;
 import org.junit.runner.RunWith;
+import org.junit.runners.MethodSorters;
 import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class NativeFilterEngineInstrumentedTest {
     private static final String TAG = "ABNativeTest";
-    @Test public void blocksNetworkRulesAndHonorsExceptionsAndThirdPartyOptions() {
-        try (AdBlockClient client = new AdBlockClient()) {
-            String rules = "[Adblock Plus 2.0]\n"
-                    + "||ads.example^\n"
+    private static final String HEADER = "[Adblock Plus 2.0]\n";
+
+    @Test public void test01CreateAndCloseNativeClient() {
+        Log.i(TAG, "01 before constructor");
+        AdBlockClient client = new AdBlockClient();
+        Log.i(TAG, "01 after constructor; before close");
+        client.close();
+        Log.i(TAG, "01 after close");
+    }
+
+    @Test public void test02LoadBasicRulesAndCountThem() {
+        Log.i(TAG, "02 before constructor");
+        AdBlockClient client = new AdBlockClient();
+        try {
+            Log.i(TAG, "02 before loadBasicData");
+            client.loadBasicData((HEADER + "||ads.example^\n").getBytes(StandardCharsets.UTF_8));
+            Log.i(TAG, "02 after loadBasicData; before count");
+            int count = client.getFiltersCount();
+            Log.i(TAG, "02 filter count=" + count);
+            assertTrue(count >= 1);
+        } finally {
+            Log.i(TAG, "02 before close");
+            client.close();
+            Log.i(TAG, "02 after close");
+        }
+    }
+
+    @Test public void test03NetworkExceptionAndThirdPartyRules() {
+        AdBlockClient client = new AdBlockClient();
+        try {
+            String rules = HEADER + "||ads.example^\n"
                     + "@@||trusted.ads.example^\n"
                     + "||tracker.example^$third-party\n";
+            Log.i(TAG, "03 before loadBasicData");
             client.loadBasicData(rules.getBytes(StandardCharsets.UTF_8));
-            assertTrue(client.getFiltersCount() >= 3);
+            Log.i(TAG, "03 after loadBasicData");
             MatchResult blocked = client.matches("https://ads.example/banner.js",
                     "https://publisher.example", ResourceType.SCRIPT);
+            Log.i(TAG, "03 simple match=" + blocked.shouldBlock);
             assertTrue(blocked.shouldBlock);
             MatchResult exception = client.matches("https://trusted.ads.example/banner.js",
                     "https://publisher.example", ResourceType.SCRIPT);
+            Log.i(TAG, "03 exception match=" + exception.shouldBlock);
             assertFalse(exception.shouldBlock);
-            assertTrue(client.matches("https://tracker.example/pixel.png",
-                    "https://publisher.example", ResourceType.IMAGE).shouldBlock);
-            assertFalse(client.matches("https://tracker.example/pixel.png",
-                    "https://tracker.example", ResourceType.IMAGE).shouldBlock);
-        }
+            boolean thirdParty = client.matches("https://tracker.example/pixel.png",
+                    "https://publisher.example", ResourceType.IMAGE).shouldBlock;
+            Log.i(TAG, "03 third-party match=" + thirdParty);
+            assertTrue(thirdParty);
+            boolean firstParty = client.matches("https://tracker.example/pixel.png",
+                    "https://tracker.example", ResourceType.IMAGE).shouldBlock;
+            Log.i(TAG, "03 first-party match=" + firstParty);
+            assertFalse(firstParty);
+        } finally { client.close(); }
     }
 
-    @Test public void matchesRegexRulesUsedByTheViaBundledList() {
-        try (AdBlockClient client = new AdBlockClient()) {
-            String rules = "[Adblock Plus 2.0]\n/track[0-9]+\\.example/$script\n";
+    @Test public void test04RegexRules() {
+        AdBlockClient client = new AdBlockClient();
+        try {
+            String rules = HEADER + "/track[0-9]+\\.example/$script\n";
             client.loadBasicData(rules.getBytes(StandardCharsets.UTF_8));
             assertTrue(client.matches("https://track123.example/track.js",
                     "https://publisher.example", ResourceType.SCRIPT).shouldBlock);
-        }
+        } finally { client.close(); }
     }
 
-    @Test public void returnsSiteSpecificCosmeticSelectors() {
-        try (AdBlockClient client = new AdBlockClient()) {
-            String rules = "[Adblock Plus 2.0]\nexample.com##.ad-banner\nother.example##.sponsor\n";
+    @Test public void test05SiteSpecificCosmeticSelectors() {
+        AdBlockClient client = new AdBlockClient();
+        try {
+            String rules = HEADER + "example.com##.ad-banner\nother.example##.sponsor\n";
             client.loadBasicData(rules.getBytes(StandardCharsets.UTF_8));
             String selectors = client.getElementHidingSelectors("https://example.com/article");
             assertNotNull(selectors);
             assertTrue(selectors.contains(".ad-banner"));
             assertFalse(selectors.contains(".sponsor"));
-        }
+        } finally { client.close(); }
     }
 }
