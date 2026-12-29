@@ -1922,13 +1922,13 @@ public class MainActivity extends Activity {
         final Tab ownerTab=findTab(ownerWeb);
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         s.setLoadsImagesAutomatically(ownerTab==null||ownerTab.loadImages);
-        if(ownerTab!=null&&ownerTab.url!=null)applyWebsiteSettings(web,ownerTab.url);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
         if(!userAgentMetadataCaptured&&WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)){
             try{defaultUserAgentMetadata=androidx.webkit.WebSettingsCompat.getUserAgentMetadata(s);userAgentMetadataCaptured=true;}
             catch(Throwable e){recordBrowserEvent("UA_METADATA_CAPTURE_FAILED "+e.getClass().getSimpleName());}
         }
         s.setUserAgentString(defaultWebViewUserAgent);
+        if(ownerTab!=null&&ownerTab.url!=null)applyWebsiteSettings(web,ownerTab.url);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(textZoom); s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -2110,6 +2110,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     applyUserAgentForUrl(v,uri.toString());
+                    if(r.isForMainFrame())applyWebsiteSettings(v,uri.toString());
                     // Google sometimes completes its /goto redirect without committing the
                     // final YouTube main-frame navigation in WebView. Commit that destination
                     // directly instead of leaving the user on the old Google results page.
