@@ -182,6 +182,14 @@ final class VpnTabs {
             clearProxy();
             return;
         }
+        if (vpnActive()) {
+            setStatus("A B Browser is still inside your network app's tunnel. Exclude A B Browser (a.br) and keep A B Helper (a.br.helper) included. Helper routing is not active yet.");
+            releaseHelper();
+            clearProxy();
+            UI.removeCallbacks(syncTask);
+            UI.postDelayed(syncTask,16000L);
+            return;
+        }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
             setStatus("This Android System WebView does not support safe Helper routing. Traffic remains on the default network route.");
