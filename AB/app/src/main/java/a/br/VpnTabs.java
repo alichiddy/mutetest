@@ -408,7 +408,7 @@ final class VpnTabs {
                         applied = false;
                         appliedSignature = "";
                         stopHelperNow();
-                        setStatus("WebView did not confirm proxy removal. The helper was stopped; reload the page before using Local mode again.");
+                        setStatus("WebView did not confirm Helper shutdown. The Helper was stopped; reload the page before using the default route again.");
                     }
                 }, 5000L);
             } else {
