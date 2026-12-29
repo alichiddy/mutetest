@@ -31,7 +31,8 @@ public final class WebsiteSettingsPolicy {
         EXTERNAL_APPS,
         CAMERA,
         MICROPHONE,
-        LOCATION
+        LOCATION,
+        AD_BLOCKING
     }
 
     /** Derives desktop UA Client Hints platform from the active desktop user-agent string. */

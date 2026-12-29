@@ -717,13 +717,20 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Clear this site's cookies","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Ad blocking","Clear this site's cookies","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
             if(which==16){
-                clearCookiesForSite(tab.view,tab.view.getUrl());
+                boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.AD_BLOCKING,"true"));
+                saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.AD_BLOCKING,String.valueOf(!enabled));
+                tab.view.reload();
+                toast(!enabled?"Ad blocking enabled for "+site:"Ad blocking disabled for "+site);
                 return;
             }
             if(which==17){
+                clearCookiesForSite(tab.view,tab.view.getUrl());
+                return;
+            }
+            if(which==18){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -2354,17 +2361,19 @@ public class MainActivity extends Activity {
                 if(v==web){progress.setProgress(0);progressContainer.setVisibility(View.VISIBLE);cancelLoadingButton.setVisibility(View.VISIBLE);}
                 recordBrowserEvent(v,"PAGE_START "+url);
                 if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
-                SubscriptionAdBlocker.onPageStarted(v,url);
+                if(isSiteAdBlockingEnabled(url))SubscriptionAdBlocker.onPageStarted(v,url);
                 applyUserAgentForUrl(v,url);
                 applyWebsiteSettings(v,url);
                 applyBackForwardCacheForSite(v,url);
                 super.onPageStarted(v,url,favicon);
             }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
-                android.webkit.WebResourceResponse subscriptionBlock=SubscriptionAdBlocker.shouldIntercept(v,request);
-                if(subscriptionBlock!=null)return subscriptionBlock;
-                if(request!=null&&request.getUrl()!=null&&isBlockedResource(request.getUrl().toString())){
-                    return new android.webkit.WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
+                if(isSiteAdBlockingEnabled(v==null?null:v.getUrl())){
+                    android.webkit.WebResourceResponse subscriptionBlock=SubscriptionAdBlocker.shouldIntercept(v,request);
+                    if(subscriptionBlock!=null)return subscriptionBlock;
+                    if(request!=null&&request.getUrl()!=null&&isBlockedResource(request.getUrl().toString())){
+                        return new android.webkit.WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
+                    }
                 }
                 Tab tab=findTab(v);
                 if(tab!=null&&request!=null&&request.getUrl()!=null)VpnTabs.learn(tab.id,request.getUrl().getHost());
@@ -3182,6 +3191,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isSiteAdBlockingEnabled(String url){
+        if(url==null||url.isEmpty())return false;
+        String host=Uri.parse(url).getHost();
+        return host!=null&&Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.AD_BLOCKING,"true"));
+    }
+
     private boolean isBlockedResource(String url){
         if(url==null||url.isEmpty())return false;
         loadBlockedResources();
@@ -3203,7 +3218,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyBlockedResourcesToPage(WebView source){
-        if(source==null||blockedResources.isEmpty())return;
+        if(source==null||!isSiteAdBlockingEnabled(source.getUrl())||blockedResources.isEmpty())return;
         org.json.JSONArray array=new org.json.JSONArray();
         for(String url:blockedResources)array.put(url);
         String js="(function(list){try{function key(u){try{var x=new URL(u,document.baseURI);x.hash='';return x.href;}catch(e){return String(u||'').split('#')[0];}}function hide(){var nodes=document.querySelectorAll('img,iframe,video,source,a');for(var i=0;i<nodes.length;i++){var e=nodes[i],u=e.currentSrc||e.src||e.href;if(u&&list.indexOf(key(u))>=0){var p=e.closest('a')||e;p.style.setProperty('display','none','important');}}}hide();if(!window.__abAdHideObserver){window.__abAdHideObserver=new MutationObserver(hide);window.__abAdHideObserver.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href']});}}catch(e){}})("+array.toString()+")";

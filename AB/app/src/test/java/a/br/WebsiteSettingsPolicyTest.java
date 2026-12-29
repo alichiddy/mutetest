@@ -81,6 +81,14 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("allow", policy.resolve("example.com", WebsiteSettingsPolicy.Key.EXTERNAL_APPS, "ask"));
     }
 
+    @Test public void adBlockingCanBeDisabledForOneSiteWithoutAffectingOtherHosts() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        assertEquals("true", policy.resolve("example.com", WebsiteSettingsPolicy.Key.AD_BLOCKING, "true"));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.AD_BLOCKING, "false");
+        assertEquals("false", policy.resolve("example.com", WebsiteSettingsPolicy.Key.AD_BLOCKING, "true"));
+        assertEquals("true", policy.resolve("shop.example.com", WebsiteSettingsPolicy.Key.AD_BLOCKING, "true"));
+    }
+
     @Test public void cameraMicrophoneAndLocationWebsitePoliciesRemainIndependent() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         policy.setSite("example.com", WebsiteSettingsPolicy.Key.CAMERA, "allow");
