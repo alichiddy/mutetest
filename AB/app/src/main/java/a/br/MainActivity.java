@@ -1722,8 +1722,11 @@ public class MainActivity extends Activity {
             }
             @Override public void onReceivedSslError(WebView v,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
                 String detail=error==null?"unknown":error.toString();
-                if(error!=null&&error.getPrimaryError()==android.net.http.SslError.SSL_UNTRUSTED)
+                if(error!=null&&error.getPrimaryError()==android.net.http.SslError.SSL_UNTRUSTED){
                     detail+=" (certificate authority is not trusted by Android; navigation blocked)";
+                    if(v==web&&error.getUrl()!=null&&error.getUrl().equals(v.getUrl()))
+                        toast("Android does not trust this site's certificate authority. The site owner must provide a compatible certificate chain; A B has blocked the page.");
+                }
                 recordBrowserEvent("SSL_ERROR "+detail);
                 handler.cancel();
             }
