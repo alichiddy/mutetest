@@ -582,7 +582,7 @@ public class MainActivity extends Activity {
 
     private void showWebsitePermissionMode(String site,WebsiteSettingsPolicy.Key key,String title){
         String current=websitePermissionMode(site,key);
-        String[] modes={"Ask each time","Allow","Block"};
+        String[] modes={"Ask when no saved decision","Allow","Block"};
         int selected="allow".equals(current)?1:"block".equals(current)?2:0;
         new android.app.AlertDialog.Builder(this).setTitle(title+" · "+site)
             .setSingleChoiceItems(modes,selected,(dialog,which)->{
