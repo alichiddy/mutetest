@@ -1005,8 +1005,10 @@ public class MainActivity extends Activity {
             .setTitle("A B Helper routing")
             .setMessage(message)
             .setNegativeButton("Close",null);
-        if(installed)dialog.setPositiveButton("Open helper",(d,w)->openHelperApp());
-        else dialog.setPositiveButton("Install helper",(d,w)->installHelperApk());
+        if(installed){
+            dialog.setPositiveButton("Open helper",(d,w)->openHelperApp());
+            dialog.setNeutralButton("Update helper",(d,w)->installHelperApk());
+        }else dialog.setPositiveButton("Install helper",(d,w)->installHelperApk());
         dialog.show();
     }
 
