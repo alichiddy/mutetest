@@ -1195,10 +1195,10 @@ public class MainActivity extends Activity {
             if(hit==null)return false;
             int type=hit.getType();
             if(type==WebView.HitTestResult.IMAGE_TYPE||type==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE){
-                String imageUrl=hit.getExtra(); if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions(web,imageUrl);return true;}
+                String imageUrl=hit.getExtra(); if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions((WebView)v,imageUrl);return true;}
             }
             if(type==WebView.HitTestResult.ANCHOR_TYPE||type==WebView.HitTestResult.SRC_ANCHOR_TYPE){
-                String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions(link);return true;}
+                String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions((WebView)v,link);return true;}
             }
             return false;
         });
@@ -1414,36 +1414,67 @@ public class MainActivity extends Activity {
     }
 
     private void showImageActions(WebView source,String imageUrl){
-        String[] actions={"Save image","Open image in new tab","Copy image address","Share image address"};
+        String[] actions={"Open image","Open in new tab","Open in background tab","Save image","Copy image address","Share image","Search by image"};
         new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(actions,(d,which)->{
-            if(which==0)httpDownload(source,imageUrl,null,null,guessImageMime(imageUrl));
-            else if(which==1)createTab(imageUrl,true);
-            else if(which==2){
-                ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Image address",imageUrl));
-                toast("Image address copied");
-            }else{
-                android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
-                share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,imageUrl);
-                startActivity(android.content.Intent.createChooser(share,"Share image"));
-            }
+            if(which==0){applyUserAgentForUrl(source,imageUrl);source.loadUrl(imageUrl);}
+            else if(which==1)createTab(imageUrl,true,true);
+            else if(which==2)createTab(imageUrl,true,false);
+            else if(which==3)httpDownload(source,imageUrl,null,null,guessImageMime(imageUrl));
+            else if(which==4)copyToClipboard("Image address",imageUrl,"Image address copied");
+            else if(which==5)shareText(imageUrl,"Share image");
+            else if(which==6)createTab("https://www.google.com/searchbyimage?image_url="+Uri.encode(imageUrl),true,true);
         }).setNegativeButton("Cancel",null).show();
     }
 
-    private void showLinkActions(String link){
-        String[] actions={"Open in new tab","Open in background tab","Copy link address","Share link"};
+    private void showLinkActions(WebView source,String link){
+        String[] actions={"Open in new tab","Open in background tab","Open in current tab","Copy link address","Copy link text","Copy download link","Add bookmark","Share link","Open externally"};
         new android.app.AlertDialog.Builder(this).setTitle("Link").setItems(actions,(d,which)->{
             if(which==0)createTab(link,true,true);
             else if(which==1)createTab(link,true,false);
-            else if(which==2){
-                android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-                if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("Link address",link));
-                toast("Link copied");
-            }else{
-                android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
-                share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,link);
-                startActivity(android.content.Intent.createChooser(share,"Share link"));
-            }
+            else if(which==2){Tab t=findTab(source);if(t!=null)VpnTabs.learn(t.id,Uri.parse(link).getHost());applyUserAgentForUrl(source,link);source.loadUrl(link);}
+            else if(which==3||which==5)copyToClipboard(which==3?"Link address":"Download link",link,which==3?"Link copied":"Download link copied");
+            else if(which==4)copyLinkText(source,link);
+            else if(which==6)addBookmarkForLink(source,link);
+            else if(which==7)shareText(link,"Share link");
+            else if(which==8)openExternalLink(link);
         }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void copyToClipboard(String label,String value,String confirmation){
+        android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(cm==null){toast("Clipboard is unavailable");return;}
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label,value));toast(confirmation);
+    }
+
+    private void shareText(String value,String title){
+        android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
+        share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,value);
+        startActivity(android.content.Intent.createChooser(share,title));
+    }
+
+    private void openExternalLink(String link){
+        try{startActivity(android.content.Intent.createChooser(new android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(link)),"Open link"));}
+        catch(Exception e){toast("No app can open this link");}
+    }
+
+    private void copyLinkText(WebView source,String link){
+        String js="(function(u){var a=document.querySelectorAll('a');for(var i=0;i<a.length;i++){if(a[i].href===u){return (a[i].innerText||a[i].textContent||a[i].getAttribute('aria-label')||'').trim();}}return '';})("+org.json.JSONObject.quote(link)+")";
+        source.evaluateJavascript(js,value->{
+            String text="";
+            try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)text=(String)parsed;}catch(Exception ignored){}
+            if(text.trim().isEmpty())text=link;
+            copyToClipboard("Link text",text,"Link text copied");
+        });
+    }
+
+    private void addBookmarkForLink(WebView source,String link){
+        for(HistoryEntry e:bookmarks)if(link.equals(e.url)){toast("Already bookmarked");return;}
+        String js="(function(u){var a=document.querySelectorAll('a');for(var i=0;i<a.length;i++){if(a[i].href===u){return (a[i].innerText||a[i].textContent||a[i].title||'').trim();}}return '';})("+org.json.JSONObject.quote(link)+")";
+        source.evaluateJavascript(js,value->{
+            String title=link;
+            try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String&&!((String)parsed).trim().isEmpty())title=((String)parsed).trim();}catch(Exception ignored){}
+            bookmarks.add(0,new HistoryEntry(link,title,System.currentTimeMillis()));persistState();toast("Bookmark saved");
+        });
     }
 
     private String guessImageMime(String url){
