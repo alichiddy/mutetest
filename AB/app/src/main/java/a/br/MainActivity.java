@@ -1847,7 +1847,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->requestWebMediaPermission(view,request));
             }
             @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request){
-                if(pendingWebPermissionRequest==request){pendingWebPermissionRequest=null;pendingRuntimePermissions=null;}
+                if(pendingWebPermissionRequest==request)clearPendingWebMedia();
             }
             @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback callback){
                 runOnUiThread(()->requestWebLocationPermission(origin,callback));
@@ -2073,11 +2073,16 @@ public class MainActivity extends Activity {
         }
         if(allAllowed){beginWebMediaGrant(request,tab,origin,kinds.toArray(new String[0]),runtime.toArray(new String[0]),null);return;}
         String what=kinds.size()==2?"camera and microphone":kinds.get(0);
-        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block"};
+        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block once","Always block in this tab","Always block in all tabs"};
         new android.app.AlertDialog.Builder(this).setTitle("Site permission")
             .setMessage(origin+" wants to use your "+what+".")
             .setItems(choices,(dialog,which)->{
                 if(which==3){request.deny();return;}
+                if(which==4||which==5){
+                    String scope=which==4?"tab:"+tab.id:"all";
+                    for(String kind:kinds)saveSitePermissionDecision(scope,origin,kind,-1);
+                    request.deny();return;
+                }
                 String scope=which==1?"tab:"+tab.id:which==2?"all":null;
                 beginWebMediaGrant(request,tab,origin,kinds.toArray(new String[0]),runtime.toArray(new String[0]),scope);
             }).setOnCancelListener(d->request.deny()).show();
@@ -2109,11 +2114,15 @@ public class MainActivity extends Activity {
         int decision=getSitePermissionDecision(tab,origin,"location");
         if(decision<0){callback.invoke(origin,false,false);return;}
         if(decision>0){beginWebLocationGrant(origin,callback,tab,null);return;}
-        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block"};
+        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block once","Always block in this tab","Always block in all tabs"};
         new android.app.AlertDialog.Builder(this).setTitle("Site permission")
             .setMessage(origin+" wants to know your device location.")
             .setItems(choices,(dialog,which)->{
                 if(which==3){callback.invoke(origin,false,false);return;}
+                if(which==4||which==5){
+                    saveSitePermissionDecision(which==4?"tab:"+tab.id:"all",origin,"location",-1);
+                    callback.invoke(origin,false,false);return;
+                }
                 String scope=which==1?"tab:"+tab.id:which==2?"all":null;
                 beginWebLocationGrant(origin,callback,tab,scope);
             }).setOnCancelListener(d->callback.invoke(origin,false,false)).show();
@@ -2168,14 +2177,15 @@ public class MainActivity extends Activity {
     private void showSslCertificateDecision(WebView view,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
         if(handler==null)return;
         String url=error==null?null:error.getUrl();
-        String host=null;
-        try{host=android.net.Uri.parse(url).getHost();}catch(Throwable ignored){}
+        String parsedHost=null;
+        try{parsedHost=android.net.Uri.parse(url).getHost();}catch(Throwable ignored){}
+        final String sslHost=parsedHost;
         android.net.http.SslCertificate certificate=error==null?null:error.getCertificate();
-        String fingerprint=sslCertificateFingerprint(certificate);
-        Tab tab=findTab(view);
-        if(hasSavedSslException(tab,host,fingerprint)){handler.proceed();return;}
+        final String fingerprint=sslCertificateFingerprint(certificate);
+        final Tab tab=findTab(view);
+        if(hasSavedSslException(tab,sslHost,fingerprint)){handler.proceed();return;}
         String detail=error==null?"The certificate could not be verified.":error.toString();
-        String warning="A B cannot verify the identity of "+(host==null?"this website":host)+".\n\n"+detail+
+        String warning="A B cannot verify the identity of "+(sslHost==null?"this website":sslHost)+".\n\n"+detail+
             "\n\nAllowing this connection can expose passwords, messages and other data to interception. Only continue if you trust this site.";
         java.util.ArrayList<String> choices=new java.util.ArrayList<>();
         choices.add("Allow once");
@@ -2189,7 +2199,7 @@ public class MainActivity extends Activity {
                 if("Always allow in this tab".equals(choice)||"Always allow in all tabs".equals(choice)){
                     String scope="Always allow in this tab".equals(choice)?"tab:"+tab.id:"all";
                     getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE).edit()
-                        .putBoolean(scope+"|"+host.toLowerCase(java.util.Locale.ROOT)+"|"+fingerprint,true).apply();
+                        .putBoolean(scope+"|"+sslHost.toLowerCase(java.util.Locale.ROOT)+"|"+fingerprint,true).apply();
                 }
                 handler.proceed();
             }).setOnCancelListener(d->handler.cancel()).show();
