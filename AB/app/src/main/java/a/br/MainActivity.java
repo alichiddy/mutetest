@@ -127,6 +127,10 @@ public class MainActivity extends Activity {
     private static final String KEY_HISTORY = "history";
     private static final String KEY_BOOKMARKS = "bookmarks";
     private static final String KEY_BOOKMARK_FOLDERS = "bookmark_folders";
+    private static final String KEY_HOME_COLUMNS = "home_columns";
+    private static final String KEY_HOME_ICON_SIZE = "home_icon_size";
+    private static final String HOME_URL = "about:home";
+    private int homeColumns=4, homeIconSizeDp=48;
     private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
     private static final int MAX_TABS = 20;
     private static final int MAX_HISTORY = 300;
@@ -163,6 +167,8 @@ public class MainActivity extends Activity {
         navigationWidthDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_NAV_WIDTH,180);
         localTabColor=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_LOCAL_TAB_COLOR,0xFFB7E3FF);
         textZoom=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_TEXT_ZOOM,100);
+        homeColumns=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_HOME_COLUMNS,4);
+        homeIconSizeDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_HOME_ICON_SIZE,48);
         buildLayout();
         if (standaloneMode) {
             addressRow.setVisibility(View.GONE);
@@ -179,7 +185,7 @@ public class MainActivity extends Activity {
             return;
         }
         loadSavedState();
-        if (tabs.isEmpty()) createTab("https://www.google.com/", true);
+        if (tabs.isEmpty()) createTab(HOME_URL, true);
         else {
             selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
             // Restore only the previously selected tab. Other tabs stay saved and
@@ -301,10 +307,92 @@ public class MainActivity extends Activity {
             if(a==EditorInfo.IME_ACTION_GO){navigate(address.getText().toString());return true;}
             return false;
         });
-        home.setOnClickListener(v->{if(web!=null){applyUserAgentForUrl(web,"https://www.google.com/");web.loadUrl("https://www.google.com/");}});
+        home.setOnClickListener(v->{Tab t=findTab(web);if(t!=null)renderHomePage(t);});
         back.setOnClickListener(v->{if(web!=null&&web.canGoBack())web.goBack();});
         forward.setOnClickListener(v->{if(web!=null&&web.canGoForward())web.goForward();});
-        reload.setOnClickListener(v->{if(web!=null)web.reload();});
+        reload.setOnClickListener(v->{Tab t=findTab(web);if(t!=null&&isHomePageUrl(t.url))renderHomePage(t);else if(web!=null)web.reload();});
+    }
+
+    private boolean isHomePageUrl(String url){
+        if(HOME_URL.equalsIgnoreCase(url))return true;
+        try{return "ab.home".equalsIgnoreCase(Uri.parse(url).getHost());}catch(Exception ignored){return false;}
+    }
+
+    private void loadTabUrl(Tab tab,String url){
+        if(tab==null||tab.view==null)return;
+        if(isHomePageUrl(url))renderHomePage(tab);
+        else{applyUserAgentForUrl(tab.view,url);tab.view.loadUrl(url);}
+    }
+
+    private String escapeHomeHtml(String value){
+        if(value==null)return "";
+        return value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\\"","&quot;").replace("'","&#39;");
+    }
+
+    private void renderHomePage(Tab tab){
+        if(tab==null||tab.view==null)return;
+        tab.url=HOME_URL;tab.title="A B Home";
+        StringBuilder html=new StringBuilder("<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>A B Home</title><style>");
+        html.append("body{margin:0;padding:20px;font-family:Arial,sans-serif;background:#f4f6f8;color:#20252b}header{max-width:760px;margin:12px auto 22px;display:flex;align-items:center;justify-content:space-between}h1{font-size:22px;margin:0}.tools a{margin-left:14px;color:#1769aa;text-decoration:none;font-size:14px}.search{max-width:760px;margin:0 auto 26px;display:flex;gap:8px}.search input{flex:1;min-width:0;padding:13px 15px;border:1px solid #d5dce3;border-radius:14px;font-size:16px;background:white}.search button{border:0;border-radius:14px;padding:0 16px;background:#1769aa;color:white}.group{max-width:760px;margin:18px auto}.group h2{font-size:14px;font-weight:600;color:#687582;margin:0 0 12px}.grid{display:grid;grid-template-columns:repeat(").append(homeColumns).append(",minmax(0,1fr));gap:12px}.tile{position:relative;min-width:0;background:white;border:1px solid #e1e6eb;border-radius:14px;padding:12px 6px 10px;text-align:center;box-shadow:0 2px 6px #0000000a}.tile>a{color:inherit;text-decoration:none}.icon{width:").append(homeIconSizeDp).append("px;height:").append(homeIconSizeDp).append("px;margin:0 auto 8px;border-radius:14px;background:#e8eef4;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}.icon img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.initial{font-size:").append(Math.max(16,homeIconSizeDp/2)).append("px;font-weight:bold;color:#486175}.name{font-size:12px;line-height:1.35;overflow-wrap:anywhere;max-height:34px;overflow:hidden}.edit{position:absolute;right:5px;top:3px;color:#7a8792;text-decoration:none;font-size:18px;padding:2px 5px}.add{display:block;max-width:760px;margin:20px auto;text-align:center;padding:13px;border:1px dashed #9aa8b5;border-radius:14px;color:#1769aa;text-decoration:none;background:#fff}@media(max-width:380px){body{padding:12px}.grid{gap:8px}.tile{padding:9px 3px}}</style></head><body>");
+        html.append("<header><h1>A B Browser</h1><div class='tools'><a href='abhome://settings'>Home settings</a></div></header>");
+        html.append("<form class='search' action='https://www.google.com/search'><input name='q' placeholder='Search or enter address' autocomplete='off'><button type='submit'>Search</button></form>");
+        if(bookmarks.isEmpty())html.append("<p style='text-align:center;color:#718096'>Your shortcuts will appear here. Add a bookmark to get started.</p>");
+        else{
+            String lastFolder=null;boolean groupOpen=false;
+            for(HistoryEntry e:bookmarks){
+                String folder=e.folder==null?"":e.folder;
+                if(!folder.equals(lastFolder)){
+                    if(groupOpen)html.append("</div></section>");
+                    html.append("<section class='group'><h2>").append(folder.isEmpty()?"Bookmarks":escapeHomeHtml(folder)).append("</h2><div class='grid'>");
+                    lastFolder=folder;groupOpen=true;
+                }
+                String label=e.title==null||e.title.trim().isEmpty()?e.url:e.title.trim();
+                String first=label.isEmpty()?"•":label.substring(0,1).toUpperCase(java.util.Locale.ROOT);
+                String encoded=Uri.encode(e.url);
+                String favicon="https://www.google.com/s2/favicons?domain_url="+Uri.encode(e.url)+"&sz=64";
+                html.append("<div class='tile'><a href='").append(escapeHomeHtml(e.url)).append("'><div class='icon'><span class='initial'>")
+                    .append(escapeHomeHtml(first)).append("</span><img src='").append(escapeHomeHtml(favicon)).append("' onerror='this.style.display="none"'></div><div class='name'>")
+                    .append(escapeHomeHtml(label)).append("</div></a><a class='edit' href='abhome://edit?url=").append(encoded).append("' aria-label='Edit shortcut'>⋮</a></div>");
+            }
+            if(groupOpen)html.append("</div></section>");
+        }
+        html.append("<a class='add' href='abhome://add'>＋ Add shortcut</a></body></html>");
+        applyUserAgentForUrl(tab.view,"https://ab.home/");
+        tab.view.loadDataWithBaseURL("https://ab.home/",html.toString(),"text/html","UTF-8",null);
+        persistState();
+    }
+
+    private void showHomePageSettings(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(8),dp(18),dp(4));
+        Spinner columns=new Spinner(this),icons=new Spinner(this);
+        java.util.ArrayList<String> colOptions=new java.util.ArrayList<>();for(int n=2;n<=6;n++)colOptions.add(String.valueOf(n));
+        java.util.ArrayList<String> iconOptions=new java.util.ArrayList<>();for(int n:new int[]{32,40,48,56,64})iconOptions.add(n+" dp");
+        android.widget.ArrayAdapter<String> ca=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,colOptions);
+        android.widget.ArrayAdapter<String> ia=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,iconOptions);
+        ca.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);ia.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        columns.setAdapter(ca);icons.setAdapter(ia);columns.setSelection(Math.max(0,Math.min(4,homeColumns-2)));
+        int[] sizes={32,40,48,56,64};int si=2;for(int i=0;i<sizes.length;i++)if(sizes[i]==homeIconSizeDp)si=i;icons.setSelection(si);
+        TextView cLabel=new TextView(this);cLabel.setText("Shortcut columns");TextView iLabel=new TextView(this);iLabel.setText("Icon size");
+        form.addView(cLabel);form.addView(columns);form.addView(iLabel);form.addView(icons);
+        new android.app.AlertDialog.Builder(this).setTitle("Home page settings").setView(form).setNegativeButton("Cancel",null)
+            .setPositiveButton("Save",(d,w)->{
+                homeColumns=Integer.parseInt(colOptions.get(columns.getSelectedItemPosition()));
+                homeIconSizeDp=sizes[icons.getSelectedItemPosition()];
+                getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_HOME_COLUMNS,homeColumns).putInt(KEY_HOME_ICON_SIZE,homeIconSizeDp).apply();
+                Tab t=getSelectedTab();if(t!=null&&isHomePageUrl(t.url))renderHomePage(t);
+            }).show();
+    }
+
+    private boolean handleHomePageAction(Uri uri){
+        String action=uri.getHost();
+        if("add".equalsIgnoreCase(action)){showBookmarkEditor("","",null);return true;}
+        if("settings".equalsIgnoreCase(action)){showHomePageSettings();return true;}
+        if("edit".equalsIgnoreCase(action)){
+            String target=uri.getQueryParameter("url");
+            for(HistoryEntry e:bookmarks)if(target!=null&&target.equals(e.url)){showBookmarkEditor(e.url,e.title,e);return true;}
+            return true;
+        }
+        return true;
     }
 
     private void showReadingOptions(){
@@ -594,7 +682,7 @@ public class MainActivity extends Activity {
         try {
             org.json.JSONArray a=new org.json.JSONArray();
             for(Tab t:tabs){
-                if(t.view!=null){if(t.view.getUrl()!=null)t.url=t.view.getUrl();t.scrollY=Math.max(0,t.view.getScrollY());}
+                if(t.view!=null){String live=t.view.getUrl();if(live!=null)t.url=isHomePageUrl(live)?HOME_URL:live;t.scrollY=Math.max(0,t.view.getScrollY());}
                 org.json.JSONObject o=new org.json.JSONObject();
                 o.put("id",t.id); o.put("local",t.local); o.put("sharedSession",t.sharedSession);
                 o.put("url",t.url); o.put("title",t.title);o.put("scrollY",t.scrollY);
@@ -628,7 +716,7 @@ public class MainActivity extends Activity {
         if(select)selectedTab=tabs.size()-1;else selectedTab=previousSelection;
         VpnTabs.learn(t.id, Uri.parse(url).getHost());
         createWebView(t); showSelectedTab(); refreshTabs();
-        if(load){applyUserAgentForUrl(t.view,url);t.view.loadUrl(url);}
+        if(load)loadTabUrl(t,url);
         persistState();
     }
 
@@ -670,12 +758,11 @@ public class MainActivity extends Activity {
         selectedTab=Math.max(0,Math.min(selectedTab,tabs.size()-1));
         Tab selected=tabs.get(selectedTab);
         if(selected.view==null){
-            if(selected.url==null||selected.url.isEmpty())selected.url="https://www.google.com/";
+            if(selected.url==null||selected.url.isEmpty())selected.url=HOME_URL;
             VpnTabs.learn(selected.id,Uri.parse(selected.url).getHost());
             VpnTabs.sync();
             createWebView(selected);
-            applyUserAgentForUrl(selected.view,selected.url);
-            selected.view.loadUrl(selected.url);
+            loadTabUrl(selected,selected.url);
         }
         for(int i=0;i<tabs.size();i++){
             Tab t=tabs.get(i);
@@ -684,7 +771,7 @@ public class MainActivity extends Activity {
         web=selected.view;
         if(web!=null){
             String currentUrl=web.getUrl();
-            address.setText(currentUrl!=null?currentUrl:selected.url);
+            address.setText(isHomePageUrl(selected.url)||isHomePageUrl(currentUrl)?"Home":(currentUrl!=null?currentUrl:selected.url));
         }
         refreshTabs();
         applyReadingControlsForSelectedTab();applyKeepScreenOn();updateAutoScrollScheduler();
@@ -752,7 +839,7 @@ public class MainActivity extends Activity {
         TextView add=new TextView(this);add.setText("+");add.setTextSize(23);add.setTextColor(0xFF344454);
         add.setGravity(android.view.Gravity.CENTER);
         add.setBackground(tabCardBackground(0xFFFFFFFF,0xFFD8DEE6,1));
-        add.setOnClickListener(v->createTab("https://www.google.com/",true));
+        add.setOnClickListener(v->createTab(HOME_URL,true));
         LinearLayout.LayoutParams addLp=new LinearLayout.LayoutParams(dp(42),dp(40));
         addLp.setMargins(dp(3),dp(1),dp(5),dp(1));
         tabsRow.addView(add,addLp);
@@ -935,7 +1022,7 @@ public class MainActivity extends Activity {
         Tab t=tabs.remove(index);
         VpnTabs.forget(t.id);
         if(t.view!=null){tabHost.removeView(t.view);t.view.stopLoading();t.view.destroy();t.view=null;}
-        if(tabs.isEmpty())createTab("https://www.google.com/",true);
+        if(tabs.isEmpty())createTab(HOME_URL,true);
         else {
             if(index<selectedTab)selectedTab--;
             else if(index==selectedTab)selectedTab=Math.min(index,tabs.size()-1);
@@ -1107,7 +1194,7 @@ public class MainActivity extends Activity {
     }
 
     private void recordHistory(String url,String title) {
-        if(url==null||(!url.startsWith("http://")&&!url.startsWith("https://")))return;
+        if(url==null||isHomePageUrl(url)||(!url.startsWith("http://")&&!url.startsWith("https://")))return;
         if(!history.isEmpty()&&url.equals(history.get(history.size()-1).url)){
             HistoryEntry e=history.get(history.size()-1);e.title=title;e.time=System.currentTimeMillis();
         } else history.add(new HistoryEntry(url,title,System.currentTimeMillis()));
@@ -1121,6 +1208,7 @@ public class MainActivity extends Activity {
     private void navigate(String raw){
         if(web==null)return;
         String s=raw==null?"":raw.trim(); if(s.isEmpty())return;
+        if(HOME_URL.equalsIgnoreCase(s)){Tab t=findTab(web);if(t!=null)renderHomePage(t);return;}
         if(!s.matches("(?i)^[a-z][a-z0-9+.-]*://.*")&&!s.startsWith("about:")){
             s=s.contains(".")&&!s.contains(" ")?"https://"+s:"https://www.google.com/search?q="+Uri.encode(s);
         }
@@ -1335,10 +1423,13 @@ public class MainActivity extends Activity {
                 if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
                 if(tab!=null){
-                    tab.url=url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());String t=v.getTitle();if(t!=null&&!t.isEmpty())tab.title=t;recordHistory(url,tab.title);
+                    boolean homePage=isHomePageUrl(url);
+                    tab.url=homePage?HOME_URL:url;VpnTabs.learn(tab.id,Uri.parse(url).getHost());
+                    String t=v.getTitle();if(homePage)tab.title="A B Home";else if(t!=null&&!t.isEmpty())tab.title=t;
+                    if(!homePage)recordHistory(url,tab.title);
                     if(tab.restoreScroll&&tab.scrollY>0){final int restoreY=tab.scrollY;tab.restoreScroll=false;v.postDelayed(()->v.evaluateJavascript("(function(y){var n=0;var timer=setInterval(function(){var r=document.scrollingElement||document.documentElement||document.body;var max=r?Math.max(0,r.scrollHeight-innerHeight):0;window.scrollTo(0,Math.min(y,max));if(++n>20||(max>0&&window.scrollY>=Math.min(y,max)-2))clearInterval(timer);},250);})("+restoreY+");",null),300);}
                 }
-                if(v==web){address.setText(url);refreshTabs();}
+                if(v==web){address.setText(isHomePageUrl(url)?"Home":url);refreshTabs();}
                 VpnTabs.sync();
                 persistState();
             }
@@ -1368,6 +1459,7 @@ public class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent("NAV_REQUEST "+uri);
+                if("abhome".equalsIgnoreCase(scheme)){handleHomePageAction(uri);return true;}
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
                     applyUserAgentForUrl(v,uri.toString());
                     // Google sometimes completes its /goto redirect without committing the
