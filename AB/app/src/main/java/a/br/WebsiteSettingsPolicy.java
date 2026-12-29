@@ -37,10 +37,11 @@ public final class WebsiteSettingsPolicy {
     /** Derives desktop UA Client Hints platform from the active desktop user-agent string. */
     public static String platformForUserAgent(String userAgent) {
         String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
+        // Apple mobile UAs include "like Mac OS X"; identify iOS before macOS.
+        if (ua.contains("iphone") || ua.contains("ipad") || ua.contains("ipod")) return "iOS";
+        if (ua.contains("cros")) return "Chrome OS";
         if (ua.contains("windows")) return "Windows";
         if (ua.contains("macintosh") || ua.contains("mac os")) return "macOS";
-        if (ua.contains("cros")) return "Chrome OS";
-        if (ua.contains("iphone") || ua.contains("ipad") || ua.contains("ipod")) return "iOS";
         if (ua.contains("android")) return "Android";
         return "Linux";
     }
