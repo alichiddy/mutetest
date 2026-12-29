@@ -138,6 +138,8 @@ public class MainActivity extends Activity {
     private static final String KEY_HISTORY = "history";
     private static final String KEY_BOOKMARKS = "bookmarks";
     private static final String KEY_BLOCKED_RESOURCES = "blocked_resources";
+    private static final String KEY_SAVED_PAGES = "saved_pages";
+    private static final String KEY_ORIENTATION = "orientation_mode";
     private final java.util.Set<String> blockedResources=java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private volatile boolean blockedResourcesLoaded;
     private static final String KEY_BOOKMARK_FOLDERS = "bookmark_folders";
@@ -158,6 +160,7 @@ public class MainActivity extends Activity {
     private static final String HOME_URL = "about:home";
     private int homeColumns=4, homeIconSizeDp=48, homeTileHeightDp=112, homeCornerRadiusDp=14, homeBorderWidthDp=1, homeBorderOpacity=55;
     private boolean homeShowLogo=true, homeShowSearch=true, homeShowFavorites=true;
+    private int orientationMode=0;
     private String homeIconStyle="rounded", homeIconColor="#E8EEF4", homeBackgroundColor="#F4F6F8", homeBackgroundUrl="", homeLogoText="A B Browser";
     private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
     private static final int MAX_TABS = 20;
@@ -173,6 +176,7 @@ public class MainActivity extends Activity {
         int scrollY;
         boolean restoreScroll;
         boolean readingControlsVisible, autoScrollEnabled, autoScrollReverse, keepScreenOn, autoScrollTouchActive;
+        boolean loadImages=true, nightMode;
         float autoScrollSpeed=1.5f;
         int readingControlsX=-1, readingControlsY=-1;
         Tab(WebView v) { view = v; }
@@ -213,6 +217,9 @@ public class MainActivity extends Activity {
         homeBackgroundColor=normalizeHomeColor(homePrefs.getString(KEY_HOME_BACKGROUND_COLOR,"#F4F6F8"),"#F4F6F8");
         homeBackgroundUrl=normalizeHomeBackgroundUrl(homePrefs.getString(KEY_HOME_BACKGROUND_URL,""));
         homeLogoText=homePrefs.getString(KEY_HOME_LOGO_TEXT,"A B Browser");
+        orientationMode=Math.max(0,Math.min(2,homePrefs.getInt(KEY_ORIENTATION,0)));
+        if(orientationMode==1)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        else if(orientationMode==2)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         buildLayout();
         if (standaloneMode) {
             addressRow.setVisibility(View.GONE);
@@ -869,6 +876,7 @@ public class MainActivity extends Activity {
                 t.title=o.optString("title","New tab");
                 t.scrollY=Math.max(0,o.optInt("scrollY",0));t.restoreScroll=t.scrollY>0;
                 t.readingControlsVisible=o.optBoolean("readingControlsVisible",false);
+                t.loadImages=o.optBoolean("loadImages",true);t.nightMode=o.optBoolean("nightMode",false);
                 t.autoScrollEnabled=o.optBoolean("autoScrollEnabled",false);
                 t.autoScrollReverse=o.optBoolean("autoScrollReverse",false);
                 t.keepScreenOn=o.optBoolean("keepScreenOn",false);
@@ -907,7 +915,7 @@ public class MainActivity extends Activity {
                 org.json.JSONObject o=new org.json.JSONObject();
                 o.put("id",t.id); o.put("local",t.local); o.put("sharedSession",t.sharedSession);
                 o.put("url",t.url); o.put("title",t.title);o.put("scrollY",t.scrollY);
-                o.put("readingControlsVisible",t.readingControlsVisible);o.put("autoScrollEnabled",t.autoScrollEnabled);
+                o.put("readingControlsVisible",t.readingControlsVisible);o.put("loadImages",t.loadImages);o.put("nightMode",t.nightMode);o.put("autoScrollEnabled",t.autoScrollEnabled);
                 o.put("autoScrollReverse",t.autoScrollReverse);o.put("keepScreenOn",t.keepScreenOn);
                 o.put("autoScrollSpeed",t.autoScrollSpeed);o.put("readingControlsX",t.readingControlsX);o.put("readingControlsY",t.readingControlsY);
                 a.put(o);
@@ -1798,6 +1806,7 @@ public class MainActivity extends Activity {
         final WebView ownerWeb=web;
         final Tab ownerTab=findTab(ownerWeb);
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
+        s.setLoadsImagesAutomatically(ownerTab==null||ownerTab.loadImages);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
         if(!userAgentMetadataCaptured&&WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)){
             try{defaultUserAgentMetadata=androidx.webkit.WebSettingsCompat.getUserAgentMetadata(s);userAgentMetadataCaptured=true;}
@@ -1902,6 +1911,7 @@ public class MainActivity extends Activity {
                 if(v==web){progressContainer.setVisibility(View.GONE);cancelLoadingButton.setVisibility(View.GONE);}
                 recordBrowserEvent(v,"PAGE_FINISHED "+url);
                 applyBlockedResourcesToPage(v);
+                Tab pageTab=findTab(v);if(pageTab!=null)applyNightModeToPage(v,pageTab);
                 if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
                 if(tab!=null){
@@ -2702,12 +2712,130 @@ public class MainActivity extends Activity {
         if(url!=null)address.setText(isHomePageUrl(url)?"Home":url);
     }
 
+    private void toggleImagesForCurrentTab(){
+        Tab t=getSelectedTab();if(t==null)return;
+        t.loadImages=!t.loadImages;
+        if(t.view!=null){t.view.getSettings().setLoadsImagesAutomatically(t.loadImages);t.view.reload();}
+        persistState();toast(t.loadImages?"Images enabled for this tab":"Images disabled for this tab");
+    }
+
+    private void applyNightModeToPage(WebView view,Tab tab){
+        if(view==null||tab==null)return;
+        String js="(function(on){var id='__abNightModeStyle',el=document.getElementById(id);if(on){if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}el.textContent='html{filter:invert(1) hue-rotate(180deg)!important;background:#111!important}img,video,iframe,canvas,svg,picture{filter:invert(1) hue-rotate(180deg)!important}';}else if(el)el.remove();})("+ (tab.nightMode?"true":"false") +")";
+        view.evaluateJavascript(js,null);
+    }
+
+    private void toggleNightModeForCurrentTab(){
+        Tab t=getSelectedTab();if(t==null)return;
+        t.nightMode=!t.nightMode;applyNightModeToPage(t.view,t);persistState();
+        toast(t.nightMode?"Night mode enabled for this tab":"Night mode disabled for this tab");
+    }
+
+    private void showOrientationOptions(){
+        String[] choices={"System default","Portrait","Landscape"};
+        new android.app.AlertDialog.Builder(this).setTitle("Screen orientation").setSingleChoiceItems(choices,orientationMode,(d,which)->{
+            orientationMode=which;
+            int request=which==1?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:
+                which==2?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+            setRequestedOrientation(request);
+            getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_ORIENTATION,orientationMode).apply();
+            d.dismiss();
+        }).setNegativeButton("Close",null).show();
+    }
+
+    private void saveCurrentPageOffline(){
+        Tab t=getSelectedTab();if(t==null||t.view==null)return;
+        final String url=t.view.getUrl()==null?t.url:t.view.getUrl();
+        if(url==null||(!url.startsWith("http://")&&!url.startsWith("https://"))){toast("Open a website before saving it");return;}
+        java.io.File dir=new java.io.File(getFilesDir(),"saved_pages");
+        if(!dir.exists()&&!dir.mkdirs()){toast("Cannot create saved pages folder");return;}
+        String title=t.title==null||t.title.trim().isEmpty()?url:t.title.trim();
+        String safe=title.replaceAll("[^A-Za-z0-9._-]","_");if(safe.length()>48)safe=safe.substring(0,48);
+        String basename=System.currentTimeMillis()+"_"+safe+".mht";
+        String path=new java.io.File(dir,basename).getAbsolutePath();
+        toast("Saving page for offline reading…");
+        t.view.saveWebArchive(path,false,savedPath->{
+            if(savedPath==null||savedPath.isEmpty()){toast("Could not save this page");return;}
+            try{
+                android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+                org.json.JSONArray array=new org.json.JSONArray(prefs.getString(KEY_SAVED_PAGES,"[]"));
+                org.json.JSONObject item=new org.json.JSONObject();item.put("path",savedPath);item.put("url",url);item.put("title",title);item.put("time",System.currentTimeMillis());array.put(item);
+                prefs.edit().putString(KEY_SAVED_PAGES,array.toString()).apply();
+                toast("Page saved for offline reading");
+            }catch(Exception e){toast("Page saved, but its list entry could not be recorded");}
+        });
+    }
+
+    private void removeSavedPageRecord(String path){
+        try{
+            android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+            org.json.JSONArray old=new org.json.JSONArray(prefs.getString(KEY_SAVED_PAGES,"[]")),updated=new org.json.JSONArray();
+            for(int i=0;i<old.length();i++){org.json.JSONObject item=old.optJSONObject(i);if(item!=null&&!path.equals(item.optString("path","")))updated.put(item);}
+            prefs.edit().putString(KEY_SAVED_PAGES,updated.toString()).apply();
+        }catch(Exception ignored){}
+    }
+
+    private void showSavedPages(){
+        try{
+            org.json.JSONArray array=new org.json.JSONArray(getSharedPreferences(PREFS,MODE_PRIVATE).getString(KEY_SAVED_PAGES,"[]"));
+            java.util.ArrayList<org.json.JSONObject> pages=new java.util.ArrayList<>();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(int i=0;i<array.length();i++){
+                org.json.JSONObject item=array.optJSONObject(i);if(item==null)continue;
+                String path=item.optString("path","");if(path.isEmpty()||!new java.io.File(path).isFile())continue;
+                pages.add(item);labels.add(item.optString("title","Saved page")+"\n"+item.optString("url",""));
+            }
+            if(pages.isEmpty()){
+                new android.app.AlertDialog.Builder(this).setTitle("Saved pages").setMessage("No offline pages have been saved yet.")
+                    .setPositiveButton("OK",null).show();return;
+            }
+            new android.app.AlertDialog.Builder(this).setTitle("Saved pages").setItems(labels.toArray(new String[0]),(d,which)->{
+                org.json.JSONObject item=pages.get(which);String path=item.optString("path",""),title=item.optString("title","Saved page");
+                String[] actions={"Open offline","Share saved page","Delete"};
+                new android.app.AlertDialog.Builder(this).setTitle(title).setItems(actions,(d2,action)->{
+                    java.io.File file=new java.io.File(path);
+                    if(action==0)createTab(Uri.fromFile(file).toString(),true,true);
+                    else if(action==1){
+                        try{
+                            Uri content=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".fileprovider",file);
+                            android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);share.setType("application/x-mimearchive");
+                            share.putExtra(android.content.Intent.EXTRA_STREAM,content);share.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            startActivity(android.content.Intent.createChooser(share,"Share saved page"));
+                        }catch(Exception e){toast("Cannot share saved page");}
+                    }else{
+                        if(file.delete()){removeSavedPageRecord(path);toast("Saved page deleted");}else toast("Could not delete saved page");
+                    }
+                }).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Close",null).show();
+        }catch(Exception e){toast("Could not read saved pages");}
+    }
+
+    private void showPageSource(){
+        Tab t=getSelectedTab();if(t==null||t.view==null)return;
+        WebView source=t.view;
+        source.evaluateJavascript("(function(){return document.documentElement?document.documentElement.outerHTML:'';})()",value->{
+            String html="";
+            try{Object parsed=new org.json.JSONTokener(value).nextValue();html=parsed instanceof String?(String)parsed:String.valueOf(parsed);}catch(Exception e){html=value==null?"":value;}
+            if(html.length()>350000)html=html.substring(0,350000)+"\n\n[Source truncated at 350,000 characters]";
+            final String sourceText=html;
+            TextView content=new TextView(this);content.setText(sourceText);content.setTextIsSelectable(true);
+            content.setTextSize(11);content.setTypeface(android.graphics.Typeface.MONOSPACE);content.setPadding(dp(12),dp(10),dp(12),dp(10));
+            android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(content);
+            new android.app.AlertDialog.Builder(this).setTitle("Page source").setView(scroll)
+                .setPositiveButton("Copy",(d,w)->copyToClipboard("Page source",sourceText,"Source copied"))
+                .setNeutralButton("Share",(d,w)->shareText(sourceText,"Share page source"))
+                .setNegativeButton("Close",null).show();
+        });
+    }
+
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu","Close A B"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷","×"};
+        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu","Close A B"};
+        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷","×"};
         Runnable[] actions={
-            ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
-            ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
+            ()->showHistory(),()->showDownloadManager(),()->showSavedPages(),()->saveCurrentPageOffline(),()->showBookmarks(),()->addBookmark(),
+            ()->shareCurrentPage(),()->showPageSource(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
+            ()->toggleNightModeForCurrentTab(),()->showOrientationOptions(),()->{if(web!=null)PwaInstaller.install(this,web);},
             ()->showVpnHelperInfo(),()->showPasswordManager(),()->showBackupRestore(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
