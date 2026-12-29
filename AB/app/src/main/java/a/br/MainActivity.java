@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private EditText address;
     private ProgressBar progress;
+    private android.widget.FrameLayout progressContainer;
+    private TextView cancelLoadingButton;
     private TextView status;
     private LinearLayout addressRow, nav, toolbar, rootLayout;
     private android.widget.HorizontalScrollView tabScroll;
@@ -177,6 +179,7 @@ public class MainActivity extends Activity {
             tabScroll.setVisibility(View.GONE);
             nav.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
+            progressContainer.setVisibility(View.GONE);
             status.setVisibility(View.GONE);
             String pwaUrl = getIntent().getStringExtra("ab_pwa_url");
             String pwaTitle = getIntent().getStringExtra("ab_pwa_title");
@@ -270,8 +273,20 @@ public class MainActivity extends Activity {
         root.addView(toolbar);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         mergedRow=new LinearLayout(this); mergedRow.setOrientation(0);
+        progressContainer=new android.widget.FrameLayout(this);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        progress.setMax(100); root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
+        progress.setMax(100);
+        android.widget.FrameLayout.LayoutParams progressLp=new android.widget.FrameLayout.LayoutParams(-1,dp(3),android.view.Gravity.CENTER_VERTICAL);
+        progressContainer.addView(progress,progressLp);
+        cancelLoadingButton=new TextView(this);cancelLoadingButton.setText("✕");cancelLoadingButton.setTextSize(18);
+        cancelLoadingButton.setTextColor(0xFF263238);cancelLoadingButton.setGravity(android.view.Gravity.CENTER);
+        cancelLoadingButton.setContentDescription("Cancel page loading");
+        cancelLoadingButton.setBackgroundResource(android.R.drawable.btn_default);
+        android.widget.FrameLayout.LayoutParams cancelLp=new android.widget.FrameLayout.LayoutParams(dp(42),-1,android.view.Gravity.END|android.view.Gravity.CENTER_VERTICAL);
+        progressContainer.addView(cancelLoadingButton,cancelLp);
+        cancelLoadingButton.setOnClickListener(v->cancelCurrentLoad());
+        progressContainer.setVisibility(View.GONE);
+        root.addView(progressContainer,new LinearLayout.LayoutParams(-1,dp(30)));
         tabHost=new android.widget.FrameLayout(this);
         root.addView(tabHost,new LinearLayout.LayoutParams(-1,0,1));
         controlsToggle=btn("☰");
@@ -834,7 +849,7 @@ public class MainActivity extends Activity {
             });
             item.setOnDragListener((target,event)->handleTabDrag(target,event));
             tabsRow.setOnDragListener((target,event)->handleTabDrag(target,event));
-            item.setContentDescription((t.local?"Local route":"VPN route")+", "+label);
+            item.setContentDescription((t.local?"Helper route":"Default route")+", "+label);
             LinearLayout.LayoutParams itemLp=new LinearLayout.LayoutParams(dp(154),dp(40));
             itemLp.setMargins(dp(3),dp(1),dp(3),dp(1));
             tabsRow.addView(item,itemLp);
@@ -901,7 +916,7 @@ public class MainActivity extends Activity {
                 : "Separate sessions unsupported by this WebView")
             .setEnabled(multiProfileSupported)
             .setOnMenuItemClickListener(item->{setSessionMode(index,!tab.sharedSession);return true;});
-        menu.getMenu().add(tab.local?"Turn VPN ON for this tab":"Turn VPN OFF for this tab")
+        menu.getMenu().add(tab.local?"Turn Helper OFF for this tab":"Turn Helper ON for this tab")
             .setOnMenuItemClickListener(item->{
                 tab.local=!tab.local;
                 persistState();
@@ -921,7 +936,7 @@ public class MainActivity extends Activity {
     private void showLocalTabColorPicker(){
         float[] hsv=new float[3];android.graphics.Color.colorToHSV(localTabColor,hsv);
         android.widget.LinearLayout panel=new android.widget.LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(20),dp(14),dp(20),dp(4));
-        TextView preview=new TextView(this);preview.setText("Local / VPN-helper tabs");preview.setTextColor(0xFF17212B);preview.setGravity(android.view.Gravity.CENTER);preview.setTextSize(14);preview.setPadding(dp(12),dp(12),dp(12),dp(12));
+        TextView preview=new TextView(this);preview.setText("Helper-routed tabs");preview.setTextColor(0xFF17212B);preview.setGravity(android.view.Gravity.CENTER);preview.setTextSize(14);preview.setPadding(dp(12),dp(12),dp(12),dp(12));
         Runnable paint=()->preview.setBackground(tabCardBackground(android.graphics.Color.HSVToColor(hsv),0xFF1676B8,2));paint.run();
         panel.addView(preview,new android.widget.LinearLayout.LayoutParams(-1,dp(54)));
         String[] names={"Hue","Saturation","Brightness"};int[] max={360,100,100};
@@ -966,15 +981,15 @@ public class MainActivity extends Activity {
 
     private void showVpnHelperInfo() {
         boolean installed=VpnTabs.helperInstalled(this);
-        String message="A B uses one WebView proxy shared by every tab. This is best-effort domain routing, NOT true per-tab isolation or a security boundary. Android does not expose complete per-tab attribution for every background and service-worker request; a VPN tab could use a hostname already allowed for a Local tab without being recognized. For strict privacy, keep VPN ON for every tab until true isolation is implemented.\\n\\n"+
-            "• Known domains used by Local tabs may use the helper.\\n"+
-            "• A domain observed in any VPN tab always stays on the VPN.\\n"+
-            "• Unknown domains stay on the VPN until learned.\\n"+
-            "• Unobserved background/service-worker traffic cannot be guaranteed to follow the tab's toggle.\\n\\n"+
-            "To enable Local routing while your VPN is active, install A B VPN Helper, open it once, then exclude package a.br.helper from your VPN app. Keep A B (a.br) included in the VPN.\\n\\n"+
-            (installed?"Helper is installed. Make sure it is excluded from your VPN app.":"Helper is not installed yet.");
+        String message="A B uses one WebView proxy shared by every tab. Helper routing is best-effort domain routing, not strict per-tab isolation. Android does not expose complete per-tab attribution for every background and service-worker request; a domain used by a Helper-routed tab may also be used by another tab without being recognized. Avoid mixing routes for the same site when strict separation matters.\\n\\n"+
+            "• Known domains used by Helper tabs may be routed through A B Helper.\\n"+
+            "• A domain observed in a regular tab stays on the default network route.\\n"+
+            "• Unknown domains stay on the default route until learned.\\n"+
+            "• Unobserved background/service-worker traffic cannot be guaranteed to follow the tab's route setting.\\n\\n"+
+            "To use Helper routing, install A B Helper and open it once. If your network app has per-app routing, set A B Helper (a.br.helper) to bypass that app's tunnel so Helper can provide its direct connection to A B. Route A B (a.br) as you prefer.\\n\\n"+
+            (installed?"A B Helper is installed. Check its per-app routing in your network app if Helper routing is inactive.":"A B Helper is not installed yet.");
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
-            .setTitle("A B VPN routing")
+            .setTitle("A B Helper routing")
             .setMessage(message)
             .setNegativeButton("Close",null);
         if(installed)dialog.setPositiveButton("Open helper",(d,w)->openHelperApp());
@@ -985,9 +1000,9 @@ public class MainActivity extends Activity {
     private void openHelperApp() {
         try {
             android.content.Intent launch=getPackageManager().getLaunchIntentForPackage("a.br.helper");
-            if(launch==null){toast("Open A B VPN Helper from the app list once.");return;}
+            if(launch==null){toast("Open A B Helper from the app list once.");return;}
             startActivity(launch);
-        } catch(Exception e) { toast("Could not open A B VPN Helper: "+e.getMessage()); }
+        } catch(Exception e) { toast("Could not open A B Helper: "+e.getMessage()); }
     }
 
     private void installHelperApk() {
@@ -1350,8 +1365,10 @@ public class MainActivity extends Activity {
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo(getPackageName(),0);report.append(p.versionName).append(" (").append(p.versionCode).append(")");}
         catch(Exception e){report.append("unknown");}
         if(Build.VERSION.SDK_INT>=26){try{android.content.pm.PackageInfo wv=android.webkit.WebView.getCurrentWebViewPackage();report.append("\nWebView: ").append(wv==null?"unknown":wv.packageName+" "+wv.versionName);}catch(Throwable e){report.append("\nWebView: unavailable");}}
+        Tab selected=getSelectedTab();
         report.append("\nCurrent URL: ").append(web==null?"none":String.valueOf(web.getUrl()))
-            .append("\nVPN status: ").append(lastVpnStatus==null?"":lastVpnStatus)
+            .append("\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
+            .append("\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
             .append("\n\nLast browser events (maximum ").append(limit).append("):\n");
         synchronized(this){
             if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");
@@ -1484,7 +1501,12 @@ public class MainActivity extends Activity {
             @Override public void onShowCustomView(View view,CustomViewCallback callback){showHtml5Fullscreen(view,callback);}
             @Override public void onHideCustomView(){hideHtml5Fullscreen();}
             @Override public void onProgressChanged(WebView v,int p){
-                if(v==web){progress.setProgress(p);progress.setVisibility(p>=100?View.GONE:View.VISIBLE);}
+                if(v==web){
+                    progress.setProgress(p);
+                    boolean loading=p<100;
+                    progressContainer.setVisibility(loading?View.VISIBLE:View.GONE);
+                    cancelLoadingButton.setVisibility(loading?View.VISIBLE:View.GONE);
+                }
             }
             @Override public void onReceivedTitle(WebView v,String t){
                 if(t!=null){
@@ -1506,6 +1528,7 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
+                if(v==web){progress.setProgress(0);progressContainer.setVisibility(View.VISIBLE);cancelLoadingButton.setVisibility(View.VISIBLE);}
                 recordBrowserEvent("PAGE_START "+url);
                 if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
                 applyUserAgentForUrl(v,url);
@@ -1517,6 +1540,7 @@ public class MainActivity extends Activity {
                 return null;
             }
             @Override public void onPageFinished(WebView v,String url){
+                if(v==web){progressContainer.setVisibility(View.GONE);cancelLoadingButton.setVisibility(View.GONE);}
                 recordBrowserEvent("PAGE_FINISHED "+url);
                 if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
@@ -1553,7 +1577,11 @@ public class MainActivity extends Activity {
                 super.onReceivedError(v,request,error);
             }
             @Override public void onReceivedSslError(WebView v,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
-                recordBrowserEvent("SSL_ERROR "+(error==null?"unknown":error.toString()));handler.cancel();
+                String detail=error==null?"unknown":error.toString();
+                if(error!=null&&error.getPrimaryError()==android.net.http.SslError.SSL_UNTRUSTED)
+                    detail+=" (certificate authority is not trusted by Android; navigation blocked)";
+                recordBrowserEvent("SSL_ERROR "+detail);
+                handler.cancel();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent("NAV_REQUEST "+uri);
@@ -1890,9 +1918,17 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    private void cancelCurrentLoad(){
+        WebView current=web;if(current==null)return;
+        String url=current.getUrl();current.stopLoading();
+        recordBrowserEvent("LOAD_CANCELLED "+(url==null?"":url));
+        progressContainer.setVisibility(View.GONE);cancelLoadingButton.setVisibility(View.GONE);
+        if(url!=null)address.setText(isHomePageUrl(url)?"Home":url);
+    }
+
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Close A B"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","×"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
@@ -1901,7 +1937,7 @@ public class MainActivity extends Activity {
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
             ()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),
-            ()->showTextZoom(),()->translateCurrentPage()
+            ()->showTextZoom(),()->translateCurrentPage(),()->finish()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
         for(int i=0;i<labels.length;i++){
