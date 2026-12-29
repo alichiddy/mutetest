@@ -326,7 +326,7 @@ public class MainActivity extends Activity {
 
     private String escapeHomeHtml(String value){
         if(value==null)return "";
-        return value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\\"","&quot;").replace("'","&#39;");
+        return value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");").replace("<","&lt;").replace(">","&gt;").replace("\\"","&quot;").replace("'","&#39;");
     }
 
     private void renderHomePage(Tab tab){
