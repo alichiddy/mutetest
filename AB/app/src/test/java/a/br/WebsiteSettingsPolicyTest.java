@@ -13,6 +13,13 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("true", policy.resolve("https://example.com/other", WebsiteSettingsPolicy.Key.JAVASCRIPT, "false"));
     }
 
+    @Test public void wifiOnlyImageRuleIsStoredPerSite() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY, "true");
+        assertEquals("true", policy.resolve("example.com", WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY, "false"));
+        assertEquals("false", policy.resolve("shop.example.com", WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY, "false"));
+    }
+
     @Test public void siteRulesAreHostSpecificAndDoNotLeakToSubdomains() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         policy.setSite("example.com", WebsiteSettingsPolicy.Key.DESKTOP_SITE, "true");
