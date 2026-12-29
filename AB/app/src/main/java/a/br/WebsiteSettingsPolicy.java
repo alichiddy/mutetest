@@ -26,7 +26,9 @@ public final class WebsiteSettingsPolicy {
         DESKTOP_USER_AGENT,
         GO_BACK_WITHOUT_RELOADING,
         POPUPS,
-        PAGE_REDIRECTION
+        PAGE_REDIRECTION,
+        CLIPBOARD,
+        EXTERNAL_APPS
     }
 
     private final EnumMap<Key, String> defaults = new EnumMap<>(Key.class);
