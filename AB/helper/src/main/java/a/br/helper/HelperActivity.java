@@ -11,13 +11,13 @@ public final class HelperActivity extends Activity {
         TextView message = new TextView(this);
         message.setText(
             "A B Helper\n\n" +
-            "This small companion app provides the local connection used by A B Browser.\n\n" +
-            "To use Helper routing for one tab while other tabs keep their normal route:\n" +
+            "This companion app provides the tunneled connection used by A B Browser's Helper-routed tabs.\n\n" +
+            "To configure it:\n" +
             "1. Open your network app's per-app routing settings.\n" +
-            "2. Set 'A B Helper' (a.br.helper) to bypass that app's tunnel.\n" +
-            "3. Route A B Browser (a.br) as you prefer.\n" +
-            "4. Return to A B and turn Helper ON for the chosen tab.\n\n" +
-            "If Helper cannot connect directly, A B will keep using the default network route rather than silently bypassing it."
+            "2. Exclude A B Browser (a.br) from that app's tunnel.\n" +
+            "3. Keep A B Helper (a.br.helper) included in the tunnel.\n" +
+            "4. Return to A B and turn Helper ON for the tabs that should use the tunneled connection.\n\n" +
+            "Regular tabs use A B Browser's direct connection. Helper-routed domains use this companion app's connection."
         );
         message.setTextSize(17);
         message.setPadding(28, 32, 28, 32);
