@@ -326,7 +326,7 @@ public class MainActivity extends Activity {
 
     private String escapeHomeHtml(String value){
         if(value==null)return "";
-        return value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");").replace("<","&lt;").replace(">","&gt;").replace("\\"","&quot;").replace("'","&#39;");
+        return value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(String.valueOf((char)34),"&quot;").replace("'","&#39;");").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");").replace("<","&lt;").replace(">","&gt;").replace("\\"","&quot;").replace("'","&#39;");
     }
 
     private void renderHomePage(Tab tab){
@@ -351,7 +351,7 @@ public class MainActivity extends Activity {
                 String encoded=Uri.encode(e.url);
                 String favicon="https://www.google.com/s2/favicons?domain_url="+Uri.encode(e.url)+"&sz=64";
                 html.append("<div class='tile'><a href='").append(escapeHomeHtml(e.url)).append("'><div class='icon'><span class='initial'>")
-                    .append(escapeHomeHtml(first)).append("</span><img src='").append(escapeHomeHtml(favicon)).append("' onerror='this.style.display="none"'></div><div class='name'>")
+                    .append(escapeHomeHtml(first)).append("</span><img src='").append(escapeHomeHtml(favicon)).append("' onerror='this.remove()'></div><div class='name'>")
                     .append(escapeHomeHtml(label)).append("</div></a><a class='edit' href='abhome://edit?url=").append(encoded).append("' aria-label='Edit shortcut'>⋮</a></div>");
             }
             if(groupOpen)html.append("</div></section>");
