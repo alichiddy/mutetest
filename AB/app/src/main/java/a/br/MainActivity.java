@@ -64,6 +64,8 @@ public class MainActivity extends Activity {
     private Button goButton;
     private boolean keyboardVisible;
     private String defaultWebViewUserAgent;
+    private androidx.webkit.UserAgentMetadata defaultUserAgentMetadata;
+    private boolean userAgentMetadataCaptured;
     private final java.util.ArrayList<String> youtubeNetworkIssues=new java.util.ArrayList<>();
     private final java.util.ArrayDeque<String> browserDiagnostics=new java.util.ArrayDeque<>();
     private static final String KEY_BROWSER_DIAGNOSTICS="browser_diagnostics_200";
@@ -1016,9 +1018,31 @@ public class MainActivity extends Activity {
     private void applyUserAgentForUrl(WebView view,String url){
         if(view==null||url==null)return;
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
+        boolean youtube=isYouTubeUrl(url);
         String userAgent=defaultWebViewUserAgent;
-        if(isYouTubeUrl(url))userAgent=userAgent.replace("; wv)",")").replace("Version/4.0 ","");
-        if(!userAgent.equals(view.getSettings().getUserAgentString()))view.getSettings().setUserAgentString(userAgent);
+        if(youtube)userAgent=userAgent.replace("; wv)",")").replace("Version/4.0 ","");
+        WebSettings settings=view.getSettings();
+        if(!userAgent.equals(settings.getUserAgentString()))settings.setUserAgentString(userAgent);
+        if(WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)){
+            try{
+                if(youtube){
+                    java.util.regex.Matcher m=java.util.regex.Pattern.compile("Chrome/([0-9]+(?:\\.[0-9]+){0,3})").matcher(defaultWebViewUserAgent);
+                    if(m.find()){
+                        String full=m.group(1),major=full.split("\\.")[0];
+                        java.util.ArrayList<androidx.webkit.UserAgentMetadata.BrandVersion> brands=new java.util.ArrayList<>();
+                        brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build());
+                        brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setMajorVersion(major).setFullVersion(full).build());
+                        brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder().setBrand("Not/A)Brand").setMajorVersion("8").setFullVersion("8.0.0.0").build());
+                        androidx.webkit.UserAgentMetadata metadata=new androidx.webkit.UserAgentMetadata.Builder()
+                            .setBrandVersionList(brands).setFullVersion(full).setPlatform("Android")
+                            .setPlatformVersion(Build.VERSION.RELEASE).setModel(Build.MODEL).setMobile(true).build();
+                        androidx.webkit.WebSettingsCompat.setUserAgentMetadata(settings,metadata);
+                    }
+                }else if(defaultUserAgentMetadata!=null){
+                    androidx.webkit.WebSettingsCompat.setUserAgentMetadata(settings,defaultUserAgentMetadata);
+                }
+            }catch(Throwable e){recordBrowserEvent("UA_METADATA_APPLY_FAILED "+e.getClass().getSimpleName()+": "+e.getMessage());}
+        }
     }
 
 
@@ -1027,6 +1051,10 @@ public class MainActivity extends Activity {
     private void setupWeb(){
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
+        if(!userAgentMetadataCaptured&&WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)){
+            try{defaultUserAgentMetadata=androidx.webkit.WebSettingsCompat.getUserAgentMetadata(s);userAgentMetadataCaptured=true;}
+            catch(Throwable e){recordBrowserEvent("UA_METADATA_CAPTURE_FAILED "+e.getClass().getSimpleName());}
+        }
         s.setUserAgentString(defaultWebViewUserAgent);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(textZoom); s.setGeolocationEnabled(true);
