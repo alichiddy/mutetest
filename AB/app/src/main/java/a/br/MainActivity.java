@@ -1915,39 +1915,120 @@ public class MainActivity extends Activity {
 
     private interface ImageFileCallback { void onResult(java.io.File file,String mime,String error); }
 
+    private boolean isContextOptionEnabled(String id){
+        return getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("context_"+id,true);
+    }
+
+    private void addContextOption(java.util.ArrayList<String> ids,java.util.ArrayList<String> labels,String id,String label){
+        if(isContextOptionEnabled(id)){ids.add(id);labels.add(label);}
+    }
+
+    private void showContextMenuSettings(){
+        String[] ids={
+            "img_view","img_open_new","img_open_background","img_save","img_download","img_copy","img_copy_address","img_share","img_search","img_picture","img_page_info","img_scan_qr","img_mark_ad",
+            "link_open_background","link_open_new","link_open_current","link_copy_text","link_select_text","link_copy","link_download","link_bookmark","link_share","link_external","link_page_info","link_mark_ad",
+            "text_select","text_copy"
+        };
+        String[] labels={
+            "Image: View image","Image: Open in new tab","Image: Open in background","Image: Save image","Image: Download image","Image: Copy image","Image: Copy image address","Image: Share image","Image: Search by image","Image: Picture mode","Image: Page info","Image: Scan QR code","Image: Mark as ad",
+            "Link: Open in background","Link: Open in new tab","Link: Open in current tab","Link: Copy link text","Link: Select text","Link: Copy link","Link: Copy download link","Link: Add bookmark","Link: Share","Link: Open externally","Link: Page info","Link: Mark as ad",
+            "Page text: Select text","Page text: Copy text"
+        };
+        android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+        boolean[] checked=new boolean[ids.length];for(int i=0;i<ids.length;i++)checked[i]=prefs.getBoolean("context_"+ids[i],true);
+        new android.app.AlertDialog.Builder(this).setTitle("Customize context menu")
+            .setMultiChoiceItems(labels,checked,(d,which,isChecked)->prefs.edit().putBoolean("context_"+ids[which],isChecked).apply())
+            .setPositiveButton("Done",null)
+            .setNeutralButton("Restore defaults",(d,w)->{
+                android.content.SharedPreferences.Editor editor=prefs.edit();for(String id:ids)editor.remove("context_"+id);editor.apply();
+                toast("Default context menu restored");
+            }).show();
+    }
+
+    private void showBlockedResourcesManager(){
+        loadBlockedResources();
+        java.util.ArrayList<String> items=new java.util.ArrayList<>(blockedResources);
+        if(items.isEmpty()){
+            new android.app.AlertDialog.Builder(this).setTitle("Ad blocking").setMessage("No items have been marked as ads yet.")
+                .setPositiveButton("OK",null).show();return;
+        }
+        String[] labels=items.toArray(new String[0]);
+        new android.app.AlertDialog.Builder(this).setTitle("Marked ads").setItems(labels,(d,which)->{
+            String target=items.get(which);
+            new android.app.AlertDialog.Builder(this).setTitle("Remove ad filter?")
+                .setMessage(target).setPositiveButton("Remove",(d2,w)->{
+                    blockedResources.remove(target);saveBlockedResources();toast("Ad filter removed");
+                }).setNegativeButton("Cancel",null).show();
+        }).setNeutralButton("Clear all",(d,w)->{
+            blockedResources.clear();saveBlockedResources();toast("Marked ads cleared");
+        }).setNegativeButton("Close",null).show();
+    }
+
     private void showImageActions(WebView source,String imageUrl){
-        String[] actions={"View image","Open in new tab","Open in background","Save image","Download image","Copy image","Copy image address","Share image","Search by image","Picture mode","Page info","Scan QR code","Mark as ad"};
-        new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(actions,(d,which)->{
-            if(which==0){applyUserAgentForUrl(source,imageUrl);source.loadUrl(imageUrl);}
-            else if(which==1)createTab(imageUrl,true,true);
-            else if(which==2)createTab(imageUrl,true,false);
-            else if(which==3)saveImageToGallery(source,imageUrl);
-            else if(which==4)httpDownload(source,imageUrl,source.getSettings().getUserAgentString(),null,guessImageMime(imageUrl));
-            else if(which==5)copyImageToClipboard(source,imageUrl);
-            else if(which==6)copyToClipboard("Image address",imageUrl,"Image address copied");
-            else if(which==7)shareImageFile(source,imageUrl);
-            else if(which==8)createTab("https://www.google.com/searchbyimage?image_url="+Uri.encode(imageUrl),true,true);
-            else if(which==9)showPictureMode(source,imageUrl);
-            else if(which==10)showImageInfo(source,imageUrl);
-            else if(which==11)scanQrFromImage(source,imageUrl);
-            else if(which==12)markAsAd(source,imageUrl);
+        java.util.ArrayList<String> ids=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+        addContextOption(ids,labels,"img_open_background","Open in background");
+        addContextOption(ids,labels,"img_open_new","Open in new tab");
+        addContextOption(ids,labels,"img_view","View image");
+        addContextOption(ids,labels,"img_save","Save image");
+        addContextOption(ids,labels,"img_download","Download image");
+        addContextOption(ids,labels,"img_copy","Copy image");
+        addContextOption(ids,labels,"img_share","Share image");
+        addContextOption(ids,labels,"img_search","Search by image");
+        addContextOption(ids,labels,"img_picture","Picture mode");
+        addContextOption(ids,labels,"img_page_info","Page info");
+        addContextOption(ids,labels,"img_mark_ad","Mark as ad");
+        addContextOption(ids,labels,"img_scan_qr","Scan QR code");
+        addContextOption(ids,labels,"img_copy_address","Copy image address");
+        ids.add("customize");labels.add("Customize context menu");
+        new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(labels.toArray(new String[0]),(d,which)->{
+            String action=ids.get(which);
+            if("customize".equals(action)){showContextMenuSettings();return;}
+            if("img_open_background".equals(action))createTab(imageUrl,true,false);
+            else if("img_open_new".equals(action))createTab(imageUrl,true,true);
+            else if("img_view".equals(action)){applyUserAgentForUrl(source,imageUrl);source.loadUrl(imageUrl);}
+            else if("img_save".equals(action))saveImageToGallery(source,imageUrl);
+            else if("img_download".equals(action))httpDownload(source,imageUrl,source.getSettings().getUserAgentString(),null,guessImageMime(imageUrl));
+            else if("img_copy".equals(action))copyImageToClipboard(source,imageUrl);
+            else if("img_share".equals(action))shareImageFile(source,imageUrl);
+            else if("img_search".equals(action))createTab("https://www.google.com/searchbyimage?image_url="+Uri.encode(imageUrl),true,true);
+            else if("img_picture".equals(action))showPictureMode(source,imageUrl);
+            else if("img_page_info".equals(action))showImageInfo(source,imageUrl);
+            else if("img_mark_ad".equals(action))markAsAd(source,imageUrl);
+            else if("img_scan_qr".equals(action))scanQrFromImage(source,imageUrl);
+            else if("img_copy_address".equals(action))copyToClipboard("Image address",imageUrl,"Image address copied");
         }).setNegativeButton("Cancel",null).show();
     }
 
     private void showLinkActions(WebView source,String link){
-        String[] actions={"Open in background","Open in new tab","Open in current tab","Copy link text","Select text","Copy link","Copy download link","Add bookmark","Share","Open externally","Page info","Mark as ad"};
-        new android.app.AlertDialog.Builder(this).setTitle("Link").setItems(actions,(d,which)->{
-            if(which==0)createTab(link,true,false);
-            else if(which==1)createTab(link,true,true);
-            else if(which==2){Tab t=findTab(source);if(t!=null)VpnTabs.learn(t.id,Uri.parse(link).getHost());applyUserAgentForUrl(source,link);source.loadUrl(link);}
-            else if(which==3)copyLinkText(source,link);
-            else if(which==4)selectLinkText(source,link);
-            else if(which==5||which==6)copyToClipboard(which==5?"Link address":"Download link",link,which==5?"Link copied":"Download link copied");
-            else if(which==7)addBookmarkForLink(source,link);
-            else if(which==8)shareText(link,"Share link");
-            else if(which==9)openExternalLink(link);
-            else if(which==10)showLinkInfo(source,link);
-            else if(which==11)markAsAd(source,link);
+        java.util.ArrayList<String> ids=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+        addContextOption(ids,labels,"link_open_background","Open in background");
+        addContextOption(ids,labels,"link_open_new","Open in new tab");
+        addContextOption(ids,labels,"link_open_current","Open in current tab");
+        addContextOption(ids,labels,"link_copy_text","Copy link text");
+        addContextOption(ids,labels,"link_select_text","Select text");
+        addContextOption(ids,labels,"link_copy","Copy link");
+        addContextOption(ids,labels,"link_download","Copy download link");
+        addContextOption(ids,labels,"link_bookmark","Add bookmark");
+        addContextOption(ids,labels,"link_share","Share");
+        addContextOption(ids,labels,"link_external","Open externally");
+        addContextOption(ids,labels,"link_page_info","Page info");
+        addContextOption(ids,labels,"link_mark_ad","Mark as ad");
+        ids.add("customize");labels.add("Customize context menu");
+        new android.app.AlertDialog.Builder(this).setTitle("Link").setItems(labels.toArray(new String[0]),(d,which)->{
+            String action=ids.get(which);
+            if("customize".equals(action)){showContextMenuSettings();return;}
+            if("link_open_background".equals(action))createTab(link,true,false);
+            else if("link_open_new".equals(action))createTab(link,true,true);
+            else if("link_open_current".equals(action)){Tab t=findTab(source);if(t!=null)VpnTabs.learn(t.id,Uri.parse(link).getHost());applyUserAgentForUrl(source,link);source.loadUrl(link);}
+            else if("link_copy_text".equals(action))copyLinkText(source,link);
+            else if("link_select_text".equals(action))selectLinkText(source,link);
+            else if("link_copy".equals(action))copyToClipboard("Link address",link,"Link copied");
+            else if("link_download".equals(action))copyToClipboard("Download link",link,"Download link copied");
+            else if("link_bookmark".equals(action))addBookmarkForLink(source,link);
+            else if("link_share".equals(action))shareText(link,"Share link");
+            else if("link_external".equals(action))openExternalLink(link);
+            else if("link_page_info".equals(action))showLinkInfo(source,link);
+            else if("link_mark_ad".equals(action))markAsAd(source,link);
         }).setNegativeButton("Cancel",null).show();
     }
 
@@ -2419,8 +2500,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Close A B"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","×"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu","Close A B"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷","×"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
@@ -2429,7 +2510,7 @@ public class MainActivity extends Activity {
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
             ()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),
-            ()->showTextZoom(),()->translateCurrentPage(),()->finish()
+            ()->showTextZoom(),()->translateCurrentPage(),()->showBlockedResourcesManager(),()->showContextMenuSettings(),()->finish()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
         for(int i=0;i<labels.length;i++){
