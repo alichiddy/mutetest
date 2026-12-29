@@ -1,0 +1,41 @@
+package a.br;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class WebsiteSettingsPolicyTest {
+    @Test public void siteOverrideTakesPrecedenceAndCanBeRemoved() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        policy.setDefault(WebsiteSettingsPolicy.Key.JAVASCRIPT, "true");
+        policy.setSite("https://example.com/path", WebsiteSettingsPolicy.Key.JAVASCRIPT, "false");
+        assertEquals("false", policy.resolve("example.com", WebsiteSettingsPolicy.Key.JAVASCRIPT, "true"));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.JAVASCRIPT, null);
+        assertEquals("true", policy.resolve("https://example.com/other", WebsiteSettingsPolicy.Key.JAVASCRIPT, "false"));
+    }
+
+    @Test public void siteRulesAreHostSpecificAndDoNotLeakToSubdomains() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.DESKTOP_SITE, "true");
+        assertEquals("true", policy.resolve("example.com", WebsiteSettingsPolicy.Key.DESKTOP_SITE, "false"));
+        assertEquals("false", policy.resolve("shop.example.com", WebsiteSettingsPolicy.Key.DESKTOP_SITE, "false"));
+    }
+
+    @Test public void normalizationIgnoresSchemePathCaseAndTrailingDot() {
+        assertEquals("example.com", WebsiteSettingsPolicy.normalizeHost("HTTPS://Example.COM./page?q=1"));
+    }
+
+    @Test public void malformedHostsAreRejectedWithoutCreatingRules() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        try {
+            policy.setSite("not a valid host", WebsiteSettingsPolicy.Key.IMAGES, "false");
+            fail("Expected invalid host rejection");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(policy.siteRules("example.com").isEmpty());
+        }
+    }
+
+    @Test public void unknownValuesUseCallerFallback() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        assertEquals("fallback", policy.resolve("example.com", WebsiteSettingsPolicy.Key.POPUPS, "fallback"));
+    }
+}
