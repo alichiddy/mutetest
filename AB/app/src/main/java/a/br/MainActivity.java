@@ -2882,7 +2882,7 @@ public class MainActivity extends Activity {
             try{
                 String json=getSharedPreferences(PREFS,MODE_PRIVATE).getString(KEY_BLOCKED_RESOURCES,"[]");
                 org.json.JSONArray array=new org.json.JSONArray(json);
-                for(int i=0;i<array.length();i++){String u=array.optString(i,"");if(!u.isEmpty())blockedResources.add(u);}
+                for(int i=0;i<array.length();i++){String u=BlockedResourcePolicy.canonicalize(array.optString(i,""));if(!u.isEmpty())blockedResources.add(u);}
             }catch(Exception ignored){}
             blockedResourcesLoaded=true;
         }
@@ -2890,7 +2890,8 @@ public class MainActivity extends Activity {
 
     private boolean isBlockedResource(String url){
         if(url==null||url.isEmpty())return false;
-        loadBlockedResources();return blockedResources.contains(url);
+        loadBlockedResources();
+        return blockedResources.contains(BlockedResourcePolicy.canonicalize(url));
     }
 
     private void saveBlockedResources(){
@@ -2901,7 +2902,9 @@ public class MainActivity extends Activity {
 
     private void markAsAd(WebView source,String url){
         if(url==null||url.trim().isEmpty())return;
-        loadBlockedResources();blockedResources.add(url.trim());saveBlockedResources();
+        String normalized=BlockedResourcePolicy.canonicalize(url);
+        if(normalized.isEmpty())return;
+        loadBlockedResources();blockedResources.add(normalized);saveBlockedResources();
         applyBlockedResourcesToPage(source);toast("Marked as ad; this address will be hidden on future visits");
     }
 
@@ -2909,7 +2912,7 @@ public class MainActivity extends Activity {
         if(source==null||blockedResources.isEmpty())return;
         org.json.JSONArray array=new org.json.JSONArray();
         for(String url:blockedResources)array.put(url);
-        String js="(function(list){try{function hide(){var nodes=document.querySelectorAll('img,iframe,video,source,a');for(var i=0;i<nodes.length;i++){var e=nodes[i],u=e.currentSrc||e.src||e.href;if(u&&list.indexOf(u)>=0){var p=e.closest('a')||e;p.style.setProperty('display','none','important');}}}hide();if(!window.__abAdHideObserver){window.__abAdHideObserver=new MutationObserver(hide);window.__abAdHideObserver.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href']});}}catch(e){}})("+array.toString()+")";
+        String js="(function(list){try{function key(u){try{var x=new URL(u,document.baseURI);x.hash='';return x.href;}catch(e){return String(u||'').split('#')[0];}}function hide(){var nodes=document.querySelectorAll('img,iframe,video,source,a');for(var i=0;i<nodes.length;i++){var e=nodes[i],u=e.currentSrc||e.src||e.href;if(u&&list.indexOf(key(u))>=0){var p=e.closest('a')||e;p.style.setProperty('display','none','important');}}}hide();if(!window.__abAdHideObserver){window.__abAdHideObserver=new MutationObserver(hide);window.__abAdHideObserver.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href']});}}catch(e){}})("+array.toString()+")";
         source.evaluateJavascript(js,null);
     }
 
