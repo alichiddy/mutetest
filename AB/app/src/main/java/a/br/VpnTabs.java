@@ -175,22 +175,22 @@ final class VpnTabs {
         if (app == null || source == null) return;
         Snapshot snapshot;
         try { snapshot = source.snapshot(); }
-        catch (Throwable e) { setStatus("VPN routing: could not read tab state."); clearProxy(); return; }
+        catch (Throwable e) { setStatus("Helper routing: could not read tab state."); clearProxy(); return; }
         if (snapshot == null || snapshot.localIds.isEmpty()) {
-            setStatus("VPN routing: all tabs use the normal VPN route.");
+            setStatus("Helper routing is off. All tabs use the default network route.");
             releaseHelper();
             clearProxy();
             return;
         }
         if (!vpnActive()) {
-            setStatus("VPN is not active. VPN and Local tabs currently use the normal network.");
+            setStatus("No active network tunnel was detected. Helper and regular tabs currently use the default network.");
             releaseHelper();
             clearProxy();
             return;
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
-            setStatus("This Android System WebView does not support safe Local-tab routing. Traffic remains on the VPN.");
+            setStatus("This Android System WebView does not support safe Helper routing. Traffic remains on the default network route.");
             clearProxy();
             return;
         }
@@ -206,13 +206,13 @@ final class VpnTabs {
 
         if (!lastPlan.needsProxy()) {
             setStatus(lastPlan.conflicts.isEmpty()
-                ? "No known Local-only domains yet. Unknown domains stay on the VPN."
-                : "All known Local domains are also VPN domains. They remain on the VPN.");
+                ? "No known Helper-only domains yet. Unknown domains stay on the default network route."
+                : "All known Helper domains are also used by regular tabs. They remain on the default route.");
             clearProxy();
             return;
         }
         if (!helperInstalled(app)) {
-            setStatus("A B VPN Helper is not installed. Local routing is disabled; traffic stays on the VPN.");
+            setStatus("A B Helper is not installed. Helper routing is unavailable; traffic stays on the default route.");
             clearProxy();
             return;
         }
@@ -256,7 +256,7 @@ final class VpnTabs {
     private static void ensureHelper() {
         if (connection != null) {
             if (helper != null && !asking) askHelper();
-            else setStatus("Starting A B VPN Helper. Local routing is not active until it is verified outside the VPN.");
+            else setStatus("Starting A B Helper. Routing will remain on the default network until the Helper connection is verified.");
             return;
         }
         connection = new ServiceConnection() {
@@ -267,29 +267,29 @@ final class VpnTabs {
                 askHelper();
             }
             @Override public void onServiceDisconnected(ComponentName name) {
-                if (connection == this) helperFailed("A B VPN Helper disconnected. Traffic has returned to the VPN.");
+                if (connection == this) helperFailed("A B Helper disconnected. Traffic has returned to the default network route.");
             }
             @Override public void onBindingDied(ComponentName name) {
-                if (connection == this) helperFailed("A B VPN Helper stopped. Traffic has returned to the VPN.");
+                if (connection == this) helperFailed("A B Helper stopped. Traffic has returned to the default network route.");
             }
             @Override public void onNullBinding(ComponentName name) {
-                if (connection == this) helperFailed("A B VPN Helper refused the connection. Traffic remains on the VPN.");
+                if (connection == this) helperFailed("A B Helper refused the connection. Traffic remains on the default network route.");
             }
         };
         try {
             boolean ok = app.bindService(new android.content.Intent().setComponent(
                 new ComponentName(HELPER_PACKAGE, HELPER_SERVICE)), connection, Context.BIND_AUTO_CREATE);
-            if (!ok) helperFailed("Could not start A B VPN Helper. Traffic remains on the VPN.");
+            if (!ok) helperFailed("Could not start A B Helper. Traffic remains on the default network route.");
             else {
                 final int generation = ++bindGeneration;
-                setStatus("Connecting to A B VPN Helper…");
+                setStatus("Connecting to A B Helper…");
                 UI.postDelayed(() -> {
                     if (connection != null && helper == null && generation == bindGeneration)
-                        helperFailed("A B VPN Helper did not start. Open the helper app once; traffic remains on the VPN.");
+                        helperFailed("A B Helper did not start. Open the Helper app once; traffic remains on the default network route.");
                 }, 10000L);
             }
         } catch (Throwable e) {
-            helperFailed("Could not connect to A B VPN Helper. Traffic remains on the VPN.");
+            helperFailed("Could not connect to A B Helper. Traffic remains on the default network route.");
         }
     }
 
@@ -308,11 +308,11 @@ final class VpnTabs {
                 android.os.Bundle b = msg.getData();
                 int version = b == null ? 0 : b.getInt("ver", 0);
                 if (helperPort <= 0 || version != HELPER_VERSION) {
-                    helperFailed("A B VPN Helper did not start correctly. Traffic remains on the VPN.");
+                    helperFailed("A B Helper did not start correctly. Traffic remains on the default network route.");
                 } else if (helperVpn != 0) {
                     helperPort = 0;
                     clearProxy();
-                    setStatus("A B VPN Helper is still using the VPN. Exclude 'A B VPN Helper' (a.br.helper) in your VPN app; no traffic is bypassed yet.");
+                    setStatus("A B Helper is still routed through your network app. Set A B Helper (a.br.helper) to bypass that app's tunnel; no traffic has been rerouted yet.");
                 } else {
                     sync();
                 }
@@ -326,12 +326,12 @@ final class VpnTabs {
             UI.postDelayed(() -> {
                 if (asking) {
                     asking = false;
-                    helperFailed("A B VPN Helper did not answer. Traffic remains on the VPN.");
+                    helperFailed("A B Helper did not answer. Traffic remains on the default network route.");
                 }
             }, 10000);
         } catch (RemoteException e) {
             asking = false;
-            helperFailed("Could not talk to A B VPN Helper. Traffic remains on the VPN.");
+            helperFailed("Could not talk to A B Helper. Traffic remains on the default network route.");
         }
     }
 
@@ -368,23 +368,23 @@ final class VpnTabs {
             UI.postDelayed(() -> {
                 if (generation == proxyGeneration && proxyPending) {
                     clearProxy();
-                    setStatus("WebView did not confirm the Local proxy. Traffic remains on the VPN.");
+                    setStatus("WebView did not confirm the Helper connection. Traffic remains on the default network route.");
                 }
             }, 8000L);
         } catch (Throwable e) {
             proxyPending = false;
             pendingSignature = "";
             clearProxy();
-            setStatus("WebView rejected the Local proxy. Traffic remains on the VPN.");
+            setStatus("WebView rejected the Helper connection. Traffic remains on the default network route.");
         }
     }
 
     private static String statusFor(VpnHostPolicy.Plan plan) {
         if (!plan.conflicts.isEmpty()) {
-            return "Local routing active for known unique domains. " + plan.conflicts.size() +
-                " shared/VPN domain(s) stay on the VPN.";
+            return "Helper routing active for known unique domains. " + plan.conflicts.size() +
+                " shared/default-route domain(s) stay on the default route.";
         }
-        return "Best-effort Local routing active for known domains. This is not true per-tab isolation; unknown domains stay on the VPN.";
+        return "Best-effort Helper routing active for known domains. This is not strict per-tab isolation; unknown domains stay on the default route.";
     }
 
     private static void clearProxy() {
