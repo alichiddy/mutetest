@@ -589,11 +589,13 @@ public class MainActivity extends Activity {
                 applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();
                 toast(!desktop?"Desktop site enabled for "+site:"Desktop site disabled for "+site);return;
             }
-            if(which==8||which==9){
-                WebsiteSettingsPolicy.Key policyKey=which==8?WebsiteSettingsPolicy.Key.POPUPS:WebsiteSettingsPolicy.Key.PAGE_REDIRECTION;
-                boolean enabled=Boolean.parseBoolean(websiteSetting(site,policyKey,"true"));
-                saveWebsiteSetting(site,policyKey,String.valueOf(!enabled));
+            if(which==8){
+                boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.POPUPS,"true"));
+                saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.POPUPS,String.valueOf(!enabled));
                 toast(choices[which]+(!enabled?" allowed for ":" blocked for ")+site);return;
+            }
+            if(which==9){
+                showWebsitePermissionMode(site,WebsiteSettingsPolicy.Key.PAGE_REDIRECTION,choices[which]);return;
             }
             if(which==10){
                 boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING,"false"));
@@ -645,6 +647,11 @@ public class MainActivity extends Activity {
 
     private String websitePermissionMode(String host,WebsiteSettingsPolicy.Key key){
         String value=websiteSetting(host,key,"ask");
+        // Migrate the former redirect toggle: true meant ask, false meant block.
+        if(key==WebsiteSettingsPolicy.Key.PAGE_REDIRECTION){
+            if("false".equalsIgnoreCase(value))return "block";
+            if("true".equalsIgnoreCase(value))return "ask";
+        }
         if("allow".equalsIgnoreCase(value))return "allow";
         if("block".equalsIgnoreCase(value))return "block";
         return "ask";
@@ -2246,19 +2253,22 @@ public class MainActivity extends Activity {
                         String targetOrigin=originForUrl(uri.toString());
                         if(sourceTab!=null&&sourceOrigin!=null&&targetOrigin!=null&&!sourceOrigin.equalsIgnoreCase(targetOrigin)){
                             String redirectHost=Uri.parse(v.getUrl()).getHost();
-                            if(!Boolean.parseBoolean(websiteSetting(redirectHost,WebsiteSettingsPolicy.Key.PAGE_REDIRECTION,"true"))){
+                            String redirectMode=websitePermissionMode(redirectHost,WebsiteSettingsPolicy.Key.PAGE_REDIRECTION);
+                            if("block".equals(redirectMode)){
                                 recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED_BY_WEBSITE_SETTING "+uri);
                                 return true;
                             }
-                            int decision=getSitePermissionDecision(sourceTab,sourceOrigin,"redirect");
-                            if(decision<0){recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+uri);return true;}
-                            if(decision==0){
-                                final String redirectTarget=uri.toString();
-                                showSiteActionPrompt(sourceTab,sourceOrigin,"redirect","Allow cross-origin redirect?",
-                                    sourceOrigin+" is redirecting this tab to "+targetOrigin+".",
-                                    ()->v.post(()->{if(!isFinishing()){loadUrlWithWebsiteSettings(v,redirectTarget);}}),
-                                    ()->recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+redirectTarget));
-                                return true;
+                            if(!"allow".equals(redirectMode)){
+                                int decision=getSitePermissionDecision(sourceTab,sourceOrigin,"redirect");
+                                if(decision<0){recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+uri);return true;}
+                                if(decision==0){
+                                    final String redirectTarget=uri.toString();
+                                    showSiteActionPrompt(sourceTab,sourceOrigin,"redirect","Allow cross-origin redirect?",
+                                        sourceOrigin+" is redirecting this tab to "+targetOrigin+".",
+                                        ()->v.post(()->{if(!isFinishing()){loadUrlWithWebsiteSettings(v,redirectTarget);}}),
+                                        ()->recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+redirectTarget));
+                                    return true;
+                                }
                             }
                         }
                     }

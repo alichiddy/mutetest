@@ -60,6 +60,16 @@ public class WebsiteSettingsPolicyTest {
         }
     }
 
+    @Test public void crossOriginRedirectModesSupportAskAllowAndBlockPerSite() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        assertEquals("ask", policy.resolve("example.com", WebsiteSettingsPolicy.Key.PAGE_REDIRECTION, "ask"));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.PAGE_REDIRECTION, "allow");
+        assertEquals("allow", policy.resolve("example.com", WebsiteSettingsPolicy.Key.PAGE_REDIRECTION, "ask"));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.PAGE_REDIRECTION, "block");
+        assertEquals("block", policy.resolve("example.com", WebsiteSettingsPolicy.Key.PAGE_REDIRECTION, "ask"));
+        assertEquals("ask", policy.resolve("shop.example.com", WebsiteSettingsPolicy.Key.PAGE_REDIRECTION, "ask"));
+    }
+
     @Test public void clipboardAndExternalAppPoliciesRemainIndependent() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         policy.setSite("example.com", WebsiteSettingsPolicy.Key.CLIPBOARD, "block");
