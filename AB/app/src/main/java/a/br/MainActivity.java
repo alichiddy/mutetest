@@ -2038,10 +2038,15 @@ public class MainActivity extends Activity {
                 boolean webOrigin="https".equalsIgnoreCase(scheme)||"http".equalsIgnoreCase(scheme);
                 boolean opaqueSubframe=!main&&"null".equals(origin.toString());
                 if(!webOrigin&&!opaqueSubframe)return;
-                receiveWebMessage(msg.getData(),origin,main,reply);
+                receiveWebMessage(msg.getData(),v,origin,main,reply);
             });
                     installBlobHook();
                     if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+                        try{
+                            WebViewCompat.addDocumentStartJavaScript(web,clipboardPermissionScript(),
+                                java.util.Collections.singleton("https://*"));
+                            recordBrowserEvent(ownerWeb,"SITE_CLIPBOARD_PERMISSION_BRIDGE enabled");
+                        }catch(Throwable e){recordBrowserEvent(ownerWeb,"SITE_CLIPBOARD_PERMISSION_BRIDGE failed "+e.getClass().getSimpleName());}
                         try{
                             WebViewCompat.addDocumentStartJavaScript(web,youtubeMediaDiagnosticScript(),
                                 new java.util.HashSet<>(java.util.Arrays.asList("https://youtube.com","https://*.youtube.com","https://*.youtube-nocookie.com")));
@@ -3434,10 +3439,34 @@ public class MainActivity extends Activity {
         }else web.evaluateJavascript(js,null);
     }
 
-    private void receiveWebMessage(String raw,Uri sourceOrigin,boolean mainFrame,androidx.webkit.JavaScriptReplyProxy reply){
+    private void receiveWebMessage(String raw,WebView sourceWeb,Uri sourceOrigin,boolean mainFrame,androidx.webkit.JavaScriptReplyProxy reply){
         try{
             JSONObject message=new JSONObject(raw);
             String type=message.optString("type","");
+            if(type.startsWith("clipboard_")){
+                String id=message.optString("id","");
+                if(id.isEmpty()||id.length()>100||!mainFrame||sourceWeb==null||sourceOrigin==null||
+                    !"https".equalsIgnoreCase(sourceOrigin.getScheme())){
+                    resolveClipboardRequest(sourceWeb,id,false,"Clipboard access is unavailable for this page.");return;
+                }
+                String origin=sourceOrigin.getScheme()+"://"+sourceOrigin.getAuthority();
+                Tab tab=findTab(sourceWeb);
+                if(tab==null){resolveClipboardRequest(sourceWeb,id,false,"Tab is no longer available.");return;}
+                String action=type;
+                String value=message.optString("text","");
+                if("clipboard_write".equals(action)&&value.length()>1024*1024){
+                    resolveClipboardRequest(sourceWeb,id,false,"Clipboard text is too large.");return;
+                }
+                Runnable allow=()->performClipboardRequest(sourceWeb,id,action,value);
+                Runnable block=()->resolveClipboardRequest(sourceWeb,id,false,"Clipboard permission was denied.");
+                int decision=getSitePermissionDecision(tab,origin,"clipboard");
+                if(decision>0)allow.run();
+                else if(decision<0)block.run();
+                else showSiteActionPrompt(tab,origin,"clipboard","Allow clipboard access?",
+                    origin+("clipboard_read".equals(action)?" wants to read your clipboard.":" wants to write to your clipboard."),
+                    allow,block);
+                return;
+            }
             if(type.startsWith("password_")){
                 if(!mainFrame||sourceOrigin==null||!"https".equalsIgnoreCase(sourceOrigin.getScheme()))return;
                 String origin=sourceOrigin.getScheme()+"://"+sourceOrigin.getAuthority();
@@ -3459,6 +3488,36 @@ public class MainActivity extends Activity {
             }
         }catch(Exception e){recordBrowserEvent("PASSWORD_BRIDGE_ERROR "+e.getClass().getSimpleName());return;}
         receive(raw);
+    }
+
+    private String clipboardPermissionScript(){
+        return "(function(){try{if(!window.ABBridge)return;var n=0,p={};window.__abClipboardResolve=function(id,ok,value){var x=p[id];if(!x)return;delete p[id];if(ok)x.resolve(value||'');else x.reject(new DOMException(value||'Permission denied','NotAllowedError'));};var api={readText:function(){return new Promise(function(resolve,reject){var id='abclip'+(++n);p[id]={resolve:resolve,reject:reject};try{window.ABBridge.postMessage(JSON.stringify({type:'clipboard_read',id:id}));}catch(e){delete p[id];reject(e);}});},writeText:function(value){return new Promise(function(resolve,reject){var id='abclip'+(++n);p[id]={resolve:function(){resolve();},reject:reject};try{window.ABBridge.postMessage(JSON.stringify({type:'clipboard_write',id:id,text:String(value)}));}catch(e){delete p[id];reject(e);}});}};try{Object.defineProperty(navigator,'clipboard',{configurable:true,value:api});}catch(e){navigator.clipboard=api;}}catch(e){}})();";
+    }
+
+    private void resolveClipboardRequest(WebView sourceWeb,String id,boolean success,String value){
+        if(sourceWeb==null||id==null||id.isEmpty())return;
+        String script="if(window.__abClipboardResolve)window.__abClipboardResolve("+
+            JSONObject.quote(id)+","+success+","+JSONObject.quote(value==null?"":value)+");";
+        sourceWeb.post(()->{try{sourceWeb.evaluateJavascript(script,null);}catch(Throwable ignored){}});
+    }
+
+    private void performClipboardRequest(WebView sourceWeb,String id,String action,String value){
+        try{
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            if(clipboard==null)throw new IllegalStateException("Clipboard is unavailable.");
+            if("clipboard_write".equals(action)){
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Website",value==null?"":value));
+                resolveClipboardRequest(sourceWeb,id,true,"");
+            }else if("clipboard_read".equals(action)){
+                android.content.ClipData clip=clipboard.getPrimaryClip();
+                String text="";
+                if(clip!=null&&clip.getItemCount()>0){
+                    CharSequence data=clip.getItemAt(0).coerceToText(this);
+                    if(data!=null)text=data.toString();
+                }
+                resolveClipboardRequest(sourceWeb,id,true,text);
+            }else resolveClipboardRequest(sourceWeb,id,false,"Unsupported clipboard operation.");
+        }catch(Throwable e){resolveClipboardRequest(sourceWeb,id,false,e.getMessage());}
     }
 
     private void promptSavePassword(String origin,String username,String password){
