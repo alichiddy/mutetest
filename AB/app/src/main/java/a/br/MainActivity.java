@@ -2999,11 +2999,11 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu","Close A B"};
-        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷","×"};
+        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu","Close A B"};
+        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷","×"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showSavedPages(),()->saveCurrentPageOffline(),()->showBookmarks(),()->addBookmark(),
-            ()->shareCurrentPage(),()->showPageSource(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
+            ()->shareCurrentPage(),()->showPageSource(),()->showReaderMode(),()->showReadAloudForCurrentPage(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
             ()->toggleNightModeForCurrentTab(),()->showOrientationOptions(),()->{if(web!=null)PwaInstaller.install(this,web);},
             ()->showVpnHelperInfo(),()->showPasswordManager(),()->showBackupRestore(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
