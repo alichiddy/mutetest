@@ -975,13 +975,14 @@ public class MainActivity extends Activity {
             .append("\nVPN status: ").append(lastVpnStatus==null?"":lastVpnStatus)
             .append("\n\nLast browser events (maximum 200):\n");
         synchronized(this){if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");else for(String line:browserDiagnostics)report.append(line).append('\n');}
-        final String reportText=report.toString();
-        new android.app.AlertDialog.Builder(this).setTitle("Browser diagnostics").setMessage(reportText)
-            .setPositiveButton("Copy report",(d,w)->{
-                android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-                if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("A B browser diagnostics",reportText));
-                toast("Last 200 browser events copied");
-            }).setNegativeButton("Close",null).show();
+        copyReportToClipboard("A B browser diagnostics",report.toString(),"Last 200 browser events copied");
+    }
+
+    private void copyReportToClipboard(String label,String reportText,String confirmation){
+        android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(cm==null){toast("Clipboard is unavailable");return;}
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label,reportText));
+        toast(confirmation);
     }
 
     private void recordYouTubeNetworkIssue(String issue){
@@ -1004,6 +1005,12 @@ public class MainActivity extends Activity {
             host=host.toLowerCase(java.util.Locale.ROOT);
             return host.equals("youtube.com")||host.endsWith(".youtube.com")||host.equals("youtu.be")||host.endsWith(".youtube-nocookie.com");
         }catch(Exception ignored){return false;}
+    }
+
+    private boolean isGoogleHost(String host){
+        if(host==null)return false;
+        String h=host.toLowerCase(java.util.Locale.ROOT);
+        return h.equals("google.com")||h.endsWith(".google.com")||h.startsWith("google.")||h.startsWith("www.google.");
     }
 
     private void applyUserAgentForUrl(WebView view,String url){
@@ -1108,8 +1115,15 @@ public class MainActivity extends Activity {
                 persistState();
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest request,android.webkit.WebResourceResponse response){
-                if(request!=null&&request.getUrl()!=null&&response!=null&&response.getStatusCode()>=400)
+                if(request!=null&&request.getUrl()!=null&&response!=null&&response.getStatusCode()>=400){
                     recordBrowserEvent("HTTP_ERROR "+response.getStatusCode()+" "+request.getUrl().getHost()+request.getUrl().getPath());
+                    if(response.getStatusCode()==429&&request.isForMainFrame()){
+                        String retryAfter="";
+                        try{if(response.getResponseHeaders()!=null)retryAfter=response.getResponseHeaders().get("Retry-After");}catch(Exception ignored){}
+                        recordBrowserEvent("RATE_LIMITED 429 "+request.getUrl().getHost()+" retryAfter="+(retryAfter==null?"":retryAfter));
+                        toast("This website is rate-limiting requests. Wait a little before retrying.");
+                    }
+                }
                 if(request!=null&&request.getUrl()!=null&&response!=null&&isYouTubeMediaHost(request.getUrl().getHost())&&response.getStatusCode()>=400)
                     recordYouTubeNetworkIssue("HTTP "+response.getStatusCode()+" "+request.getUrl().getHost()+request.getUrl().getPath());
                 super.onReceivedHttpError(v,request,response);
@@ -1128,6 +1142,17 @@ public class MainActivity extends Activity {
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent("NAV_REQUEST "+uri);
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
                     applyUserAgentForUrl(v,uri.toString());
+                    // Google sometimes completes its /goto redirect without committing the
+                    // final YouTube main-frame navigation in WebView. Commit that destination
+                    // directly instead of leaving the user on the old Google results page.
+                    String sourceHost=null;
+                    try{sourceHost=Uri.parse(v.getUrl()).getHost();}catch(Exception ignored){}
+                    if(r.isForMainFrame()&&isYouTubeUrl(uri.toString())&&isGoogleHost(sourceHost)){
+                        final String target=uri.toString();
+                        recordBrowserEvent("NAV_REDIRECT_DIRECT "+target);
+                        v.post(()->{if(!isFinishing()){applyUserAgentForUrl(v,target);v.loadUrl(target);}});
+                        return true;
+                    }
                     return false;
                 }
                 try{
@@ -1449,17 +1474,14 @@ public class MainActivity extends Activity {
 
     private void showYoutubePlaybackReport(){
         if(web==null||!isYouTubeUrl(web.getUrl())){toast("Open a YouTube Shorts or video page first");return;}
-        String js="(function(){var v=document.querySelector('video');if(!v)return JSON.stringify({video:false});var e=v.error;var b=[];try{for(var i=0;i<v.buffered.length;i++)b.push([v.buffered.start(i),v.buffered.end(i)]);}catch(x){}return JSON.stringify({video:true,paused:v.paused,muted:v.muted,ended:v.ended,currentTime:v.currentTime,duration:v.duration,readyState:v.readyState,networkState:v.networkState,videoWidth:v.videoWidth,videoHeight:v.videoHeight,currentSrc:v.currentSrc?new URL(v.currentSrc).hostname:'',error:e?{code:e.code,message:e.message}:null,buffered:b,mp4:v.canPlayType('video/mp4'),webm:v.canPlayType('video/webm')});})()";
+        String js="(function(){var all=Array.prototype.slice.call(document.querySelectorAll('video'));if(!all.length)return JSON.stringify({video:false,videoCount:0});function score(v){return (v.currentSrc?1000:0)+(v.readyState*100)+(v.videoWidth?50:0)+(!v.paused?10:0);}all.sort(function(a,b){return score(b)-score(a);});var v=all[0],e=v.error,b=[];try{for(var i=0;i<v.buffered.length;i++)b.push([v.buffered.start(i),v.buffered.end(i)]);}catch(x){}return JSON.stringify({video:true,videoCount:all.length,paused:v.paused,muted:v.muted,ended:v.ended,currentTime:v.currentTime,duration:v.duration,readyState:v.readyState,networkState:v.networkState,videoWidth:v.videoWidth,videoHeight:v.videoHeight,currentSrc:v.currentSrc||'',error:e?{code:e.code,message:e.message}:null,buffered:b,mp4:v.canPlayType('video/mp4'),webm:v.canPlayType('video/webm')});})()";
         web.evaluateJavascript(js,value->{
             String report=value==null?"No media information returned":value;
             try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)report=(String)parsed;report=new org.json.JSONObject(report).toString(2);}catch(Exception ignored){}
             StringBuilder full=new StringBuilder(report).append("\n\nNetwork errors:");
             if(youtubeNetworkIssues.isEmpty())full.append("\nNone recorded");
             else for(String issue:youtubeNetworkIssues)full.append("\n").append(issue);
-            final String reportText=full.toString();
-            new android.app.AlertDialog.Builder(this).setTitle("YouTube playback report").setMessage(reportText)
-                .setPositiveButton("Copy",(d,w)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("YouTube playback report",reportText));toast("Report copied");})
-                .setNegativeButton("Close",null).show();
+            copyReportToClipboard("YouTube playback report",full.toString(),"YouTube playback report copied");
         });
     }
 
