@@ -503,8 +503,12 @@ public class MainActivity extends Activity {
     }
 
     private void showFullScreenOptions(){
-        String[] modes={"Normal","Page behind status bar","Page behind navigation bar","Page behind both bars"};
-        new android.app.AlertDialog.Builder(this).setTitle("Full screen page mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{fullScreenMode=w;buttonsHidden=false;getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();applyFullScreenMode();d.dismiss();}).setNegativeButton("Close",null).show();
+        String[] modes={"Normal","Page behind status bar","Page behind navigation bar","Page behind both bars","Immersive reading — page fills the screen"};
+        new android.app.AlertDialog.Builder(this).setTitle("Full screen page mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{
+            fullScreenMode=w;buttonsHidden=(w==4);
+            getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();
+            applyFullScreenMode();d.dismiss();
+        }).setNegativeButton("Close",null).show();
     }
     private void applyFullScreenMode(){
         if(getWindow()==null||getWindow().getDecorView()==null)return;
@@ -524,12 +528,16 @@ public class MainActivity extends Activity {
                 window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
             }
         }
+        if(Build.VERSION.SDK_INT>=29&&fullScreenMode!=0){
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
         controller.show(statusType|navType);
         if(fullScreenMode==1)controller.hide(statusType);
         else if(fullScreenMode==2)controller.hide(navType);
-        else if(fullScreenMode==3)controller.hide(statusType|navType);
+        else if(fullScreenMode==3||fullScreenMode==4)controller.hide(statusType|navType);
         if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
-        if(progress!=null&&buttonsHidden)progress.setVisibility(View.GONE);
+        if(progressContainer!=null&&buttonsHidden)progressContainer.setVisibility(View.GONE);
         if(controlsToggle!=null)controlsToggle.setVisibility(fullScreenMode!=0&&buttonsHidden?View.VISIBLE:View.GONE);
     }
 
