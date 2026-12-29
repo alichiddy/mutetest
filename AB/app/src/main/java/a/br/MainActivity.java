@@ -521,9 +521,9 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Clipboard access","Open external apps","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
-            if(which==10){
+            if(which==12){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -554,6 +554,10 @@ public class MainActivity extends Activity {
                 saveWebsiteSetting(site,policyKey,String.valueOf(!enabled));
                 toast(choices[which]+(!enabled?" allowed for ":" blocked for ")+site);return;
             }
+            if(which==10||which==11){
+                WebsiteSettingsPolicy.Key policyKey=which==10?WebsiteSettingsPolicy.Key.CLIPBOARD:WebsiteSettingsPolicy.Key.EXTERNAL_APPS;
+                showWebsitePermissionMode(site,policyKey,choices[which]);return;
+            }
             if(which==2){
                 boolean wifiOnly=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY,"false"));
                 saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY,String.valueOf(!wifiOnly));
@@ -574,6 +578,26 @@ public class MainActivity extends Activity {
             applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();
             toast(choices[which]+(!enabled?" enabled for ":" blocked for ")+site);
         }).setNegativeButton("Close",null).show();
+    }
+
+    private void showWebsitePermissionMode(String site,WebsiteSettingsPolicy.Key key,String title){
+        String current=websitePermissionMode(site,key);
+        String[] modes={"Ask each time","Allow","Block"};
+        int selected="allow".equals(current)?1:"block".equals(current)?2:0;
+        new android.app.AlertDialog.Builder(this).setTitle(title+" · "+site)
+            .setSingleChoiceItems(modes,selected,(dialog,which)->{
+                String mode=which==1?"allow":which==2?"block":"ask";
+                saveWebsiteSetting(site,key,mode);
+                toast(title+" set to "+modes[which].toLowerCase(java.util.Locale.ROOT)+" for "+site);
+                dialog.dismiss();
+            }).setNegativeButton("Cancel",null).show();
+    }
+
+    private String websitePermissionMode(String host,WebsiteSettingsPolicy.Key key){
+        String value=websiteSetting(host,key,"ask");
+        if("allow".equalsIgnoreCase(value))return "allow";
+        if("block".equalsIgnoreCase(value))return "block";
+        return "ask";
     }
 
     private String escapeHomeHtml(String value){
@@ -2207,12 +2231,17 @@ public class MainActivity extends Activity {
                         final android.content.Intent launchIntent=intent;
                         Tab sourceTab=findTab(v);String origin=originForUrl(v.getUrl());
                         if(sourceTab==null||origin==null){startActivity(launchIntent);return true;}
-                        int decision=getSitePermissionDecision(sourceTab,origin,"external_app");
+                        String websiteMode=websitePermissionMode(Uri.parse(v.getUrl()).getHost(),WebsiteSettingsPolicy.Key.EXTERNAL_APPS);
                         Runnable launch=()->{try{startActivity(launchIntent);}catch(Exception e){toast("Cannot open link: "+e.getMessage());}};
-                        if(decision>0)launch.run();
-                        else if(decision==0)showSiteActionPrompt(sourceTab,origin,"external_app","Open another app?",
-                            origin+" wants to open an external app using this link.",
-                            launch,()->{});
+                        if("allow".equals(websiteMode))launch.run();
+                        else if("block".equals(websiteMode))recordBrowserEvent(v,"EXTERNAL_APP_BLOCKED_BY_WEBSITE_SETTING "+origin);
+                        else{
+                            int decision=getSitePermissionDecision(sourceTab,origin,"external_app");
+                            if(decision>0)launch.run();
+                            else if(decision==0)showSiteActionPrompt(sourceTab,origin,"external_app","Open another app?",
+                                origin+" wants to open an external app using this link.",
+                                launch,()->{});
+                        }
                     }else toast("No app can open this link");
                 }catch(Exception e){toast("Cannot open link: "+e.getMessage());}
                 return true;
@@ -3733,12 +3762,17 @@ public class MainActivity extends Activity {
                 }
                 Runnable allow=()->performClipboardRequest(sourceWeb,id,action,value);
                 Runnable block=()->resolveClipboardRequest(sourceWeb,id,false,"Clipboard permission was denied.");
-                int decision=getSitePermissionDecision(tab,origin,"clipboard");
-                if(decision>0)allow.run();
-                else if(decision<0)block.run();
-                else showSiteActionPrompt(tab,origin,"clipboard","Allow clipboard access?",
+                String websiteMode=websitePermissionMode(sourceOrigin.getHost(),WebsiteSettingsPolicy.Key.CLIPBOARD);
+                if("allow".equals(websiteMode))allow.run();
+                else if("block".equals(websiteMode))block.run();
+                else{
+                    int decision=getSitePermissionDecision(tab,origin,"clipboard");
+                    if(decision>0)allow.run();
+                    else if(decision<0)block.run();
+                    else showSiteActionPrompt(tab,origin,"clipboard","Allow clipboard access?",
                     origin+("clipboard_read".equals(action)?" wants to read your clipboard.":" wants to write to your clipboard."),
                     allow,block);
+                }
                 return;
             }
             if(type.startsWith("password_")){
