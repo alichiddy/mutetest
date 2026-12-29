@@ -996,7 +996,7 @@ public class MainActivity extends Activity {
         boolean installed=VpnTabs.helperInstalled(this);
         String message="A B uses one WebView proxy shared by every tab. Helper routing is best-effort domain routing, not strict per-tab isolation. Android cannot identify every background and service-worker request by tab, so shared domains may stay on the direct connection. Avoid mixing the same site between Helper and regular tabs when strict separation matters.\\n\\n"+
             "• Known domains used by Helper tabs may be routed through A B Helper's tunnel.\\n"+
-            "• Domains also used by regular tabs stay on A B's direct connection.\\n"+
+            "• Domains also used by regular tabs stay direct, except configured Helper service domains.\\n"+
             "• Unknown domains use A B's direct connection until learned.\\n"+
             "• Some background/service-worker traffic cannot be guaranteed to follow a tab's route setting.\\n\\n"+
             "To use Helper routing, install A B Helper and open it once. In your network app's per-app routing settings, exclude A B Browser (a.br) from the tunnel and keep A B Helper (a.br.helper) included. Then turn Helper ON for the tabs that should use the tunneled connection. Regular tabs use A B's direct connection.\\n\\n"+
