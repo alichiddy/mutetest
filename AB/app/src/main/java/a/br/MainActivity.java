@@ -192,6 +192,7 @@ public class MainActivity extends Activity {
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
         fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
+        if(fullScreenMode==1||fullScreenMode==2||fullScreenMode==3||fullScreenMode<0||fullScreenMode>4)fullScreenMode=0;
         buttonsHidden=(fullScreenMode==4);
         compactToolbar=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_COMPACT_TOOLBAR,false);
         navigationWidthDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_NAV_WIDTH,180);
@@ -688,41 +689,48 @@ public class MainActivity extends Activity {
     }
 
     private void showFullScreenOptions(){
-        String[] modes={"Normal","Page behind status bar","Page behind navigation bar","Page behind both bars","Immersive reading — page fills the screen"};
-        new android.app.AlertDialog.Builder(this).setTitle("Full screen page mode").setSingleChoiceItems(modes,fullScreenMode,(d,w)->{
-            fullScreenMode=w;buttonsHidden=(w==4);
-            getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,w).apply();
+        String[] modes={"Normal","Via immersive full screen"};
+        int selected=fullScreenMode==4?1:0;
+        new android.app.AlertDialog.Builder(this).setTitle("Full screen").setSingleChoiceItems(modes,selected,(d,w)->{
+            fullScreenMode=w==1?4:0;buttonsHidden=(fullScreenMode==4);
+            getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,fullScreenMode).apply();
             applyFullScreenMode();d.dismiss();
         }).setNegativeButton("Close",null).show();
     }
+
     private void applyFullScreenMode(){
         if(getWindow()==null||getWindow().getDecorView()==null)return;
         android.view.Window window=getWindow();
         View decor=window.getDecorView();
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,fullScreenMode==0||keyboardVisible);
+        boolean immersive=fullScreenMode==4&&!keyboardVisible;
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,!immersive);
         androidx.core.view.WindowInsetsControllerCompat controller=androidx.core.view.WindowCompat.getInsetsController(window,decor);
         controller.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        int statusType=androidx.core.view.WindowInsetsCompat.Type.statusBars();
-        int navType=androidx.core.view.WindowInsetsCompat.Type.navigationBars();
+        int systemBars=androidx.core.view.WindowInsetsCompat.Type.statusBars()|androidx.core.view.WindowInsetsCompat.Type.navigationBars();
         if(Build.VERSION.SDK_INT>=21){
-            if(fullScreenMode==0){
-                window.setStatusBarColor(0xFF000000);
-                window.setNavigationBarColor(0xFF000000);
-            }else{
-                window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
-                window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
-            }
+            int barColor=immersive?android.graphics.Color.TRANSPARENT:0xFF000000;
+            window.setStatusBarColor(barColor);window.setNavigationBarColor(barColor);
         }
-        if(Build.VERSION.SDK_INT>=29&&fullScreenMode!=0){
-            window.setStatusBarContrastEnforced(false);
-            window.setNavigationBarContrastEnforced(false);
+        if(Build.VERSION.SDK_INT>=29){
+            window.setStatusBarContrastEnforced(!immersive);
+            window.setNavigationBarContrastEnforced(!immersive);
         }
-        controller.show(statusType|navType);
-        if(fullScreenMode==1)controller.hide(statusType);
-        else if(fullScreenMode==2)controller.hide(navType);
-        else if(fullScreenMode==3||fullScreenMode==4)controller.hide(statusType|navType);
+        if(immersive){
+            controller.setAppearanceLightStatusBars(true);
+            controller.setAppearanceLightNavigationBars(true);
+            decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_FULLSCREEN|
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            controller.hide(systemBars);
+        }else{
+            decor.setSystemUiVisibility(0);
+            controller.setAppearanceLightStatusBars(false);
+            controller.setAppearanceLightNavigationBars(false);
+            controller.show(systemBars);
+        }
         if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
-        if(controlsToggle!=null)controlsToggle.setVisibility(fullScreenMode!=0&&buttonsHidden?View.VISIBLE:View.GONE);
+        if(controlsToggle!=null)controlsToggle.setVisibility(immersive&&buttonsHidden?View.VISIBLE:View.GONE);
     }
 
     private void hideBrowserButtons(){buttonsHidden=true;toolbar.setVisibility(View.GONE);progress.setVisibility(View.GONE);controlsToggle.setVisibility(View.VISIBLE);}
@@ -3014,11 +3022,20 @@ public class MainActivity extends Activity {
         }catch(Exception e){toast("Download failed: "+e.getMessage());}
     }
     @Override public void onBackPressed(){
+        if(fullScreenMode==4){
+            fullScreenMode=0;buttonsHidden=false;
+            getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_FULLSCREEN_MODE,0).apply();
+            applyFullScreenMode();return;
+        }
         if(web!=null&&web.canGoBack())web.goBack();
         else if(tabs.size()>1)closeTab(selectedTab);
         else super.onBackPressed();
     }
-    @Override protected void onResume(){super.onResume();VpnTabs.sync();updateAutoScrollScheduler();applyKeepScreenOn();applyReadingControlsForSelectedTab();}
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(hasFocus&&fullScreenMode==4)getWindow().getDecorView().post(this::applyFullScreenMode);
+    }
+    @Override protected void onResume(){super.onResume();VpnTabs.sync();updateAutoScrollScheduler();applyKeepScreenOn();applyReadingControlsForSelectedTab();applyFullScreenMode();}
     @Override protected void onPause(){scrollHandler.removeCallbacks(scrollTask);persistState();super.onPause();}
     @Override protected void onStop(){persistState();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
