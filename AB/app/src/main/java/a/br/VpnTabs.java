@@ -32,15 +32,15 @@ import java.util.TreeMap;
 import java.util.concurrent.Executor;
 
 /**
- * Domain-based VPN routing for AB tabs. WebView's proxy override is global to the
- * app process, so this class deliberately uses a conservative allow-list: only
- * known Local-tab hosts can use the helper. Unknown and conflicting hosts remain
- * on the VPN. This is not true per-WebView isolation.
+ * Domain-based Helper routing for A B tabs. WebView's proxy override is global to the
+ * app process, so this class uses a conservative allow-list: only known Helper-tab
+ * hosts use Helper. Unknown and conflicting hosts stay on A B's direct connection.
+ * This is not true per-WebView isolation.
  */
 final class VpnTabs {
     interface Source {
         Snapshot snapshot();
-        void onVpnStatus(String status);
+        void onHelperStatus(String status);
     }
 
     static final class Snapshot {
@@ -460,7 +460,7 @@ final class VpnTabs {
         lastStatus = status;
         Source s = source;
         if (s != null) {
-            try { s.onVpnStatus(status); } catch (Throwable ignored) { }
+            try { s.onHelperStatus(status); } catch (Throwable ignored) { }
         }
     }
 
