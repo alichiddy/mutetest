@@ -2999,8 +2999,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu","Close A B"};
-        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷","×"};
+        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu"};
+        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showSavedPages(),()->saveCurrentPageOffline(),()->showBookmarks(),()->addBookmark(),
             ()->shareCurrentPage(),()->showPageSource(),()->showReaderMode(),()->showReadAloudForCurrentPage(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
@@ -3010,7 +3010,7 @@ public class MainActivity extends Activity {
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
             ()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),
-            ()->showTextZoom(),()->translateCurrentPage(),()->showBlockedResourcesManager(),()->showContextMenuSettings(),()->finish()
+            ()->showTextZoom(),()->translateCurrentPage(),()->showBlockedResourcesManager(),()->showContextMenuSettings()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
         for(int i=0;i<labels.length;i++){
@@ -3032,22 +3032,44 @@ public class MainActivity extends Activity {
         }
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         scroll.setFillViewport(true);scroll.addView(grid);
-        android.widget.LinearLayout menuHeader=new android.widget.LinearLayout(this);
-        menuHeader.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        menuHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        menuHeader.setPadding(dp(20),dp(4),dp(8),dp(4));
+
+        // Keep the menu actions at the bottom edge, within easy thumb reach.
+        android.widget.LinearLayout menuRoot=new android.widget.LinearLayout(this);
+        menuRoot.setOrientation(android.widget.LinearLayout.VERTICAL);
+        menuRoot.addView(scroll,new android.widget.LinearLayout.LayoutParams(-1,0,1f));
+
+        android.widget.LinearLayout menuFooter=new android.widget.LinearLayout(this);
+        menuFooter.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        menuFooter.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        menuFooter.setPadding(dp(12),dp(5),dp(8),dp(5));
+        menuFooter.setBackgroundColor(0xFFF1F3F4);
+
         TextView menuTitle=new TextView(this);
-        menuTitle.setText("A B tools");menuTitle.setTextSize(20);menuTitle.setTextColor(0xFF202124);
-        menuHeader.addView(menuTitle,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        menuTitle.setText("A B tools");menuTitle.setTextSize(16);menuTitle.setTextColor(0xFF202124);
+        menuFooter.addView(menuTitle,new android.widget.LinearLayout.LayoutParams(0,dp(48),1f));
+
         TextView closeMenu=new TextView(this);
-        closeMenu.setText("×");closeMenu.setTextSize(28);closeMenu.setTextColor(0xFF455A64);
-        closeMenu.setGravity(android.view.Gravity.CENTER);closeMenu.setContentDescription("Close menu");
-        menuHeader.addView(closeMenu,new android.widget.LinearLayout.LayoutParams(dp(48),dp(48)));
+        closeMenu.setText("Close");closeMenu.setTextSize(15);closeMenu.setTextColor(0xFF334155);
+        closeMenu.setGravity(android.view.Gravity.CENTER);
+        closeMenu.setContentDescription("Close menu");
+        android.graphics.drawable.GradientDrawable closeBg=new android.graphics.drawable.GradientDrawable();
+        closeBg.setColor(0xFFE2E8F0);closeBg.setCornerRadius(dp(12));
+        closeMenu.setBackground(closeBg);
+        menuFooter.addView(closeMenu,new android.widget.LinearLayout.LayoutParams(dp(76),dp(44)));
+
         TextView closeBrowser=new TextView(this);
         closeBrowser.setText("⏻");closeBrowser.setTextSize(25);closeBrowser.setTextColor(0xFFB3261E);
-        closeBrowser.setGravity(android.view.Gravity.CENTER);closeBrowser.setContentDescription("Close A B browser");
-        menuHeader.addView(closeBrowser,new android.widget.LinearLayout.LayoutParams(dp(48),dp(48)));
-        menuDialogHolder[0]=new android.app.AlertDialog.Builder(this).setCustomTitle(menuHeader).setView(scroll).create();
+        closeBrowser.setGravity(android.view.Gravity.CENTER);
+        closeBrowser.setContentDescription("Close A B browser");
+        android.graphics.drawable.GradientDrawable powerBg=new android.graphics.drawable.GradientDrawable();
+        powerBg.setColor(0xFFFCE8E6);powerBg.setCornerRadius(dp(12));
+        closeBrowser.setBackground(powerBg);
+        android.widget.LinearLayout.LayoutParams powerLp=new android.widget.LinearLayout.LayoutParams(dp(48),dp(44));
+        powerLp.leftMargin=dp(8);
+        menuFooter.addView(closeBrowser,powerLp);
+
+        menuRoot.addView(menuFooter,new android.widget.LinearLayout.LayoutParams(-1,dp(58)));
+        menuDialogHolder[0]=new android.app.AlertDialog.Builder(this).setView(menuRoot).create();
         closeMenu.setOnClickListener(v->menuDialogHolder[0].dismiss());
         closeBrowser.setOnClickListener(v->{menuDialogHolder[0].dismiss();finish();});
         menuDialogHolder[0].show();
