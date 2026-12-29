@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2017 DuckDuckGo
+ * Licensed under the Apache License, Version 2.0.
+ * See the included licenses/Apache-2.0.txt.
+ * Adapted for A B Browser.
+ */
 package io.github.edsuns.adblockclient;
 import android.net.Uri;
 import java.util.Locale;

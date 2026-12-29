@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2017 DuckDuckGo
+ * Licensed under the Apache License, Version 2.0.
+ * See the included licenses/Apache-2.0.txt.
+ * Adapted for A B Browser.
+ */
 package io.github.edsuns.adblockclient;
 import android.net.Uri;
 import android.webkit.WebResourceRequest;
@@ -18,8 +24,8 @@ public enum ResourceType {
    case "js":case "mjs":return SCRIPT;case "css":return CSS;
    case "ttf":case "otf":case "woff":case "woff2":case "eot":return FONT;
    case "htm":case "html":return SUBDOCUMENT;
-   case "png":case "jpg":case "jpeg":case "gif":case "webp":case "svg":case "ico":case "bmp":case "avif":case "apng":case "tif":case "tiff":return IMAGE;
-   case "mp4":case "m4v":case "webm":case "mkv":case "mp3":case "m4a":case "aac":case "ogg":case "oga":case "wav":case "flac":case "mov":case "avi":case "3gp":case "mpeg":case "mpg":return MEDIA;
+   case "png":case "jpg":case "jpe":case "jpeg":case "bmp":case "gif":case "apng":case "cur":case "jfif":case "ico":case "pjpeg":case "pjp":case "svg":case "tif":case "tiff":case "webp":case "avif":return IMAGE;
+   case "webm":case "mkv":case "flv":case "vob":case "ogv":case "drc":case "mng":case "avi":case "mov":case "gifv":case "qt":case "wmv":case "yuv":case "rm":case "rmvb":case "asf":case "amv":case "mp4":case "m4p":case "mp2":case "mpe":case "mpv":case "mpg":case "mpeg":case "m2v":case "m4v":case "svi":case "3gp":case "3g2":case "mxf":case "roq":case "nsv":case "8svx":case "aa":case "aac":case "aax":case "act":case "aiff":case "alac":case "amr":case "ape":case "au":case "awb":case "cda":case "dct":case "dss":case "dvf":case "flac":case "gsm":case "iklax":case "ivs":case "m4a":case "m4b":case "mmf":case "mogg":case "mp3":case "mpc":case "msv":case "nmf":case "oga":case "ogg":case "opus":case "ra":case "raw":case "rf64":case "sln":case "tta":case "voc":case "vox":case "wav":case "wma":case "wv":return MEDIA;
    default:return UNKNOWN;
   }
  }
