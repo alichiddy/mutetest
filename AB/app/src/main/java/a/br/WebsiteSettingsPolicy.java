@@ -35,17 +35,25 @@ public final class WebsiteSettingsPolicy {
     }
 
     /** Derives desktop UA Client Hints platform from the active desktop user-agent string. */
-    public static String desktopPlatformForUserAgent(String userAgent) {
+    public static String platformForUserAgent(String userAgent) {
         String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
         if (ua.contains("windows")) return "Windows";
         if (ua.contains("macintosh") || ua.contains("mac os")) return "macOS";
         if (ua.contains("cros")) return "Chrome OS";
+        if (ua.contains("iphone") || ua.contains("ipad") || ua.contains("ipod")) return "iOS";
         if (ua.contains("android")) return "Android";
         return "Linux";
     }
 
+    /** Detects whether a custom user-agent string describes a mobile browser. */
+    public static boolean isMobileUserAgent(String userAgent) {
+        String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
+        return ua.contains("mobile") || ua.contains("android") || ua.contains("iphone")
+                || ua.contains("ipad") || ua.contains("ipod") || ua.contains("windows phone");
+    }
+
     /** Returns the architecture token expected by UA Client Hints, or empty when unknown. */
-    public static String desktopArchitectureForUserAgent(String userAgent) {
+    public static String architectureForUserAgent(String userAgent) {
         String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
         if (ua.contains("arm64") || ua.contains("aarch64") || ua.contains("armv8")) return "arm";
         if (ua.contains("x86_64") || ua.contains("x64") || ua.contains("win64")
@@ -55,7 +63,7 @@ public final class WebsiteSettingsPolicy {
     }
 
     /** Returns 32, 64, or zero when the desktop UA does not disclose its bitness. */
-    public static int desktopBitnessForUserAgent(String userAgent) {
+    public static int bitnessForUserAgent(String userAgent) {
         String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
         if (ua.contains("arm64") || ua.contains("aarch64") || ua.contains("armv8")
                 || ua.contains("x86_64") || ua.contains("x64") || ua.contains("win64")) return 64;

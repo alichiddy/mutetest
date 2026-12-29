@@ -500,12 +500,15 @@ public class MainActivity extends Activity {
         settings.setLoadsImagesAutomatically(imagesEnabled&&(!imagesWifiOnly||isWifiConnected()));
         boolean desktopSite=Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.DESKTOP_SITE,"false"));
         String customUa=websiteSetting(host,desktopSite?WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT:WebsiteSettingsPolicy.Key.USER_AGENT,"");
-        if(customUa!=null&&!customUa.trim().isEmpty())settings.setUserAgentString(customUa.trim());
+        if(customUa!=null&&!customUa.trim().isEmpty()){
+            settings.setUserAgentString(customUa.trim());
+            applyUserAgentClientHints(settings,customUa.trim(),WebsiteSettingsPolicy.isMobileUserAgent(customUa));
+        }
         else if(desktopSite){
             String mobile=defaultWebViewUserAgent==null?WebSettings.getDefaultUserAgent(this):defaultWebViewUserAgent;
             settings.setUserAgentString(mobile.replace("Mobile ","").replace("Android ","X11; Linux x86_64 "));
         }
-        if(desktopSite)applyDesktopUserAgentMetadata(settings,settings.getUserAgentString());
+        if(desktopSite)applyUserAgentClientHints(settings,settings.getUserAgentString(),false);
         settings.setUseWideViewPort(desktopSite);
         settings.setLoadWithOverviewMode(desktopSite);
         try{
@@ -516,17 +519,17 @@ public class MainActivity extends Activity {
         cookies.setAcceptThirdPartyCookies(view,Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES,"true")));
     }
 
-    private void applyDesktopUserAgentMetadata(WebSettings settings,String userAgent){
+    private void applyUserAgentClientHints(WebSettings settings,String userAgent,boolean mobile){
         if(settings==null||defaultUserAgentMetadata==null||
                 !WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA))return;
         try{
             androidx.webkit.UserAgentMetadata metadata=new androidx.webkit.UserAgentMetadata.Builder(defaultUserAgentMetadata)
-                .setMobile(false)
-                .setPlatform(WebsiteSettingsPolicy.desktopPlatformForUserAgent(userAgent))
+                .setMobile(mobile)
+                .setPlatform(WebsiteSettingsPolicy.platformForUserAgent(userAgent))
                 .setPlatformVersion("")
                 .setModel("")
-                .setArchitecture(WebsiteSettingsPolicy.desktopArchitectureForUserAgent(userAgent))
-                .setBitness(WebsiteSettingsPolicy.desktopBitnessForUserAgent(userAgent))
+                .setArchitecture(WebsiteSettingsPolicy.architectureForUserAgent(userAgent))
+                .setBitness(WebsiteSettingsPolicy.bitnessForUserAgent(userAgent))
                 .setWow64(false)
                 .build();
             androidx.webkit.WebSettingsCompat.setUserAgentMetadata(settings,metadata);
@@ -2253,12 +2256,16 @@ public class MainActivity extends Activity {
                     if(intent.resolveActivity(getPackageManager())!=null){
                         final android.content.Intent launchIntent=intent;
                         Tab sourceTab=findTab(v);String origin=originForUrl(v.getUrl());
-                        if(sourceTab==null||origin==null){startActivity(launchIntent);return true;}
-                        String websiteMode=websitePermissionMode(Uri.parse(v.getUrl()).getHost(),WebsiteSettingsPolicy.Key.EXTERNAL_APPS);
+                        String websiteMode=origin==null?"ask":websitePermissionMode(Uri.parse(origin).getHost(),WebsiteSettingsPolicy.Key.EXTERNAL_APPS);
                         Runnable launch=()->{try{startActivity(launchIntent);}catch(Exception e){toast("Cannot open link: "+e.getMessage());}};
-                        if("allow".equals(websiteMode))launch.run();
-                        else if("block".equals(websiteMode))recordBrowserEvent(v,"EXTERNAL_APP_BLOCKED_BY_WEBSITE_SETTING "+origin);
-                        else{
+                        if("block".equals(websiteMode))recordBrowserEvent(v,"EXTERNAL_APP_BLOCKED_BY_WEBSITE_SETTING "+(origin==null?"unknown origin":origin));
+                        else if("allow".equals(websiteMode))launch.run();
+                        else if(sourceTab==null||origin==null){
+                            String source=origin==null?"This page":origin;
+                            new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Open another app?")
+                                .setMessage(source+" wants to open an external app using this link.")
+                                .setPositiveButton("Open",(d,w)->launch.run()).setNegativeButton("Cancel",null).show();
+                        }else{
                             int decision=getSitePermissionDecision(sourceTab,origin,"external_app");
                             if(decision>0)launch.run();
                             else if(decision==0)showSiteActionPrompt(sourceTab,origin,"external_app","Open another app?",

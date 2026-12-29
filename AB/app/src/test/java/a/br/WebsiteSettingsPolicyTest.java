@@ -76,20 +76,27 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("block", policy.resolve("example.com", WebsiteSettingsPolicy.Key.MICROPHONE, "ask"));
     }
 
-    @Test public void desktopUserAgentMetadataPlatformIsDerivedFromUserAgent() {
-        assertEquals("Windows", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"));
-        assertEquals("macOS", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"));
-        assertEquals("Chrome OS", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)"));
-        assertEquals("Linux", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (X11; Linux x86_64)"));
+    @Test public void userAgentClientHintsPlatformIsDerivedFromUserAgent() {
+        assertEquals("Windows", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"));
+        assertEquals("macOS", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"));
+        assertEquals("Chrome OS", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)"));
+        assertEquals("Linux", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (X11; Linux x86_64)"));
+        assertEquals("iOS", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"));
     }
 
-    @Test public void desktopUserAgentArchitectureAndBitnessAreDerivedSafely() {
-        assertEquals("x86", WebsiteSettingsPolicy.desktopArchitectureForUserAgent("X11; Linux x86_64"));
-        assertEquals(64, WebsiteSettingsPolicy.desktopBitnessForUserAgent("X11; Linux x86_64"));
-        assertEquals("arm", WebsiteSettingsPolicy.desktopArchitectureForUserAgent("Linux; Android 14; arm64"));
-        assertEquals(64, WebsiteSettingsPolicy.desktopBitnessForUserAgent("Linux; Android 14; arm64"));
-        assertEquals("", WebsiteSettingsPolicy.desktopArchitectureForUserAgent("Custom desktop UA"));
-        assertEquals(0, WebsiteSettingsPolicy.desktopBitnessForUserAgent("Custom desktop UA"));
+    @Test public void userAgentClientHintsArchitectureAndBitnessAreDerivedSafely() {
+        assertEquals("x86", WebsiteSettingsPolicy.architectureForUserAgent("X11; Linux x86_64"));
+        assertEquals(64, WebsiteSettingsPolicy.bitnessForUserAgent("X11; Linux x86_64"));
+        assertEquals("arm", WebsiteSettingsPolicy.architectureForUserAgent("Linux; Android 14; arm64"));
+        assertEquals(64, WebsiteSettingsPolicy.bitnessForUserAgent("Linux; Android 14; arm64"));
+        assertEquals("", WebsiteSettingsPolicy.architectureForUserAgent("Custom UA"));
+        assertEquals(0, WebsiteSettingsPolicy.bitnessForUserAgent("Custom UA"));
+    }
+
+    @Test public void customUserAgentMobileModeIsDetected() {
+        assertTrue(WebsiteSettingsPolicy.isMobileUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel) Mobile"));
+        assertTrue(WebsiteSettingsPolicy.isMobileUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"));
+        assertFalse(WebsiteSettingsPolicy.isMobileUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"));
     }
 
     @Test public void unknownValuesUseCallerFallback() {
