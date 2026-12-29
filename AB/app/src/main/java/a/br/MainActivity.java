@@ -1838,7 +1838,7 @@ public class MainActivity extends Activity {
                 if(index>=0&&index<history.size()){
                     String u=history.get(index).url;
                     Tab current=findTab(web); if(current!=null)VpnTabs.learn(current.id,Uri.parse(u).getHost());
-                    if(web!=null){applyUserAgentForUrl(web,u);web.loadUrl(u);}
+                    if(web!=null)loadUrlWithWebsiteSettings(web,u);
                 }
             }).setNegativeButton("Close",null).show();
     }
