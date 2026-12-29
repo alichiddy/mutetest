@@ -17,7 +17,7 @@ public final class HelperActivity extends Activity {
             "2. Exclude A B Browser (a.br) from that app's tunnel.\n" +
             "3. Keep A B Helper (a.br.helper) included in the tunnel.\n" +
             "4. Return to A B and turn Helper ON for the tabs that should use the tunneled connection.\n\n" +
-            "Regular tabs use A B Browser's direct connection. Helper-routed domains use this companion app's connection."
+            "Regular tabs normally use A B Browser's direct connection. Configured Helper service domains may use this companion app's tunneled connection whenever Helper routing is active."
         );
         message.setTextSize(17);
         message.setPadding(28, 32, 28, 32);
