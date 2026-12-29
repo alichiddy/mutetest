@@ -452,9 +452,9 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Third-party cookies","Desktop site","Custom user-agent","Text size","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Third-party cookies","Desktop site","Custom user-agent","Text size","Pop-ups","Cross-site redirects","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
-            if(which==6){
+            if(which==8){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -477,6 +477,12 @@ public class MainActivity extends Activity {
                 saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.USER_AGENT,"");
                 applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();
                 toast(!desktop?"Desktop site enabled for "+site:"Desktop site disabled for "+site);return;
+            }
+            if(which==6||which==7){
+                WebsiteSettingsPolicy.Key policyKey=which==6?WebsiteSettingsPolicy.Key.POPUPS:WebsiteSettingsPolicy.Key.PAGE_REDIRECTION;
+                boolean enabled=Boolean.parseBoolean(websiteSetting(site,policyKey,"true"));
+                saveWebsiteSetting(site,policyKey,String.valueOf(!enabled));
+                toast(choices[which]+(!enabled?" allowed for ":" blocked for ")+site);return;
             }
             WebsiteSettingsPolicy.Key key=which==0?WebsiteSettingsPolicy.Key.JAVASCRIPT:which==1?WebsiteSettingsPolicy.Key.IMAGES:which==2?WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES:WebsiteSettingsPolicy.Key.TEXT_ZOOM;
             if(which==5){
@@ -1956,6 +1962,11 @@ public class MainActivity extends Activity {
                 Tab sourceTab=findTab(view);
                 String origin=originForUrl(view.getUrl());
                 if(sourceTab==null||origin==null)return false;
+                String popupHost=Uri.parse(view.getUrl()).getHost();
+                if(!Boolean.parseBoolean(websiteSetting(popupHost,WebsiteSettingsPolicy.Key.POPUPS,"true"))){
+                    recordBrowserEvent(view,"POPUP_BLOCKED_BY_WEBSITE_SETTING "+origin);
+                    return false;
+                }
                 int decision=getSitePermissionDecision(sourceTab,origin,"popup");
                 if(decision<0)return false;
                 if(decision>0){completePopupRequest(resultMsg);return true;}
@@ -2081,6 +2092,11 @@ public class MainActivity extends Activity {
                         String sourceOrigin=originForUrl(v.getUrl());
                         String targetOrigin=originForUrl(uri.toString());
                         if(sourceTab!=null&&sourceOrigin!=null&&targetOrigin!=null&&!sourceOrigin.equalsIgnoreCase(targetOrigin)){
+                            String redirectHost=Uri.parse(v.getUrl()).getHost();
+                            if(!Boolean.parseBoolean(websiteSetting(redirectHost,WebsiteSettingsPolicy.Key.PAGE_REDIRECTION,"true"))){
+                                recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED_BY_WEBSITE_SETTING "+uri);
+                                return true;
+                            }
                             int decision=getSitePermissionDecision(sourceTab,sourceOrigin,"redirect");
                             if(decision<0){recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+uri);return true;}
                             if(decision==0){
