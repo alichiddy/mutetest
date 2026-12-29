@@ -290,9 +290,10 @@ public class MainActivity extends Activity {
         progressContainer.addView(cancelLoadingButton,cancelLp);
         cancelLoadingButton.setOnClickListener(v->cancelCurrentLoad());
         progressContainer.setVisibility(View.GONE);
-        root.addView(progressContainer,new LinearLayout.LayoutParams(-1,dp(30)));
         tabHost=new android.widget.FrameLayout(this);
         root.addView(tabHost,new LinearLayout.LayoutParams(-1,0,1));
+        android.widget.FrameLayout.LayoutParams progressContainerLp=new android.widget.FrameLayout.LayoutParams(-1,dp(30),android.view.Gravity.TOP);
+        tabHost.addView(progressContainer,progressContainerLp);
         controlsToggle=btn("☰");
         controlsToggle.setTextSize(20);
         controlsToggle.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xDD263238));
@@ -538,7 +539,6 @@ public class MainActivity extends Activity {
         else if(fullScreenMode==2)controller.hide(navType);
         else if(fullScreenMode==3||fullScreenMode==4)controller.hide(statusType|navType);
         if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
-        if(progressContainer!=null&&buttonsHidden)progressContainer.setVisibility(View.GONE);
         if(controlsToggle!=null)controlsToggle.setVisibility(fullScreenMode!=0&&buttonsHidden?View.VISIBLE:View.GONE);
     }
 
