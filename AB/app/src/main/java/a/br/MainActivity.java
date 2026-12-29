@@ -1960,6 +1960,11 @@ public class MainActivity extends Activity {
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent(v,"NAV_REQUEST "+uri);
                 if(isBlockedResource(uri.toString())){recordBrowserEvent(v,"AD_BLOCKED "+uri);toast("Blocked by your ad filter");return true;}
                 if("abhome".equalsIgnoreCase(scheme)){handleHomePageAction(uri);return true;}
+                if("file".equalsIgnoreCase(scheme)){
+                    String savedDir=new java.io.File(getFilesDir(),"saved_pages").getAbsolutePath();
+                    String filePath=uri.getPath();
+                    return filePath==null||!filePath.startsWith(savedDir);
+                }
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
                     applyUserAgentForUrl(v,uri.toString());
                     // Google sometimes completes its /goto redirect without committing the
