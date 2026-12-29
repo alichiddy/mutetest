@@ -35,12 +35,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import base64, pathlib, re
+          import base64, os, pathlib, re
           source = pathlib.Path("AB/app/src/main/java/a/br/MainActivity.java").read_text()
-          match = re.search(r'youtubeMediaDiagnosticScript\\(\\)\\{return new String\\(android\\.util\\.Base64\\.decode\\("([A-Za-z0-9+/=]+)"', source)
+          match = re.search(r'youtubeMediaDiagnosticScript\(\)\{return new String\(android\.util\.Base64\.decode\("([A-Za-z0-9+/=]+)"', source)
           if not match:
               raise SystemExit("Embedded YouTube diagnostics script not found")
-          output = pathlib.Path("$RUNNER_TEMP/youtube-media-diagnostics.js")
+          output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "youtube-media-diagnostics.js"
           output.write_bytes(base64.b64decode(match.group(1), validate=True))
           print(f"Decoded {output.stat().st_size} bytes of diagnostics JavaScript")
           PY
