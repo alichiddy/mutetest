@@ -137,6 +137,9 @@ public class MainActivity extends Activity {
     private static final String KEY_SELECTED = "selected";
     private static final String KEY_HISTORY = "history";
     private static final String KEY_BOOKMARKS = "bookmarks";
+    private static final String KEY_BLOCKED_RESOURCES = "blocked_resources";
+    private final java.util.Set<String> blockedResources=java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    private volatile boolean blockedResourcesLoaded;
     private static final String KEY_BOOKMARK_FOLDERS = "bookmark_folders";
     private static final String KEY_HOME_COLUMNS = "home_columns";
     private static final String KEY_HOME_ICON_SIZE = "home_icon_size";
@@ -169,6 +172,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        loadBlockedResources();
         loadBrowserDiagnostics();
         multiProfileSupported = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
@@ -1689,6 +1693,9 @@ public class MainActivity extends Activity {
                 super.onPageStarted(v,url,favicon);
             }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
+                if(request!=null&&request.getUrl()!=null&&isBlockedResource(request.getUrl().toString())){
+                    return new android.webkit.WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
+                }
                 Tab tab=findTab(v);
                 if(tab!=null&&request!=null&&request.getUrl()!=null)VpnTabs.learn(tab.id,request.getUrl().getHost());
                 return null;
@@ -1696,6 +1703,7 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v,String url){
                 if(v==web){progressContainer.setVisibility(View.GONE);cancelLoadingButton.setVisibility(View.GONE);}
                 recordBrowserEvent("PAGE_FINISHED "+url);
+                applyBlockedResourcesToPage(v);
                 if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
                 if(tab!=null){
@@ -1742,6 +1750,7 @@ public class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent("NAV_REQUEST "+uri);
+                if(isBlockedResource(uri.toString())){recordBrowserEvent("AD_BLOCKED "+uri);toast("Blocked by your ad filter");return true;}
                 if("abhome".equalsIgnoreCase(scheme)){handleHomePageAction(uri);return true;}
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
                     applyUserAgentForUrl(v,uri.toString());
@@ -1907,7 +1916,7 @@ public class MainActivity extends Activity {
     private interface ImageFileCallback { void onResult(java.io.File file,String mime,String error); }
 
     private void showImageActions(WebView source,String imageUrl){
-        String[] actions={"View image","Open in new tab","Open in background","Save image","Download image","Copy image","Copy image address","Share image","Search by image","Page info","Scan QR code"};
+        String[] actions={"View image","Open in new tab","Open in background","Save image","Download image","Copy image","Copy image address","Share image","Search by image","Picture mode","Page info","Scan QR code","Mark as ad"};
         new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(actions,(d,which)->{
             if(which==0){applyUserAgentForUrl(source,imageUrl);source.loadUrl(imageUrl);}
             else if(which==1)createTab(imageUrl,true,true);
@@ -1918,13 +1927,15 @@ public class MainActivity extends Activity {
             else if(which==6)copyToClipboard("Image address",imageUrl,"Image address copied");
             else if(which==7)shareImageFile(source,imageUrl);
             else if(which==8)createTab("https://www.google.com/searchbyimage?image_url="+Uri.encode(imageUrl),true,true);
-            else if(which==9)showImageInfo(source,imageUrl);
-            else if(which==10)scanQrFromImage(source,imageUrl);
+            else if(which==9)showPictureMode(source,imageUrl);
+            else if(which==10)showImageInfo(source,imageUrl);
+            else if(which==11)scanQrFromImage(source,imageUrl);
+            else if(which==12)markAsAd(source,imageUrl);
         }).setNegativeButton("Cancel",null).show();
     }
 
     private void showLinkActions(WebView source,String link){
-        String[] actions={"Open in background","Open in new tab","Open in current tab","Copy link text","Select text","Copy link","Copy download link","Add bookmark","Share","Open externally","Page info"};
+        String[] actions={"Open in background","Open in new tab","Open in current tab","Copy link text","Select text","Copy link","Copy download link","Add bookmark","Share","Open externally","Page info","Mark as ad"};
         new android.app.AlertDialog.Builder(this).setTitle("Link").setItems(actions,(d,which)->{
             if(which==0)createTab(link,true,false);
             else if(which==1)createTab(link,true,true);
@@ -1936,6 +1947,7 @@ public class MainActivity extends Activity {
             else if(which==8)shareText(link,"Share link");
             else if(which==9)openExternalLink(link);
             else if(which==10)showLinkInfo(source,link);
+            else if(which==11)markAsAd(source,link);
         }).setNegativeButton("Cancel",null).show();
     }
 
@@ -1980,6 +1992,122 @@ public class MainActivity extends Activity {
             if(text.isEmpty())text=link;
             showSelectableTextDialog(text);
         });
+    }
+
+    private void loadBlockedResources(){
+        if(blockedResourcesLoaded)return;
+        synchronized(blockedResources){
+            if(blockedResourcesLoaded)return;
+            try{
+                String json=getSharedPreferences(PREFS,MODE_PRIVATE).getString(KEY_BLOCKED_RESOURCES,"[]");
+                org.json.JSONArray array=new org.json.JSONArray(json);
+                for(int i=0;i<array.length();i++){String u=array.optString(i,"");if(!u.isEmpty())blockedResources.add(u);}
+            }catch(Exception ignored){}
+            blockedResourcesLoaded=true;
+        }
+    }
+
+    private boolean isBlockedResource(String url){
+        if(url==null||url.isEmpty())return false;
+        loadBlockedResources();return blockedResources.contains(url);
+    }
+
+    private void saveBlockedResources(){
+        org.json.JSONArray array=new org.json.JSONArray();
+        for(String url:blockedResources)array.put(url);
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit().putString(KEY_BLOCKED_RESOURCES,array.toString()).apply();
+    }
+
+    private void markAsAd(WebView source,String url){
+        if(url==null||url.trim().isEmpty())return;
+        loadBlockedResources();blockedResources.add(url.trim());saveBlockedResources();
+        applyBlockedResourcesToPage(source);toast("Marked as ad; this address will be hidden on future visits");
+    }
+
+    private void applyBlockedResourcesToPage(WebView source){
+        if(source==null||blockedResources.isEmpty())return;
+        org.json.JSONArray array=new org.json.JSONArray();
+        for(String url:blockedResources)array.put(url);
+        String js="(function(list){try{var nodes=document.querySelectorAll('img,iframe,video,source,a');for(var i=0;i<nodes.length;i++){var e=nodes[i],u=e.currentSrc||e.src||e.href;if(u&&list.indexOf(u)>=0){var p=e.closest('a')||e;p.style.setProperty('display','none','important');}}}catch(e){}})("+array.toString()+")";
+        source.evaluateJavascript(js,null);
+    }
+
+    private void showPictureMode(WebView source,String initialUrl){
+        String js="(function(){var seen={},out=[];var imgs=document.querySelectorAll('img');for(var i=0;i<imgs.length;i++){var e=imgs[i],u=e.currentSrc||e.src;if(u&&/^https?:/i.test(u)&&e.naturalWidth>60&&e.naturalHeight>60&&!seen[u]){seen[u]=1;out.push(u);}}return JSON.stringify(out);})()";
+        source.evaluateJavascript(js,value->{
+            java.util.ArrayList<String> urls=new java.util.ArrayList<>();
+            try{
+                Object parsed=new org.json.JSONTokener(value).nextValue();
+                if(parsed instanceof String){org.json.JSONArray a=new org.json.JSONArray((String)parsed);for(int i=0;i<a.length()&&urls.size()<100;i++){String u=a.optString(i,"");if(!u.isEmpty()&&!urls.contains(u))urls.add(u);}}
+            }catch(Exception ignored){}
+            if(!urls.contains(initialUrl))urls.add(0,initialUrl);
+            showPictureViewer(source,urls,Math.max(0,urls.indexOf(initialUrl)));
+        });
+    }
+
+    private void showPictureViewer(WebView source,java.util.ArrayList<String> urls,int startIndex){
+        if(urls.isEmpty())return;
+        final int[] index={Math.max(0,Math.min(startIndex,urls.size()-1))};
+        final android.graphics.Bitmap[] currentBitmap={null};
+        android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        android.widget.FrameLayout root=new android.widget.FrameLayout(this);root.setBackgroundColor(0xFF000000);
+        android.widget.ImageView image=new android.widget.ImageView(this);image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        root.addView(image,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        android.widget.LinearLayout top=new android.widget.LinearLayout(this);top.setOrientation(android.widget.LinearLayout.HORIZONTAL);top.setGravity(android.view.Gravity.CENTER_VERTICAL);top.setPadding(dp(8),dp(4),dp(8),dp(4));top.setBackgroundColor(0xAA000000);
+        TextView counter=new TextView(this);counter.setTextColor(0xFFFFFFFF);counter.setTextSize(15);counter.setGravity(android.view.Gravity.CENTER);top.addView(counter,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        Button close=new Button(this);close.setText("×");top.addView(close,new android.widget.LinearLayout.LayoutParams(dp(54),dp(48)));
+        android.widget.FrameLayout.LayoutParams topParams=new android.widget.FrameLayout.LayoutParams(-1,dp(56),android.view.Gravity.TOP);root.addView(top,topParams);
+        android.widget.LinearLayout bottom=new android.widget.LinearLayout(this);bottom.setOrientation(android.widget.LinearLayout.HORIZONTAL);bottom.setGravity(android.view.Gravity.CENTER);bottom.setPadding(dp(4),dp(4),dp(4),dp(4));bottom.setBackgroundColor(0xAA000000);
+        Button previous=new Button(this);previous.setText("‹");Button next=new Button(this);next.setText("›");Button save=new Button(this);save.setText("Save");Button share=new Button(this);share.setText("Share");
+        for(Button b:new Button[]{previous,next,save,share})bottom.addView(b,new android.widget.LinearLayout.LayoutParams(0,dp(52),1));
+        android.widget.FrameLayout.LayoutParams bottomParams=new android.widget.FrameLayout.LayoutParams(-1,dp(60),android.view.Gravity.BOTTOM);root.addView(bottom,bottomParams);
+        dialog.setContentView(root);dialog.setCancelable(true);dialog.setOnDismissListener(d->{image.setImageDrawable(null);if(currentBitmap[0]!=null&&!currentBitmap[0].isRecycled())currentBitmap[0].recycle();currentBitmap[0]=null;});
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);
+        class PictureLoader{
+            void load(){
+                final int requested=index[0];final String url=urls.get(requested);
+                counter.setText((requested+1)+" / "+urls.size());image.setImageDrawable(null);
+                if(currentBitmap[0]!=null&&!currentBitmap[0].isRecycled())currentBitmap[0].recycle();currentBitmap[0]=null;
+                downloadImageToCache(source,url,(file,mime,error)->{
+                    if(!dialog.isShowing()||index[0]!=requested)return;
+                    if(file==null){toast("Cannot load image: "+error);return;}
+                    new Thread(()->{
+                        android.graphics.Bitmap bitmap=null;
+                        try{
+                            android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();bounds.inJustDecodeBounds=true;
+                            android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
+                            int maxW=Math.max(1,getResources().getDisplayMetrics().widthPixels),maxH=Math.max(1,getResources().getDisplayMetrics().heightPixels);
+                            int sample=1;while(bounds.outWidth/sample>maxW*2||bounds.outHeight/sample>maxH*2)sample*=2;
+                            android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inSampleSize=sample;
+                            bitmap=android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(),options);
+                        }catch(Exception ignored){}
+                        android.graphics.Bitmap result=bitmap;
+                        runOnUiThread(()->{
+                            if(!dialog.isShowing()||index[0]!=requested){if(result!=null&&!result.isRecycled())result.recycle();return;}
+                            if(result==null){toast("Cannot decode image");return;}
+                            currentBitmap[0]=result;image.setImageBitmap(result);
+                        });
+                    }).start();
+                });
+            }
+        }
+        PictureLoader loader=new PictureLoader();
+        previous.setOnClickListener(v->{index[0]=(index[0]+urls.size()-1)%urls.size();loader.load();});
+        next.setOnClickListener(v->{index[0]=(index[0]+1)%urls.size();loader.load();});
+        save.setOnClickListener(v->saveImageToGallery(source,urls.get(index[0])));
+        share.setOnClickListener(v->shareImageFile(source,urls.get(index[0])));
+        close.setOnClickListener(v->dialog.dismiss());
+        final float[] down={0,0};
+        image.setOnTouchListener((v,event)->{
+            if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){down[0]=event.getX();down[1]=event.getY();return true;}
+            if(event.getAction()==android.view.MotionEvent.ACTION_UP){
+                float dx=event.getX()-down[0],dy=event.getY()-down[1];
+                if(Math.abs(dx)>dp(65)&&Math.abs(dx)>Math.abs(dy)){index[0]=dx<0?(index[0]+1)%urls.size():(index[0]+urls.size()-1)%urls.size();loader.load();}
+                return true;
+            }
+            return true;
+        });
+        loader.load();
     }
 
     private void showImageInfo(WebView source,String imageUrl){
