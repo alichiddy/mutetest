@@ -42,14 +42,14 @@ public final class SubscriptionAdBlocker {
   app=c;prefs=app.getSharedPreferences(PREFS,Context.MODE_PRIVATE);directory=new File(app.getFilesDir(),"adblock/subscriptions");
   if(!directory.exists()&&!directory.mkdirs())throw new IllegalStateException("Cannot create filter directory");
   enabled=prefs.getBoolean(KEY_ENABLED,true);loadSubscriptions();
-  if(!prefs.getBoolean(KEY_INITIALIZED,false)){
+  if(SubscriptionDefaultsPolicy.shouldInstallDefaults(prefs.getBoolean(KEY_INITIALIZED,false),subscriptions.size())){
    if(subscriptions.isEmpty()){
     subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easylist.txt"),"EasyList","https://easylist.to/easylist/easylist.txt",true,0,0,""));
     subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easyprivacy.txt"),"EasyPrivacy","https://easylist.to/easylist/easyprivacy.txt",true,0,0,""));
     saveSubscriptions();
    }
-   prefs.edit().putBoolean(KEY_INITIALIZED,true).apply();
   }
+  if(!prefs.getBoolean(KEY_INITIALIZED,false))prefs.edit().putBoolean(KEY_INITIALIZED,true).apply();
   client=new AdBlockClient();
   worker.execute(()->{
    rebuildEngine();boolean stale=false;
@@ -121,8 +121,8 @@ public final class SubscriptionAdBlocker {
    int count=SubscriptionUrlPolicy.countRules(text);long now=System.currentTimeMillis();
    updateRecord(id,s->new Subscription(s.id,s.name,s.url,s.enabled,now,count,""));
   }catch(Exception e){
-   String msg=e.getClass().getSimpleName()+(e.getMessage()==null?"":": "+e.getMessage());
-   updateRecord(id,s->new Subscription(s.id,s.name,s.url,s.enabled,s.updatedAt,s.ruleCount,msg));Log.w(TAG,"Filter download failed for subscription "+id,e);
+   String msg=e.getClass().getSimpleName();
+   updateRecord(id,s->new Subscription(s.id,s.name,s.url,s.enabled,s.updatedAt,s.ruleCount,msg));Log.w(TAG,"Filter download failed for subscription "+id+" ("+msg+")");
   }finally{if(conn!=null)conn.disconnect();}
  }
  private static byte[] readLimited(InputStream in,int max)throws Exception{

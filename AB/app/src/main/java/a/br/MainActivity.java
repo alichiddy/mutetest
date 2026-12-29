@@ -2987,7 +2987,8 @@ public class MainActivity extends Activity {
         String[] labels=new String[items.size()];
         for(int i=0;i<items.size();i++){
             SubscriptionAdBlocker.Subscription f=items.get(i);
-            labels[i]=f.name+" · "+(f.enabled?"On":"Off")+" · "+f.ruleCount+" rules"+(f.lastError.isEmpty()?"":" · Update failed");
+            String state=!f.lastError.isEmpty()?"Update failed":(f.updatedAt==0?"Pending":"Updated");
+            labels[i]=f.name+" · "+(f.enabled?"On":"Off")+" · "+f.ruleCount+" rules · "+state;
         }
         new android.app.AlertDialog.Builder(this).setTitle("Filter subscriptions").setItems(labels,(d,which)->showFilterSubscriptionOptions(items.get(which)))
             .setPositiveButton("Add",(d,w)->showAddFilterSubscription()).setNegativeButton("Close",null).show();
@@ -2996,7 +2997,10 @@ public class MainActivity extends Activity {
     private void showFilterSubscriptionOptions(SubscriptionAdBlocker.Subscription filter){
         SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null||filter==null)return;
         String[] actions={filter.enabled?"Disable":"Enable","Update","Rename","Remove"};
-        String detail=filter.url+(filter.lastError.isEmpty()?"":"\nLast update error: "+filter.lastError);
+        String detail=filter.url;
+        if(!filter.lastError.isEmpty())detail+="\nLast update error: "+filter.lastError;
+        else if(filter.updatedAt>0)detail+="\nLast updated: "+android.text.format.DateFormat.getMediumDateFormat(this).format(new java.util.Date(filter.updatedAt))+" "+android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(filter.updatedAt));
+        else detail+="\nDownload pending";
         new android.app.AlertDialog.Builder(this).setTitle(filter.name).setMessage(detail).setItems(actions,(d,which)->{
             if(which==0){manager.setSubscriptionEnabled(filter.id,!filter.enabled);toast(filter.enabled?"Filter disabled":"Filter enabled");}
             else if(which==1){manager.updateSubscription(filter.id);toast("Filter update queued");}
