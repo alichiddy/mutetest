@@ -107,7 +107,7 @@ final class VpnTabs {
     }
 
     static boolean isRoutingActive() { return applied && helperPort > 0 && helperVpn == 1; }
-    static boolean isVpnActive() { return app != null && vpnActive(); }
+    static boolean isVpnActive() { return helperPort > 0 && helperVpn == 1; }
 
     static boolean helperInstalled(Context context) {
         try {
