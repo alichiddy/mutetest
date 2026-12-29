@@ -461,7 +461,8 @@ public class MainActivity extends Activity {
                 android.content.SharedPreferences.Editor edit=prefs.edit();
                 for(String key:keys)if(key.startsWith(sitePrefix))edit.remove(key);
                 edit.apply();
-                applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();toast("Website settings reset");return;
+                applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());
+                tab.view.reload();toast("Website settings reset");return;
             }
             if(which==4){
                 android.widget.EditText field=new android.widget.EditText(this);
