@@ -125,6 +125,9 @@ public class MainActivity extends Activity {
     private static final int REQUEST_INSTALL_HELPER = 7102;
     private static final int REQUEST_IMPORT_BOOKMARKS = 7203;
     private static final int REQUEST_EXPORT_BOOKMARKS = 7204;
+    private static final int REQUEST_EXPORT_BACKUP = 7205;
+    private static final int REQUEST_IMPORT_BACKUP = 7206;
+    private boolean suppressPersistState;
     private static final String PREFS = "ab_browser_state";
     private static final String KEY_TABS = "tabs";
     private static final String KEY_SELECTED = "selected";
@@ -696,7 +699,7 @@ public class MainActivity extends Activity {
     }
 
     private void persistState() {
-        if (standaloneMode) return;
+        if (standaloneMode || suppressPersistState) return;
         try {
             org.json.JSONArray a=new org.json.JSONArray();
             for(Tab t:tabs){
@@ -1146,6 +1149,137 @@ public class MainActivity extends Activity {
 
     private void refreshHomePageIfVisible(){
         Tab t=getSelectedTab();if(t!=null&&isHomePageUrl(t.url))renderHomePage(t);
+    }
+
+    private void showPasswordManager(){
+        try{
+            org.json.JSONArray all=PasswordVault.all(this);
+            java.util.ArrayList<JSONObject> entries=new java.util.ArrayList<>();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(int i=0;i<all.length();i++){
+                JSONObject item=all.optJSONObject(i);if(item==null)continue;
+                entries.add(item);
+                String host=Uri.parse(item.optString("origin","")).getHost();
+                labels.add((host==null?item.optString("origin"):host)+"\n"+item.optString("username",""));
+            }
+            android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
+                .setTitle("Saved passwords")
+                .setItems(labels.toArray(new String[0]),(d,which)->{if(which>=0&&which<entries.size())showPasswordActions(entries.get(which));})
+                .setPositiveButton("Add password",(d,w)->showPasswordEditor("","",""))
+                .setNegativeButton("Close",null);
+            if(entries.isEmpty())dialog.setMessage("No saved passwords yet. Sign in to an HTTPS website and choose Save when A B asks, or add one manually.");
+            dialog.show();
+        }catch(Exception e){toast("Could not open passwords: "+e.getMessage());}
+    }
+
+    private void showPasswordActions(JSONObject entry){
+        String[] actions={"Copy username","Copy password","Edit","Delete"};
+        new android.app.AlertDialog.Builder(this).setTitle(entry.optString("origin"))
+            .setItems(actions,(d,which)->{
+                String username=entry.optString("username",""),password=entry.optString("password","");
+                if(which==0)copyToClipboard("Username",username,"Username copied");
+                else if(which==1)copyToClipboard("Password",password,"Password copied");
+                else if(which==2)showPasswordEditor(entry.optString("origin"),username,password);
+                else if(which==3)new android.app.AlertDialog.Builder(this).setMessage("Delete this saved password?")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Delete",(x,y)->{
+                        try{PasswordVault.delete(this,entry.optString("id"));toast("Password deleted");}
+                        catch(Exception e){toast("Could not delete password: "+e.getMessage());}
+                    }).show();
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void showPasswordEditor(String origin,String username,String password){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(18),dp(8),dp(18),dp(4));
+        EditText site=new EditText(this);site.setSingleLine(true);site.setHint("Website origin (https://example.com)");site.setText(origin);
+        EditText user=new EditText(this);user.setSingleLine(true);user.setHint("Username");user.setText(username);
+        EditText pass=new EditText(this);pass.setSingleLine(true);pass.setHint("Password");
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);pass.setText(password);
+        form.addView(site);form.addView(user);form.addView(pass);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Password entry").setView(form)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        dialog.setOnShowListener(x->dialog.getButton(-1).setOnClickListener(v->{
+            String originValue=site.getText().toString().trim(),usernameValue=user.getText().toString(),passwordValue=pass.getText().toString();
+            try{
+                Uri parsed=Uri.parse(originValue);
+                if(!"https".equalsIgnoreCase(parsed.getScheme())||parsed.getHost()==null||parsed.getPath()!=null&&!parsed.getPath().isEmpty()&&!"/".equals(parsed.getPath())){
+                    site.setError("Enter an HTTPS website origin");return;
+                }
+                PasswordVault.put(this,parsed.getScheme()+"://"+parsed.getAuthority(),usernameValue,passwordValue);
+                toast("Password saved");dialog.dismiss();
+            }catch(Exception e){pass.setError(e.getMessage()==null?"Could not save password":e.getMessage());}
+        }));
+        dialog.show();
+    }
+
+    private void showBackupRestore(){
+        String[] actions={"Create backup","Restore backup"};
+        new android.app.AlertDialog.Builder(this).setTitle("Backup / Restore").setItems(actions,(d,which)->{
+            if(which==0)new android.app.AlertDialog.Builder(this).setTitle("Password backup warning")
+                .setMessage("The backup includes saved passwords in readable form so it can be restored on another device. Anyone with the file can read them. Keep it somewhere private.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Continue",(x,y)->{
+                    android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);intent.setType("application/json");
+                    intent.putExtra(android.content.Intent.EXTRA_TITLE,"A-B-Backup.json");startActivityForResult(intent,REQUEST_EXPORT_BACKUP);
+                }).show();
+            else{
+                android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);intent.setType("application/json");
+                intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});
+                startActivityForResult(intent,REQUEST_IMPORT_BACKUP);
+            }
+        }).setNegativeButton("Close",null).show();
+    }
+
+    private JSONObject createBackupJson() throws Exception{
+        JSONObject root=new JSONObject(),state=new JSONObject();
+        for(java.util.Map.Entry<String,?> entry:getSharedPreferences(PREFS,MODE_PRIVATE).getAll().entrySet()){
+            Object value=entry.getValue();
+            if(value instanceof String||value instanceof Boolean||value instanceof Integer||value instanceof Long||value instanceof Double||value instanceof Float)
+                state.put(entry.getKey(),value);
+        }
+        root.put("format","ab-browser-backup-v1");root.put("createdAt",System.currentTimeMillis());
+        root.put("browserState",state);root.put("helperHosts",VpnTabs.exportHosts());
+        root.put("passwords",PasswordVault.all(this));
+        return root;
+    }
+
+    private void exportBackupTo(Uri uri){
+        try{
+            byte[] data=createBackupJson().toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try(java.io.OutputStream stream=getContentResolver().openOutputStream(uri)){
+                if(stream==null)throw new java.io.IOException("Cannot open selected file");
+                stream.write(data);stream.flush();
+            }
+            toast("Backup created");
+        }catch(Exception e){toast("Backup failed: "+e.getMessage());}
+    }
+
+    private void importBackupFrom(Uri uri){
+        try(java.io.InputStream stream=getContentResolver().openInputStream(uri)){
+            if(stream==null)throw new java.io.IOException("Cannot open selected file");
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            byte[] buffer=new byte[8192];int count;while((count=stream.read(buffer))>0){if(bytes.size()+count>20*1024*1024)throw new java.io.IOException("Backup is too large");bytes.write(buffer,0,count);}
+            JSONObject root=new JSONObject(new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8));
+            if(!"ab-browser-backup-v1".equals(root.optString("format")))throw new java.io.IOException("This is not an A B backup");
+            JSONObject state=root.optJSONObject("browserState");if(state==null)throw new java.io.IOException("Backup settings are missing");
+            org.json.JSONArray passwords=root.optJSONArray("passwords");if(passwords==null)passwords=new org.json.JSONArray();
+            PasswordVault.replaceAll(this,passwords);
+            VpnTabs.importHosts(root.optString("helperHosts","{}"));
+            android.content.SharedPreferences.Editor editor=getSharedPreferences(PREFS,MODE_PRIVATE).edit().clear();
+            java.util.Iterator<String> keys=state.keys();
+            while(keys.hasNext()){
+                String key=keys.next();Object value=state.opt(key);
+                if(value instanceof String)editor.putString(key,(String)value);
+                else if(value instanceof Boolean)editor.putBoolean(key,(Boolean)value);
+                else if(value instanceof Integer)editor.putInt(key,(Integer)value);
+                else if(value instanceof Long)editor.putLong(key,(Long)value);
+                else if(value instanceof Double)editor.putFloat(key,((Double)value).floatValue());
+            }
+            if(!editor.commit())throw new java.io.IOException("Could not restore browser settings");
+            toast("Backup restored. Reopening A B…");
+            suppressPersistState=true;recreate();
+        }catch(Exception e){toast("Restore failed: "+e.getMessage());}
     }
 
     private void showBookmarks(){
@@ -1620,7 +1754,7 @@ public class MainActivity extends Activity {
                 boolean webOrigin="https".equalsIgnoreCase(scheme)||"http".equalsIgnoreCase(scheme);
                 boolean opaqueSubframe=!main&&"null".equals(origin.toString());
                 if(!webOrigin&&!opaqueSubframe)return;
-                receive(msg.getData());
+                receiveWebMessage(msg.getData(),origin,main,reply);
             });
                     installBlobHook();
                     if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
@@ -1927,12 +2061,12 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Close A B"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","×"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Close A B"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","×"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
-            ()->showVpnHelperInfo(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
+            ()->showVpnHelperInfo(),()->showPasswordManager(),()->showBackupRestore(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
@@ -2047,6 +2181,11 @@ public class MainActivity extends Activity {
         if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
             if(requestCode==REQUEST_EXPORT_BOOKMARKS)exportBookmarksTo(data.getData());
             else if(requestCode==REQUEST_IMPORT_BOOKMARKS)importBookmarksFrom(data.getData());
+            else if(requestCode==REQUEST_EXPORT_BACKUP)exportBackupTo(data.getData());
+            else if(requestCode==REQUEST_IMPORT_BACKUP)new android.app.AlertDialog.Builder(this)
+                .setTitle("Restore backup")
+                .setMessage("Restoring replaces the current browser settings, tabs, bookmarks, Helper host history and saved passwords. Continue?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->importBackupFrom(data.getData())).show();
         }
     }
 
@@ -2062,9 +2201,58 @@ public class MainActivity extends Activity {
         "send({type:'finish',id:id});}catch(e){send({type:'error',id:id,message:String(e)});}}"+
         "document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a'):null;"+
         "if(a&&a.href&&a.href.indexOf('blob:')===0){e.preventDefault();e.stopImmediatePropagation();save(a);}},true);})();";
+        js += "(function(){if(window.__abPasswordHook)return;window.__abPasswordHook=true;"+
+            "function send(o){if(window.ABBridge)window.ABBridge.postMessage(JSON.stringify(o));}"+
+            "function fields(f){if(!f||!f.querySelector)return null;var p=f.querySelector('input[type=password]');if(!p)return null;"+
+            "var u=f.querySelector('input[autocomplete=username]');if(!u){var a=f.querySelectorAll('input');for(var i=0;i<a.length;i++){var x=a[i],t=(x.type||'').toLowerCase();if(x!==p&&!x.disabled&&(t==='text'||t==='email'||t==='tel')&&x.offsetParent!==null){u=x;break;}}}return {u:u,p:p};}"+
+            "document.addEventListener('focusin',function(e){var p=e.target;if(!p||String(p.type).toLowerCase()!=='password'||location.protocol!=='https:'||window.top!==window)return;"+
+            "var f=p.form||p.closest('form'),x=fields(f);if(!x||p.__abAsked)return;p.__abAsked=true;window.__abPendingPasswordFields=x;send({type:'password_get'});},true);"+
+            "document.addEventListener('submit',function(e){var f=e.target,x=fields(f);if(!x||location.protocol!=='https:'||window.top!==window)return;"+
+            "var p=x.p.value||'',u=x.u?x.u.value:'';if(p)send({type:'password_save',username:u,password:p});},true);"+
+            "if(window.ABBridge)window.ABBridge.onmessage=function(e){try{var d=JSON.parse(e.data||'{}'),x=window.__abPendingPasswordFields;if(d.type!=='password_fill'||!x)return;"+
+            "if(x.u&&!x.u.value){x.u.value=d.username||'';x.u.dispatchEvent(new Event('input',{bubbles:true}));x.u.dispatchEvent(new Event('change',{bubbles:true}));}"+
+            "if(x.p&&!x.p.value){x.p.value=d.password||'';x.p.dispatchEvent(new Event('input',{bubbles:true}));x.p.dispatchEvent(new Event('change',{bubbles:true}));}window.__abPendingPasswordFields=null;}catch(ignore){}};})();";
         if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
             WebViewCompat.addDocumentStartJavaScript(web,js,java.util.Collections.singleton("*"));
         }else web.evaluateJavascript(js,null);
+    }
+
+    private void receiveWebMessage(String raw,Uri sourceOrigin,boolean mainFrame,androidx.webkit.JavaScriptReplyProxy reply){
+        try{
+            JSONObject message=new JSONObject(raw);
+            String type=message.optString("type","");
+            if(type.startsWith("password_")){
+                if(!mainFrame||sourceOrigin==null||!"https".equalsIgnoreCase(sourceOrigin.getScheme()))return;
+                String origin=sourceOrigin.getScheme()+"://"+sourceOrigin.getAuthority();
+                if("password_get".equals(type)){
+                    org.json.JSONArray matches=PasswordVault.forOrigin(this,origin);
+                    if(matches.length()>0&&reply!=null){
+                        JSONObject saved=matches.optJSONObject(0),fill=new JSONObject();
+                        fill.put("type","password_fill");
+                        fill.put("username",saved==null?"":saved.optString("username",""));
+                        fill.put("password",saved==null?"":saved.optString("password",""));
+                        reply.postMessage(fill.toString());
+                    }
+                }else if("password_save".equals(type)){
+                    String username=message.optString("username",""),password=message.optString("password","");
+                    if(!password.isEmpty()&&password.length()<=4096&&username.length()<=1024)
+                        runOnUiThread(()->promptSavePassword(origin,username,password));
+                }
+                return;
+            }
+        }catch(Exception e){recordBrowserEvent("PASSWORD_BRIDGE_ERROR "+e.getClass().getSimpleName());return;}
+        receive(raw);
+    }
+
+    private void promptSavePassword(String origin,String username,String password){
+        if(isFinishing()||isDestroyed())return;
+        String host=Uri.parse(origin).getHost();
+        new android.app.AlertDialog.Builder(this).setTitle("Save password?")
+            .setMessage("Save the sign-in for "+(host==null?origin:host)+"?\nUsername: "+username)
+            .setPositiveButton("Save",(d,w)->{
+                try{PasswordVault.put(this,origin,username,password);toast("Password saved for "+(host==null?origin:host));}
+                catch(Exception e){toast("Could not save password: "+e.getMessage());}
+            }).setNegativeButton("Not now",null).show();
     }
 
     private void receive(String raw){
