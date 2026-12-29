@@ -363,7 +363,7 @@ final class VpnTabs {
             ProxyConfig.Builder builder = new ProxyConfig.Builder();
             builder.addProxyRule("socks5://127.0.0.1:" + helperPort);
             for (String rule : plan.rules) builder.addBypassRule(rule);
-            // Reverse bypass means ONLY the known Local host allow-list uses the helper.
+            // Reverse bypass means ONLY the known Helper host allow-list uses A B Helper.
             builder.setReverseBypassEnabled(true);
             ProxyController.getInstance().setProxyOverride(builder.build(), MAIN_EXECUTOR, () -> {
                 if (generation != proxyGeneration) return;
