@@ -1866,7 +1866,7 @@ public class MainActivity extends Activity {
                 showSiteActionPrompt(sourceTab,origin,"popup","Allow pop-up?",
                     origin+" wants to open a new tab.",
                     ()->completePopupRequest(resultMsg),
-                    ()->completePopupRequest(resultMsg));
+                    ()->rejectPopupRequest(resultMsg));
                 return true;
             }
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message){
@@ -2075,6 +2075,14 @@ public class MainActivity extends Activity {
                 saveSitePermissionDecision(which==4?"tab:"+tab.id:"all",origin,kind,-1);
             block.run();
         }).setOnCancelListener(d->block.run()).show();
+    }
+
+    private void rejectPopupRequest(android.os.Message resultMsg){
+        if(resultMsg==null)return;
+        try{
+            WebView.WebViewTransport transport=(WebView.WebViewTransport)resultMsg.obj;
+            transport.setWebView(null);resultMsg.sendToTarget();
+        }catch(Throwable ignored){}
     }
 
     private void completePopupRequest(android.os.Message resultMsg){
