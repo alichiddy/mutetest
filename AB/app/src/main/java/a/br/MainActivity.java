@@ -1132,6 +1132,7 @@ public class MainActivity extends Activity {
         }
         web=selected.view;
         if(web!=null){
+            applyWebsiteSettings(web,web.getUrl());
             String currentUrl=web.getUrl();
             address.setText(isHomePageUrl(selected.url)||isHomePageUrl(currentUrl)?"Home":(currentUrl!=null?currentUrl:selected.url));
         }
@@ -3962,7 +3963,7 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if(hasFocus&&fullScreenMode==4)getWindow().getDecorView().post(this::applyFullScreenMode);
     }
-    @Override protected void onResume(){super.onResume();VpnTabs.sync();updateAutoScrollScheduler();applyKeepScreenOn();applyReadingControlsForSelectedTab();applyFullScreenMode();}
+    @Override protected void onResume(){super.onResume();VpnTabs.sync();if(web!=null)applyWebsiteSettings(web,web.getUrl());updateAutoScrollScheduler();applyKeepScreenOn();applyReadingControlsForSelectedTab();applyFullScreenMode();}
     @Override protected void onPause(){scrollHandler.removeCallbacks(scrollTask);persistState();super.onPause();}
     @Override protected void onStop(){persistState();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
