@@ -10,7 +10,7 @@
 - A per-site Website settings switch disables both subscription and manually marked ad blocking for that host.
 - The global subscription-filter switch does not disable manually marked rules.
 
-## Known limitations
+## Reference comparison\n\nThe Via 7.7.0 APK bundles a separate `simple.txt` containing 3,144 active rules. A B does not redistribute that bundled asset; its first-run defaults are EasyList and EasyPrivacy, and its preset catalog reproduces the downloadable list choices observed in Via. The exact default-rule set is therefore not yet rule-for-rule identical.\n\n## Known limitations
 
 This is not yet complete Via 7.7.0 filter-engine parity. The current integration does not execute AdGuard/uBlock scriptlets or extended-CSS selectors. The native engine exposes those results, but no compatible injection runtime is included. Such rules must not be reported as supported until the injection code and licensing are verified.
 
