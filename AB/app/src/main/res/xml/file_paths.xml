@@ -3,4 +3,5 @@
     <cache-path name="helper_apk" path="vpn-helper/" />
     <cache-path name="camera_uploads" path="camera/" />
     <cache-path name="shared_images" path="images/" />
+    <files-path name="saved_pages" path="saved_pages/" />
 </paths>
