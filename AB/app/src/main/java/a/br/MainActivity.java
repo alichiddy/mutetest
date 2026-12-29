@@ -632,8 +632,13 @@ public class MainActivity extends Activity {
                 android.content.SharedPreferences.Editor edit=prefs.edit();
                 for(String key:keys)if(key.startsWith(sitePrefix))edit.remove(key);
                 edit.apply();
+                android.content.SharedPreferences permissionPrefs=getSharedPreferences(SITE_PERMISSION_PREFS,MODE_PRIVATE);
+                android.content.SharedPreferences.Editor permissionEdit=permissionPrefs.edit();
+                for(String key:permissionPrefs.getAll().keySet())
+                    if(SitePermissionKeyPolicy.belongsToHost(key,site))permissionEdit.remove(key);
+                permissionEdit.apply();
                 applyUserAgentForUrl(tab.view,tab.view.getUrl());applyWebsiteSettings(tab.view,tab.view.getUrl());
-                tab.view.reload();toast("Website settings reset");return;
+                tab.view.reload();toast("Website settings and saved permissions reset");return;
             }
             if(which==5||which==6){
                 WebsiteSettingsPolicy.Key uaKey=which==5?WebsiteSettingsPolicy.Key.USER_AGENT:WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT;
