@@ -49,10 +49,12 @@ final class PasswordVault {
     }
 
     static synchronized void put(Context context, String origin, String username, String password) throws Exception {
-        if (origin == null || !origin.startsWith("https://") || username == null || password == null)
-            throw new IllegalArgumentException("Only HTTPS credentials can be saved");
+        if (origin == null || username == null || password == null)
+            throw new IllegalArgumentException("Invalid credentials");
         Uri parsed = Uri.parse(origin);
-        if (parsed.getHost() == null) throw new IllegalArgumentException("Invalid website");
+        String scheme = parsed.getScheme();
+        if (parsed.getHost() == null || !("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)))
+            throw new IllegalArgumentException("Only HTTP or HTTPS website credentials can be saved");
         JSONArray all = all(context), next = new JSONArray();
         boolean replaced = false;
         for (int i = 0; i < all.length(); i++) {
@@ -101,7 +103,8 @@ final class PasswordVault {
             String username = item.optString("username", "");
             String password = item.optString("password", "");
             Uri parsed = Uri.parse(origin);
-            if (!origin.startsWith("https://") || parsed.getHost() == null || password.isEmpty()) continue;
+            String scheme = parsed.getScheme();
+            if ((! "https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) || parsed.getHost() == null || password.isEmpty()) continue;
             JSONObject clean = new JSONObject();
             clean.put("id", item.optString("id", UUID.randomUUID().toString()));
             clean.put("origin", origin);
