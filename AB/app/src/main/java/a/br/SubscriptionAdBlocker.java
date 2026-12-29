@@ -43,6 +43,8 @@ public final class SubscriptionAdBlocker {
     public static void onPageStarted(WebView view, String url) {
         AdFilter current = engine;
         if (current == null || view == null || url == null) return;
+        String scheme=android.net.Uri.parse(url).getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return;
         try { current.performScript(view, url); }
         catch (Throwable e) { Log.w("ABAdBlock", "Filter script failed", e); }
     }
