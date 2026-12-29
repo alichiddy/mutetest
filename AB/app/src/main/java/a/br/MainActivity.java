@@ -776,6 +776,7 @@ public class MainActivity extends Activity {
         }
         t.view=v;
         tabHost.addView(v,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        if(progressContainer!=null)progressContainer.bringToFront();
         if(controlsToggle!=null)controlsToggle.bringToFront();
         web=v; setupWeb();
         v.setOnTouchListener((view,event)->{onWebTouchForReadingControls(v,event);return false;});
