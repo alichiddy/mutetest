@@ -965,7 +965,10 @@ public class MainActivity extends Activity {
         android.util.Log.w("ABBrowser",line);
     }
 
-    private void showBrowserDiagnostics(){
+    private void showBrowserDiagnostics(){showBrowserDiagnostics(200);}
+
+    private void showBrowserDiagnostics(int eventLimit){
+        int limit=Math.max(1,Math.min(200,eventLimit));
         StringBuilder report=new StringBuilder("A B browser diagnostics\n")
             .append("Time: ").append(new java.util.Date()).append("\n")
             .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
@@ -975,9 +978,15 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=26){try{android.content.pm.PackageInfo wv=android.webkit.WebView.getCurrentWebViewPackage();report.append("\nWebView: ").append(wv==null?"unknown":wv.packageName+" "+wv.versionName);}catch(Throwable e){report.append("\nWebView: unavailable");}}
         report.append("\nCurrent URL: ").append(web==null?"none":String.valueOf(web.getUrl()))
             .append("\nVPN status: ").append(lastVpnStatus==null?"":lastVpnStatus)
-            .append("\n\nLast browser events (maximum 200):\n");
-        synchronized(this){if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");else for(String line:browserDiagnostics)report.append(line).append('\n');}
-        copyReportToClipboard("A B browser diagnostics",report.toString(),"Last 200 browser events copied");
+            .append("\n\nLast browser events (maximum ").append(limit).append("):\n");
+        synchronized(this){
+            if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");
+            else{
+                int skip=Math.max(0,browserDiagnostics.size()-limit),index=0;
+                for(String line:browserDiagnostics)if(index++>=skip)report.append(line).append('\n');
+            }
+        }
+        copyReportToClipboard("A B browser diagnostics (last "+limit+")",report.toString(),"Last "+limit+" browser events copied");
     }
 
     private void copyReportToClipboard(String label,String reportText,String confirmation){
@@ -1473,8 +1482,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Text size","Translate page"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","Aa","文"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
@@ -1482,7 +1491,7 @@ public class MainActivity extends Activity {
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
-            ()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),
+            ()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),
             ()->showTextZoom(),()->translateCurrentPage()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
