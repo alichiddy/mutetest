@@ -483,30 +483,57 @@ public class MainActivity extends Activity {
     private void renderHomePage(Tab tab){
         if(tab==null||tab.view==null)return;
         tab.url=HOME_URL;tab.title="A B Home";
+        String iconRadius="14px";
+        if("circle".equals(homeIconStyle))iconRadius="50%";
+        else if("square".equals(homeIconStyle)||"none".equals(homeIconStyle))iconRadius="0px";
+        String iconBackground="none".equals(homeIconStyle)?"transparent":homeIconColor;
+        String borderColor="rgba(120,135,150,"+(homeBorderOpacity/100.0f)+")";
+        String bgImage=homeBackgroundUrl.isEmpty()?"":"background-image:linear-gradient(rgba(255,255,255,.28),rgba(255,255,255,.28)),url('"+homeBackgroundUrl+"');background-size:cover;background-position:center;background-attachment:fixed;";
+        String logo=homeLogoText==null||homeLogoText.trim().isEmpty()?"A B Browser":homeLogoText.trim();
         StringBuilder html=new StringBuilder("<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>A B Home</title><style>");
-        html.append("body{margin:0;padding:20px;font-family:Arial,sans-serif;background:#f4f6f8;color:#20252b}header{max-width:760px;margin:12px auto 22px;display:flex;align-items:center;justify-content:space-between}h1{font-size:22px;margin:0}.tools a{margin-left:14px;color:#1769aa;text-decoration:none;font-size:14px}.search{max-width:760px;margin:0 auto 26px;display:flex;gap:8px}.search input{flex:1;min-width:0;padding:13px 15px;border:1px solid #d5dce3;border-radius:14px;font-size:16px;background:white}.search button{border:0;border-radius:14px;padding:0 16px;background:#1769aa;color:white}.group{max-width:760px;margin:18px auto}.group h2{font-size:14px;font-weight:600;color:#687582;margin:0 0 12px}.grid{display:grid;grid-template-columns:repeat(").append(homeColumns).append(",minmax(0,1fr));gap:12px}.tile{position:relative;min-width:0;background:white;border:1px solid #e1e6eb;border-radius:14px;padding:12px 6px 10px;text-align:center;box-shadow:0 2px 6px #0000000a}.tile>a{color:inherit;text-decoration:none}.icon{width:").append(homeIconSizeDp).append("px;height:").append(homeIconSizeDp).append("px;margin:0 auto 8px;border-radius:14px;background:#e8eef4;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}.icon img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.initial{font-size:").append(Math.max(16,homeIconSizeDp/2)).append("px;font-weight:bold;color:#486175}.name{font-size:12px;line-height:1.35;overflow-wrap:anywhere;max-height:34px;overflow:hidden}.edit{position:absolute;right:5px;top:3px;color:#7a8792;text-decoration:none;font-size:18px;padding:2px 5px}.add{display:block;max-width:760px;margin:20px auto;text-align:center;padding:13px;border:1px dashed #9aa8b5;border-radius:14px;color:#1769aa;text-decoration:none;background:#fff}@media(max-width:380px){body{padding:12px}.grid{gap:8px}.tile{padding:9px 3px}}</style></head><body>");
-        html.append("<header><h1>A B Browser</h1><div class='tools'><a href='abhome://settings'>Home settings</a></div></header>");
-        html.append("<form class='search' action='https://www.google.com/search'><input name='q' placeholder='Search or enter address' autocomplete='off'><button type='submit'>Search</button></form>");
-        if(bookmarks.isEmpty())html.append("<p style='text-align:center;color:#718096'>Your shortcuts will appear here. Add a bookmark to get started.</p>");
-        else{
-            String lastFolder=null;boolean groupOpen=false;
-            for(HistoryEntry e:bookmarks){
-                String folder=e.folder==null?"":e.folder;
-                if(!folder.equals(lastFolder)){
-                    if(groupOpen)html.append("</div></section>");
-                    html.append("<section class='group'><h2>").append(folder.isEmpty()?"Bookmarks":escapeHomeHtml(folder)).append("</h2><div class='grid'>");
-                    lastFolder=folder;groupOpen=true;
+        html.append("body{margin:0;padding:20px;font-family:Arial,sans-serif;background-color:").append(homeBackgroundColor).append(";").append(bgImage).append("color:#20252b}");
+        html.append("header{max-width:760px;margin:12px auto 22px;display:flex;align-items:center;justify-content:space-between}h1{font-size:22px;margin:0;display:")
+            .append(homeShowLogo?"block":"none").append("}.tools a{margin-left:14px;color:#1769aa;text-decoration:none;font-size:14px}");
+        html.append(".search{max-width:760px;margin:0 auto 26px;display:").append(homeShowSearch?"flex":"none")
+            .append(";gap:8px}.search input{flex:1;min-width:0;padding:13px 15px;border:1px solid #d5dce3;border-radius:14px;font-size:16px;background:white}.search button{border:0;border-radius:14px;padding:0 16px;background:#1769aa;color:white}");
+        html.append(".group{max-width:760px;margin:18px auto}.group h2{font-size:14px;font-weight:600;color:#687582;margin:0 0 12px}.grid{display:grid;grid-template-columns:repeat(")
+            .append(homeColumns).append(",minmax(0,1fr));gap:12px}.tile{position:relative;min-width:0;min-height:").append(homeTileHeightDp)
+            .append("px;background:rgba(255,255,255,.93);border:").append(homeBorderWidthDp).append("px solid ").append(borderColor)
+            .append(";border-radius:").append(homeCornerRadiusDp).append("px;padding:12px 6px 10px;text-align:center;box-shadow:0 2px 6px #0000000a}");
+        html.append(".tile>a{color:inherit;text-decoration:none}.icon{width:").append(homeIconSizeDp).append("px;height:").append(homeIconSizeDp)
+            .append("px;margin:0 auto 8px;border-radius:").append(iconRadius).append(";background:").append(iconBackground)
+            .append(";display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}.icon img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}");
+        html.append(".initial{font-size:").append(Math.max(16,homeIconSizeDp/2)).append("px;font-weight:bold;color:#486175}.name{font-size:12px;line-height:1.35;overflow-wrap:anywhere;max-height:34px;overflow:hidden}");
+        html.append(".edit{position:absolute;right:5px;top:3px;color:#7a8792;text-decoration:none;font-size:18px;padding:2px 5px}.add{display:block;max-width:760px;margin:20px auto;text-align:center;padding:13px;border:1px dashed #9aa8b5;border-radius:14px;color:#1769aa;text-decoration:none;background:#fff}@media(max-width:380px){body{padding:12px}.grid{gap:8px}.tile{padding:9px 3px}}</style></head><body>");
+        html.append("<header><h1>").append(escapeHomeHtml(logo)).append("</h1><div class='tools'><a href='abhome://settings'>Home settings</a></div></header>");
+        if(homeShowSearch)html.append("<form class='search' action='https://www.google.com/search'><input name='q' placeholder='Search or enter address' autocomplete='off'><button type='submit'>Search</button></form>");
+        if(homeShowFavorites){
+            if(bookmarks.isEmpty())html.append("<p style='text-align:center;color:#718096'>Your shortcuts will appear here. Add a bookmark to get started.</p>");
+            else{
+                String lastFolder=null;boolean groupOpen=false;
+                for(HistoryEntry e:bookmarks){
+                    String folder=e.folder==null?"":e.folder;
+                    if(!folder.equals(lastFolder)){
+                        if(groupOpen)html.append("</div></section>");
+                        html.append("<section class='group'><h2>").append(folder.isEmpty()?"Bookmarks":escapeHomeHtml(folder)).append("</h2><div class='grid'>");
+                        lastFolder=folder;groupOpen=true;
+                    }
+                    String label=e.title==null||e.title.trim().isEmpty()?e.url:e.title.trim();
+                    String first=label.isEmpty()?"•":label.substring(0,1).toUpperCase(java.util.Locale.ROOT);
+                    String encoded=Uri.encode(e.url);
+                    String favicon=getCachedFaviconDataUrl(e.url);
+                    String host=Uri.parse(e.url).getHost();
+                    if(favicon.isEmpty()&&host!=null)favicon="https://"+host+"/favicon.ico";
+                    if(favicon.isEmpty())favicon="https://www.google.com/s2/favicons?domain_url="+Uri.encode(e.url)+"&sz=64";
+                    String fallback="https://www.google.com/s2/favicons?domain_url="+Uri.encode(e.url)+"&sz=64";
+                    html.append("<div class='tile'><a href='").append(escapeHomeHtml(e.url)).append("'><div class='icon'><span class='initial'>")
+                        .append(escapeHomeHtml(first)).append("</span><img src='").append(escapeHomeHtml(favicon)).append("' data-fallback='")
+                        .append(escapeHomeHtml(fallback)).append("' onerror='if(this.dataset.fallback){var f=this.dataset.fallback;this.dataset.fallback=\"\";this.src=f;}else{this.remove();}'></div><div class='name'>")
+                        .append(escapeHomeHtml(label)).append("</div></a><a class='edit' href='abhome://edit?url=").append(encoded).append("' aria-label='Edit shortcut'>⋮</a></div>");
                 }
-                String label=e.title==null||e.title.trim().isEmpty()?e.url:e.title.trim();
-                String first=label.isEmpty()?"•":label.substring(0,1).toUpperCase(java.util.Locale.ROOT);
-                String encoded=Uri.encode(e.url);
-                String favicon="https://www.google.com/s2/favicons?domain_url="+Uri.encode(e.url)+"&sz=64";
-                html.append("<div class='tile'><a href='").append(escapeHomeHtml(e.url)).append("'><div class='icon'><span class='initial'>")
-                    .append(escapeHomeHtml(first)).append("</span><img src='").append(escapeHomeHtml(favicon)).append("' onerror='this.remove()'></div><div class='name'>")
-                    .append(escapeHomeHtml(label)).append("</div></a><a class='edit' href='abhome://edit?url=").append(encoded).append("' aria-label='Edit shortcut'>⋮</a></div>");
+                if(groupOpen)html.append("</div></section>");
             }
-            if(groupOpen)html.append("</div></section>");
-        }
+        }else html.append("<p style='text-align:center;color:#718096'>Favorites are hidden. Open Home settings to show them.</p>");
         html.append("<a class='add' href='abhome://add'>＋ Add shortcut</a></body></html>");
         applyUserAgentForUrl(tab.view,"https://ab.home/");
         tab.view.loadDataWithBaseURL("https://ab.home/",html.toString(),"text/html","UTF-8",null);
@@ -514,23 +541,51 @@ public class MainActivity extends Activity {
     }
 
     private void showHomePageSettings(){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(8),dp(18),dp(4));
-        Spinner columns=new Spinner(this),icons=new Spinner(this);
-        java.util.ArrayList<String> colOptions=new java.util.ArrayList<>();for(int n=2;n<=6;n++)colOptions.add(String.valueOf(n));
-        java.util.ArrayList<String> iconOptions=new java.util.ArrayList<>();for(int n:new int[]{32,40,48,56,64})iconOptions.add(n+" dp");
-        android.widget.ArrayAdapter<String> ca=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,colOptions);
-        android.widget.ArrayAdapter<String> ia=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,iconOptions);
-        ca.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);ia.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        columns.setAdapter(ca);icons.setAdapter(ia);columns.setSelection(Math.max(0,Math.min(4,homeColumns-2)));
-        int[] sizes={32,40,48,56,64};int si=2;for(int i=0;i<sizes.length;i++)if(sizes[i]==homeIconSizeDp)si=i;icons.setSelection(si);
-        TextView cLabel=new TextView(this);cLabel.setText("Shortcut columns");TextView iLabel=new TextView(this);iLabel.setText("Icon size");
-        form.addView(cLabel);form.addView(columns);form.addView(iLabel);form.addView(icons);
-        new android.app.AlertDialog.Builder(this).setTitle("Home page settings").setView(form).setNegativeButton("Cancel",null)
-            .setPositiveButton("Save",(d,w)->{
-                homeColumns=Integer.parseInt(colOptions.get(columns.getSelectedItemPosition()));
-                homeIconSizeDp=sizes[icons.getSelectedItemPosition()];
-                getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_HOME_COLUMNS,homeColumns).putInt(KEY_HOME_ICON_SIZE,homeIconSizeDp).apply();
-                Tab t=getSelectedTab();if(t!=null&&isHomePageUrl(t.url))renderHomePage(t);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(8),dp(18),dp(12));
+        android.widget.CheckBox showLogo=addHomeCheckBox(form,"Show logo",homeShowLogo);
+        android.widget.CheckBox showSearch=addHomeCheckBox(form,"Show search bar",homeShowSearch);
+        android.widget.CheckBox showFavorites=addHomeCheckBox(form,"Show favorites / shortcuts",homeShowFavorites);
+        String[] columnOptions={"2","3","4","5","6"};
+        android.widget.Spinner columns=addHomeSpinner(form,"Shortcut columns",columnOptions,homeColumns-2);
+        String[] iconSizes={"32","40","48","56","64"};int iconSizeIndex=2;
+        for(int n=0;n<iconSizes.length;n++)if(Integer.parseInt(iconSizes[n])==homeIconSizeDp)iconSizeIndex=n;
+        android.widget.Spinner icons=addHomeSpinner(form,"Icon size (dp)",iconSizes,iconSizeIndex);
+        String[] styleLabels={"Rounded","Circle","Square","No background"};
+        String[] styleValues={"rounded","circle","square","none"};int styleIndex=0;
+        for(int n=0;n<styleValues.length;n++)if(styleValues[n].equals(homeIconStyle))styleIndex=n;
+        android.widget.Spinner iconStyle=addHomeSpinner(form,"Icon style",styleLabels,styleIndex);
+        android.widget.EditText logoText=addHomeEditText(form,"Logo text",homeLogoText,"A B Browser",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        android.widget.EditText backgroundColor=addHomeEditText(form,"Background color (hex)",homeBackgroundColor,"#F4F6F8",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        android.widget.EditText backgroundUrl=addHomeEditText(form,"Background image URL (optional)",homeBackgroundUrl,"https://example.com/background.jpg",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        android.widget.EditText iconColor=addHomeEditText(form,"Icon background color (hex)",homeIconColor,"#E8EEF4",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        android.widget.SeekBar tileHeight=addHomeSlider(form,"Shortcut tile height (dp)",80,180,homeTileHeightDp);
+        android.widget.SeekBar cornerRadius=addHomeSlider(form,"Tile corner radius (dp)",0,32,homeCornerRadiusDp);
+        android.widget.SeekBar borderWidth=addHomeSlider(form,"Tile border width (dp)",0,4,homeBorderWidthDp);
+        android.widget.SeekBar borderOpacity=addHomeSlider(form,"Tile border opacity (%)",0,100,homeBorderOpacity);
+        Button clearIcons=btn("Clear cached favorite icons");form.addView(clearIcons);
+        clearIcons.setOnClickListener(v->clearFavoriteIcons());
+        scroll.addView(form);
+        new android.app.AlertDialog.Builder(this).setTitle("Home page customization").setView(scroll)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
+                homeShowLogo=showLogo.isChecked();homeShowSearch=showSearch.isChecked();homeShowFavorites=showFavorites.isChecked();
+                homeColumns=Integer.parseInt(columnOptions[columns.getSelectedItemPosition()]);
+                homeIconSizeDp=Integer.parseInt(iconSizes[icons.getSelectedItemPosition()]);
+                homeIconStyle=styleValues[iconStyle.getSelectedItemPosition()];
+                homeLogoText=logoText.getText().toString().trim();if(homeLogoText.isEmpty())homeLogoText="A B Browser";
+                homeBackgroundColor=normalizeHomeColor(backgroundColor.getText().toString(),homeBackgroundColor);
+                homeBackgroundUrl=normalizeHomeBackgroundUrl(backgroundUrl.getText().toString());
+                homeIconColor=normalizeHomeColor(iconColor.getText().toString(),homeIconColor);
+                homeTileHeightDp=80+tileHeight.getProgress();homeCornerRadiusDp=cornerRadius.getProgress();
+                homeBorderWidthDp=borderWidth.getProgress();homeBorderOpacity=borderOpacity.getProgress();
+                getSharedPreferences(PREFS,MODE_PRIVATE).edit()
+                    .putBoolean(KEY_HOME_SHOW_LOGO,homeShowLogo).putBoolean(KEY_HOME_SHOW_SEARCH,homeShowSearch).putBoolean(KEY_HOME_SHOW_FAVORITES,homeShowFavorites)
+                    .putInt(KEY_HOME_COLUMNS,homeColumns).putInt(KEY_HOME_ICON_SIZE,homeIconSizeDp).putString(KEY_HOME_ICON_STYLE,homeIconStyle)
+                    .putString(KEY_HOME_LOGO_TEXT,homeLogoText).putString(KEY_HOME_BACKGROUND_COLOR,homeBackgroundColor).putString(KEY_HOME_BACKGROUND_URL,homeBackgroundUrl)
+                    .putString(KEY_HOME_ICON_COLOR,homeIconColor).putInt(KEY_HOME_TILE_HEIGHT,homeTileHeightDp).putInt(KEY_HOME_CORNER_RADIUS,homeCornerRadiusDp)
+                    .putInt(KEY_HOME_BORDER_WIDTH,homeBorderWidthDp).putInt(KEY_HOME_BORDER_OPACITY,homeBorderOpacity).apply();
+                Tab selected=getSelectedTab();if(selected!=null&&isHomePageUrl(selected.url))renderHomePage(selected);
+                toast("Home page settings saved");
             }).show();
     }
 
