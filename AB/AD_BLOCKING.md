@@ -7,7 +7,7 @@
 - Subscriptions are stored locally, downloaded on a background executor, and refreshed when missing or older than seven days.
 - Users can add HTTP/HTTPS filter URLs, update, enable/disable, rename, and remove subscriptions.
 - Standard element-hiding selectors and CSS rules are applied to pages.
-- A per-site Website settings switch disables both subscription and manually marked ad blocking for that host.
+- First-party request context is tracked per WebView, so isolated tabs do not borrow another tab's current URL.\n- A per-site Website settings switch disables both subscription and manually marked ad blocking for that host.
 - The global subscription-filter switch does not disable manually marked rules.
 
 ## Reference comparison\n\nThe Via 7.7.0 APK bundles a separate `simple.txt` containing 3,144 active rules. A B does not redistribute that bundled asset; its first-run defaults are EasyList and EasyPrivacy, and its preset catalog reproduces the downloadable list choices observed in Via. The exact default-rule set is therefore not yet rule-for-rule identical. The reference's preset catalog did not expose a Persian-specific list; users can add other HTTP/HTTPS filter URLs manually.\n\n## Known limitations

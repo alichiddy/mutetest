@@ -31,6 +31,7 @@ public final class SubscriptionAdBlocker {
  private final File directory;
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final Object engineLock=new Object();
+ private final Map<WebView,String> mainDocumentUrls=Collections.synchronizedMap(new WeakHashMap<>());
  private final ArrayList<Subscription> subscriptions=new ArrayList<>();
  private volatile AdBlockClient client;
  private volatile boolean enabled=true;
@@ -149,7 +150,14 @@ public final class SubscriptionAdBlocker {
  }
  private WebResourceResponse shouldInterceptInternal(WebView view,WebResourceRequest request){
   if(!enabled||view==null||request==null||request.getUrl()==null)return null;
-  String page=view.getUrl();if(page==null||!isWebUrl(page))return null;
+  String page;
+  if(request.isForMainFrame()){
+   page=request.getUrl().toString();
+   mainDocumentUrls.put(view,page);
+  }else{
+   page=mainDocumentUrls.get(view);
+  }
+  if(page==null||!isWebUrl(page))return null;
   try{
    MatchResult result;synchronized(engineLock){if(client==null)return null;result=client.matches(request.getUrl().toString(),page,ResourceType.from(request));}
    if(result!=null&&result.shouldBlock)return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
@@ -172,7 +180,14 @@ public final class SubscriptionAdBlocker {
   }catch(Throwable e){Log.w(TAG,"Cosmetic filter injection failed",e);}
  }
  public static void setupWebView(WebView view){}
- public static void onPageStarted(WebView view,String url){}
+ public static void onPageStarted(WebView view,String url){
+  SubscriptionAdBlocker manager=instance;
+  if(manager!=null)manager.onPageStartedInternal(view,url);
+ }
+ private void onPageStartedInternal(WebView view,String url){
+  if(view==null)return;
+  if(isWebUrl(url))mainDocumentUrls.put(view,url);else mainDocumentUrls.remove(view);
+ }
  private static boolean isWebUrl(String u){String s=Uri.parse(u).getScheme();return "http".equalsIgnoreCase(s)||"https".equalsIgnoreCase(s);}
 
  public static final class Subscription {

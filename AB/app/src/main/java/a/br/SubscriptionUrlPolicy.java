@@ -18,8 +18,15 @@ public final class SubscriptionUrlPolicy {
   if(c==null||c.trim().isEmpty())return false;String v=c.trim();String h=v.substring(0,Math.min(512,v.length())).toLowerCase(Locale.ROOT);
   return !h.startsWith("<!doctype html")&&!h.startsWith("<html")&&!h.contains("<body")&&countRules(c)>0;
  }
+ public static String canonicalUrl(String value){
+  if(value==null)return "";
+  String url=value.trim();
+  if(url.equalsIgnoreCase("https://easylist.to/easylist/easylist.txt"))return "https://easylist-downloads.adblockplus.org/easylist.txt";
+  if(url.equalsIgnoreCase("https://easylist.to/easylist/easyprivacy.txt"))return "https://easylist-downloads.adblockplus.org/easyprivacy.txt";
+  return url;
+ }
  public static String idForUrl(String url){
-  try{byte[] d=MessageDigest.getInstance("SHA-256").digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();for(int i=0;i<8;i++)b.append(String.format(Locale.ROOT,"%02x",d[i]));return b.toString();}
+  try{byte[] d=MessageDigest.getInstance("SHA-256").digest(canonicalUrl(url).getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();for(int i=0;i<8;i++)b.append(String.format(Locale.ROOT,"%02x",d[i]));return b.toString();}
   catch(Exception e){throw new IllegalStateException(e);}
  }
 }
