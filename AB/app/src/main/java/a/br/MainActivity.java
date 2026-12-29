@@ -36,10 +36,9 @@ public class MainActivity extends Activity {
     private boolean standaloneMode;
     private boolean multiProfileSupported;
     private boolean toolbarBottom;
-    private boolean keepScreenOn;
-    private boolean autoScroll;
-    private boolean autoScrollReverse;
-    private float autoScrollSpeed=1.5f;
+    private LinearLayout readingControlsOverlay;
+    private TextView readingDragHandle, readingScreenButton, readingPlayButton, readingDirectionButton;
+    private android.widget.SeekBar readingSpeedBar;
     private int fullScreenMode=0;
     private boolean compactToolbar=false;
     private static final String KEY_FULLSCREEN_MODE="fullscreen_mode";
@@ -84,14 +83,28 @@ public class MainActivity extends Activity {
     private static final String KEY_TOGGLE_X="floating_toggle_x";
     private static final String KEY_TOGGLE_Y="floating_toggle_y";
     private static final String KEY_NAV_WIDTH="navigation_width_dp";
-    private android.os.Handler scrollHandler=new android.os.Handler();
+    private final android.os.Handler scrollHandler=new android.os.Handler();
     private final Runnable scrollTask=new Runnable(){@Override public void run(){
-        if(autoScroll&&web!=null){
-            float delta=autoScrollReverse?-autoScrollSpeed:autoScrollSpeed;
+        Tab t=getSelectedTab();
+        if(t!=null&&t.autoScrollEnabled&&!t.autoScrollTouchActive&&t.view!=null){
+            float delta=t.autoScrollReverse?-t.autoScrollSpeed:t.autoScrollSpeed;
             String js="(function(d){function find(e){while(e&&e!==document.body&&e!==document.documentElement){if(e.scrollHeight>e.clientHeight+1){var o=getComputedStyle(e).overflowY;if(o===\u0027auto\u0027||o===\u0027scroll\u0027)return e;}e=e.parentElement;}return null;}var e=find(document.elementFromPoint(innerWidth/2,innerHeight/2))||find(document.activeElement);if(e)e.scrollBy({top:d,left:0,behavior:\u0027auto\u0027});else{var r=document.scrollingElement||document.documentElement||document.body;if(r)r.scrollTop+=d;}})("+delta+");";
-            web.evaluateJavascript(js,null);scrollHandler.postDelayed(this,40);
+            t.view.evaluateJavascript(js,null);scrollHandler.postDelayed(this,40);
         }
     }};
+    private Tab getSelectedTab(){return tabs.isEmpty()||selectedTab<0||selectedTab>=tabs.size()?null:tabs.get(selectedTab);}
+    private void updateAutoScrollScheduler(){
+        scrollHandler.removeCallbacks(scrollTask);Tab t=getSelectedTab();
+        if(t!=null&&t.autoScrollEnabled&&!t.autoScrollTouchActive&&t.view!=null)scrollHandler.post(scrollTask);
+    }
+    private void onWebTouchForReadingControls(WebView view,android.view.MotionEvent event){
+        Tab t=findTab(view);if(t==null)return;
+        if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+            t.autoScrollTouchActive=true;if(t==getSelectedTab())scrollHandler.removeCallbacks(scrollTask);
+        }else if(event.getAction()==android.view.MotionEvent.ACTION_UP||event.getAction()==android.view.MotionEvent.ACTION_CANCEL){
+            t.autoScrollTouchActive=false;if(t==getSelectedTab())updateAutoScrollScheduler();
+        }
+    }
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     private static class Session {
         final Uri uri; final OutputStream out;
@@ -125,6 +138,9 @@ public class MainActivity extends Activity {
         String title = "New tab";
         int scrollY;
         boolean restoreScroll;
+        boolean readingControlsVisible, autoScrollEnabled, autoScrollReverse, keepScreenOn, autoScrollTouchActive;
+        float autoScrollSpeed=1.5f;
+        int readingControlsX=-1, readingControlsY=-1;
         Tab(WebView v) { view = v; }
     }
     private static class HistoryEntry {
@@ -255,6 +271,7 @@ public class MainActivity extends Activity {
         toggleParams.setMargins(0,0,dp(16),dp(16));
         tabHost.addView(controlsToggle,toggleParams);
         installMovableOverlay(controlsToggle,KEY_TOGGLE_X,KEY_TOGGLE_Y,()->showBrowserButtons(),false);
+        buildReadingControlsOverlay();
         floatingClock=new TextView(this);
         floatingClock.setTextSize(13);floatingClock.setTextColor(0xFFFFFFFF);
         floatingClock.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
@@ -288,44 +305,88 @@ public class MainActivity extends Activity {
     }
 
     private void showReadingOptions(){
-        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(20),dp(12),dp(20),dp(4));
-        TextView keep=new TextView(this);keep.setText(keepScreenOn?"Keep screen on: ON":"Keep screen on: OFF");
-        Button keepButton=btn(keep.getText().toString());
-        TextView speedLabel=new TextView(this);
-        android.widget.SeekBar speed=new android.widget.SeekBar(this);speed.setMax(100);
-        speed.setProgress(Math.max(0,Math.min(100,Math.round((autoScrollSpeed-0.5f)*10))));
-        Runnable label=()->speedLabel.setText(String.format(java.util.Locale.getDefault(),"Auto-scroll speed: %.1f px / tick",autoScrollSpeed));
-        label.run();
-        speed.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){autoScrollSpeed=0.5f+p/10f;label.run();if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}}
-            public void onStartTrackingTouch(android.widget.SeekBar b){}
-            public void onStopTrackingTouch(android.widget.SeekBar b){}
+        Tab t=getSelectedTab();if(t==null)return;
+        t.readingControlsVisible=!t.readingControlsVisible;applyReadingControlsForSelectedTab();persistState();
+    }
+    private void buildReadingControlsOverlay(){
+        readingControlsOverlay=new LinearLayout(this);readingControlsOverlay.setOrientation(LinearLayout.HORIZONTAL);
+        readingControlsOverlay.setGravity(android.view.Gravity.CENTER_VERTICAL);readingControlsOverlay.setPadding(dp(5),dp(3),dp(5),dp(3));
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xE620252B);bg.setCornerRadius(dp(13));bg.setStroke(dp(1),0x66FFFFFF);
+        readingControlsOverlay.setBackground(bg);readingControlsOverlay.setElevation(dp(12));
+        readingDragHandle=new TextView(this);readingDragHandle.setText("⠿");readingDragHandle.setTextSize(20);
+        readingDragHandle.setTextColor(0xFFFFFFFF);readingDragHandle.setGravity(android.view.Gravity.CENTER);
+        readingDragHandle.setContentDescription("Move reading controls");
+        readingControlsOverlay.addView(readingDragHandle,new LinearLayout.LayoutParams(dp(25),dp(42)));
+        readingScreenButton=readingControlButton();readingControlsOverlay.addView(readingScreenButton,new LinearLayout.LayoutParams(dp(78),dp(42)));
+        readingSpeedBar=new android.widget.SeekBar(this);readingSpeedBar.setMax(100);readingSpeedBar.setContentDescription("Auto-scroll speed");
+        readingControlsOverlay.addView(readingSpeedBar,new LinearLayout.LayoutParams(dp(104),dp(42)));
+        readingPlayButton=readingControlButton();readingControlsOverlay.addView(readingPlayButton,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        readingDirectionButton=readingControlButton();readingControlsOverlay.addView(readingDirectionButton,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        readingControlsOverlay.setVisibility(View.GONE);
+        android.widget.FrameLayout.LayoutParams lp=new android.widget.FrameLayout.LayoutParams(-2,dp(50),android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin=dp(16);tabHost.addView(readingControlsOverlay,lp);
+        readingScreenButton.setOnClickListener(v->{Tab t=getSelectedTab();if(t!=null){t.keepScreenOn=!t.keepScreenOn;applyKeepScreenOn();applyReadingControlsForSelectedTab();persistState();}});
+        readingPlayButton.setOnClickListener(v->{Tab t=getSelectedTab();if(t!=null){t.autoScrollEnabled=!t.autoScrollEnabled;t.autoScrollTouchActive=false;updateAutoScrollScheduler();applyReadingControlsForSelectedTab();persistState();}});
+        readingDirectionButton.setOnClickListener(v->{Tab t=getSelectedTab();if(t!=null){t.autoScrollReverse=!t.autoScrollReverse;applyReadingControlsForSelectedTab();persistState();}});
+        readingSpeedBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar bar,int progress,boolean fromUser){if(fromUser){Tab t=getSelectedTab();if(t!=null){t.autoScrollSpeed=0.5f+progress/10f;updateAutoScrollScheduler();}}}
+            public void onStartTrackingTouch(android.widget.SeekBar bar){}
+            public void onStopTrackingTouch(android.widget.SeekBar bar){persistState();}
         });
-        Button startPause=btn(autoScroll?"Pause scrolling":"Start scrolling");
-        Button stop=btn("Stop scrolling");
-        Button direction=btn(autoScrollReverse?"Direction: Up":"Direction: Down");
-        direction.setOnClickListener(v->{autoScrollReverse=!autoScrollReverse;direction.setText(autoScrollReverse?"Direction: Up":"Direction: Down");});
-        keepButton.setOnClickListener(v->{keepScreenOn=!keepScreenOn;applyKeepScreenOn();keepButton.setText(keepScreenOn?"Keep screen on: ON":"Keep screen on: OFF");});
-        startPause.setOnClickListener(v->{autoScroll=!autoScroll;if(autoScroll)scrollHandler.post(scrollTask);else scrollHandler.removeCallbacks(scrollTask);startPause.setText(autoScroll?"Pause scrolling":"Start scrolling");});
-        stop.setOnClickListener(v->{autoScroll=false;scrollHandler.removeCallbacks(scrollTask);startPause.setText("Start scrolling");});
-        panel.addView(keepButton);panel.addView(direction);panel.addView(speedLabel);panel.addView(speed);
-        android.widget.LinearLayout actions=new android.widget.LinearLayout(this);actions.setOrientation(0);
-        actions.addView(startPause,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
-        actions.addView(stop,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
-        panel.addView(actions);
-        new android.app.AlertDialog.Builder(this).setTitle("Reading controls").setView(panel).setNegativeButton("Close",null).show();
+        installReadingControlsDragHandle();
     }
-
-    private void showScrollSpeed() {
-        final android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(9);bar.setProgress(Math.max(0,Math.min(9,Math.round(autoScrollSpeed-1.5f))));
-        new android.app.AlertDialog.Builder(this).setTitle("Auto-scroll speed")
-            .setMessage("Ten steps: 1.5, 2.5, 3.5 … 10.5. 1.5 is the slowest.")
-            .setView(bar).setPositiveButton("Save",(d,w)->{autoScrollSpeed=1.5f+bar.getProgress();if(autoScroll){scrollHandler.removeCallbacks(scrollTask);scrollHandler.post(scrollTask);}})
-            .setNegativeButton("Cancel",null).show();
+    private TextView readingControlButton(){
+        TextView v=new TextView(this);v.setTextColor(0xFFFFFFFF);v.setTextSize(13);v.setGravity(android.view.Gravity.CENTER);
+        v.setPadding(dp(3),0,dp(3),0);v.setBackgroundColor(0x00000000);return v;
     }
-
+    private void installReadingControlsDragHandle(){
+        final int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        readingDragHandle.setOnTouchListener((view,event)->{
+            Tab t=getSelectedTab();if(t==null)return false;
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)readingControlsOverlay.getLayoutParams();FrameLayout parent=tabHost;
+            if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+                int[] pos=new int[2],parentPos=new int[2];readingControlsOverlay.getLocationOnScreen(pos);parent.getLocationOnScreen(parentPos);
+                dragStartLeft=pos[0]-parentPos[0];dragStartTop=pos[1]-parentPos[1];dragDownX=event.getRawX();dragDownY=event.getRawY();readingControlsDragging=false;return true;
+            }
+            if(event.getAction()==android.view.MotionEvent.ACTION_MOVE){
+                float dx=event.getRawX()-dragDownX,dy=event.getRawY()-dragDownY;
+                if(!readingControlsDragging&&(Math.abs(dx)>slop||Math.abs(dy)>slop))readingControlsDragging=true;
+                if(readingControlsDragging){lp.gravity=android.view.Gravity.TOP|android.view.Gravity.START;
+                    lp.leftMargin=Math.max(0,Math.min(parent.getWidth()-readingControlsOverlay.getWidth(),dragStartLeft+Math.round(dx)));
+                    lp.topMargin=Math.max(0,Math.min(parent.getHeight()-readingControlsOverlay.getHeight(),dragStartTop+Math.round(dy)));
+                    lp.rightMargin=0;lp.bottomMargin=0;readingControlsOverlay.setLayoutParams(lp);}
+                return true;
+            }
+            if(event.getAction()==android.view.MotionEvent.ACTION_UP||event.getAction()==android.view.MotionEvent.ACTION_CANCEL){
+                if(readingControlsDragging){int[] pos=new int[2],parentPos=new int[2];readingControlsOverlay.getLocationOnScreen(pos);parent.getLocationOnScreen(parentPos);
+                    float density=getResources().getDisplayMetrics().density;
+                    t.readingControlsX=Math.max(0,Math.round((pos[0]-parentPos[0])/density));
+                    t.readingControlsY=Math.max(0,Math.round((pos[1]-parentPos[1])/density));persistState();}
+                return true;
+            }
+            return true;
+        });
+    }
+    private float dragDownX,dragDownY;private int dragStartLeft,dragStartTop;private boolean readingControlsDragging;
+    private void applyReadingControlsForSelectedTab(){
+        if(readingControlsOverlay==null)return;Tab t=getSelectedTab();
+        if(t==null||!t.readingControlsVisible){readingControlsOverlay.setVisibility(View.GONE);return;}
+        readingControlsOverlay.setVisibility(View.VISIBLE);
+        readingScreenButton.setText(t.keepScreenOn?"Screen: On":"Screen: Off");
+        readingPlayButton.setText(t.autoScrollEnabled?"Ⅱ":"▶");
+        readingPlayButton.setContentDescription(t.autoScrollEnabled?"Pause auto-scroll":"Start auto-scroll");
+        readingDirectionButton.setText(t.autoScrollReverse?"↑":"↓");
+        readingDirectionButton.setContentDescription(t.autoScrollReverse?"Scroll up":"Scroll down");
+        readingSpeedBar.setProgress(Math.max(0,Math.min(100,Math.round((t.autoScrollSpeed-0.5f)*10))));
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)readingControlsOverlay.getLayoutParams();
+        if(t.readingControlsX>=0&&t.readingControlsY>=0){lp.gravity=android.view.Gravity.TOP|android.view.Gravity.START;
+            lp.leftMargin=dp(t.readingControlsX);lp.topMargin=dp(t.readingControlsY);lp.rightMargin=0;lp.bottomMargin=0;}
+        else{lp.gravity=android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL;lp.leftMargin=0;lp.topMargin=0;lp.rightMargin=0;lp.bottomMargin=dp(16);}
+        readingControlsOverlay.setLayoutParams(lp);readingControlsOverlay.bringToFront();
+    }
     private void applyKeepScreenOn(){
-        if(keepScreenOn)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Tab t=getSelectedTab();if(t!=null&&t.keepScreenOn)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
@@ -495,6 +556,12 @@ public class MainActivity extends Activity {
                 t.url=o.optString("url","https://www.google.com/");
                 t.title=o.optString("title","New tab");
                 t.scrollY=Math.max(0,o.optInt("scrollY",0));t.restoreScroll=t.scrollY>0;
+                t.readingControlsVisible=o.optBoolean("readingControlsVisible",false);
+                t.autoScrollEnabled=o.optBoolean("autoScrollEnabled",false);
+                t.autoScrollReverse=o.optBoolean("autoScrollReverse",false);
+                t.keepScreenOn=o.optBoolean("keepScreenOn",false);
+                t.autoScrollSpeed=Math.max(0.5f,Math.min(10.5f,(float)o.optDouble("autoScrollSpeed",1.5)));
+                t.readingControlsX=o.optInt("readingControlsX",-1);t.readingControlsY=o.optInt("readingControlsY",-1);
                 tabs.add(t);
             }
         } catch(Exception ignored) {}
@@ -523,7 +590,11 @@ public class MainActivity extends Activity {
                 if(t.view!=null){if(t.view.getUrl()!=null)t.url=t.view.getUrl();t.scrollY=Math.max(0,t.view.getScrollY());}
                 org.json.JSONObject o=new org.json.JSONObject();
                 o.put("id",t.id); o.put("local",t.local); o.put("sharedSession",t.sharedSession);
-                o.put("url",t.url); o.put("title",t.title);o.put("scrollY",t.scrollY); a.put(o);
+                o.put("url",t.url); o.put("title",t.title);o.put("scrollY",t.scrollY);
+                o.put("readingControlsVisible",t.readingControlsVisible);o.put("autoScrollEnabled",t.autoScrollEnabled);
+                o.put("autoScrollReverse",t.autoScrollReverse);o.put("keepScreenOn",t.keepScreenOn);
+                o.put("autoScrollSpeed",t.autoScrollSpeed);o.put("readingControlsX",t.readingControlsX);o.put("readingControlsY",t.readingControlsY);
+                a.put(o);
             }
             org.json.JSONArray h=new org.json.JSONArray();
             int from=Math.max(0,history.size()-MAX_HISTORY);
@@ -580,6 +651,7 @@ public class MainActivity extends Activity {
         tabHost.addView(v,new android.widget.FrameLayout.LayoutParams(-1,-1));
         if(controlsToggle!=null)controlsToggle.bringToFront();
         web=v; setupWeb();
+        v.setOnTouchListener((view,event)->{onWebTouchForReadingControls(v,event);return false;});
         v.setVisibility(View.GONE);
         if(tabs.indexOf(t)==selectedTab)v.setVisibility(View.VISIBLE);
     }
@@ -606,8 +678,8 @@ public class MainActivity extends Activity {
             address.setText(currentUrl!=null?currentUrl:selected.url);
         }
         refreshTabs();
-        VpnTabs.sync();
-        persistState();
+        applyReadingControlsForSelectedTab();applyKeepScreenOn();updateAutoScrollScheduler();
+        VpnTabs.sync();persistState();
     }
 
     private android.graphics.drawable.GradientDrawable tabCardBackground(int color,int strokeColor,int strokeWidth){
@@ -1747,8 +1819,8 @@ public class MainActivity extends Activity {
         else if(tabs.size()>1)closeTab(selectedTab);
         else super.onBackPressed();
     }
-    @Override protected void onResume(){super.onResume();VpnTabs.sync();}
-    @Override protected void onPause(){persistState();super.onPause();}
+    @Override protected void onResume(){super.onResume();VpnTabs.sync();updateAutoScrollScheduler();applyKeepScreenOn();applyReadingControlsForSelectedTab();}
+    @Override protected void onPause(){scrollHandler.removeCallbacks(scrollTask);persistState();super.onPause();}
     @Override protected void onStop(){persistState();super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){persistState();super.onSaveInstanceState(b);}
     @Override protected void onDestroy(){
