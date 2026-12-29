@@ -1731,3 +1731,5 @@ function watchVideos(){try{Array.prototype.forEach.call(document.querySelectorAl
         web=null;super.onDestroy();
     }
 }
+
+// Rebuild trigger: preserve the YouTube player-response diagnostic revision.
