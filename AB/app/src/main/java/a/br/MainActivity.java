@@ -621,7 +621,7 @@ public class MainActivity extends Activity {
      * Delegate mutual-TLS identity selection to Android's system KeyChain UI.
      * Private-key retrieval runs off the UI thread because it may block on IPC.
      */
-    private void chooseClientCertificate(android.webkit.ClientCertRequest request,String host){
+    private void chooseClientCertificate(WebView source,android.webkit.ClientCertRequest request,String host){
         if(request==null)return;
         if(isFinishing()||isDestroyed()){request.cancel();return;}
         try{
@@ -637,21 +637,21 @@ public class MainActivity extends Activity {
                         privateKey=android.security.KeyChain.getPrivateKey(getApplicationContext(),alias);
                         chain=android.security.KeyChain.getCertificateChain(getApplicationContext(),alias);
                     }catch(Throwable e){
-                        recordBrowserEvent(web,"CLIENT_CERT_KEYCHAIN_ERROR "+e.getClass().getSimpleName());
+                        recordBrowserEvent(source,"CLIENT_CERT_KEYCHAIN_ERROR "+e.getClass().getSimpleName());
                     }
                     final java.security.PrivateKey selectedKey=privateKey;
                     final java.security.cert.X509Certificate[] selectedChain=chain;
                     runOnUiThread(()->{
                         if(isFinishing()||isDestroyed()||selectedKey==null||selectedChain==null||selectedChain.length==0){
                             request.cancel();
-                            recordBrowserEvent(web,"CLIENT_CERT_CANCELLED "+host);
+                            recordBrowserEvent(source,"CLIENT_CERT_CANCELLED "+host);
                         }else{
                             try{
                                 request.proceed(selectedKey,selectedChain);
-                                recordBrowserEvent(web,"CLIENT_CERT_PROCEEDED "+host);
+                                recordBrowserEvent(source,"CLIENT_CERT_PROCEEDED "+host);
                             }catch(Throwable e){
                                 request.cancel();
-                                recordBrowserEvent(web,"CLIENT_CERT_PROCEED_ERROR "+e.getClass().getSimpleName());
+                                recordBrowserEvent(source,"CLIENT_CERT_PROCEED_ERROR "+e.getClass().getSimpleName());
                             }
                         }
                     });
@@ -659,13 +659,27 @@ public class MainActivity extends Activity {
             },request.getKeyTypes(),request.getPrincipals(),host,request.getPort(),null);
         }catch(Throwable e){
             request.cancel();
-            recordBrowserEvent(web,"CLIENT_CERT_CHOOSER_ERROR "+e.getClass().getSimpleName());
+            recordBrowserEvent(source,"CLIENT_CERT_CHOOSER_ERROR "+e.getClass().getSimpleName());
         }
     }
 
     private void showHttpAuthPrompt(WebView view,android.webkit.HttpAuthHandler handler,String host,String realm){
         if(handler==null)return;
         if(isFinishing()||isDestroyed()){handler.cancel();return;}
+        // Reuse credentials already stored in WebView's HTTP-auth database when
+        // Android says they remain valid for this host and realm.
+        if(handler.useHttpAuthUsernamePassword()&&view!=null&&host!=null){
+            try{
+                String[] saved=view.getHttpAuthUsernamePassword(host,realm);
+                if(saved!=null&&saved.length>=2){
+                    handler.proceed(saved[0],saved[1]);
+                    recordBrowserEvent(view,"HTTP_AUTH_REUSED_STORED_CREDENTIAL "+host);
+                    return;
+                }
+            }catch(Throwable e){
+                recordBrowserEvent(view,"HTTP_AUTH_STORED_CREDENTIAL_ERROR "+e.getClass().getSimpleName());
+            }
+        }
         EditText username=new EditText(this);
         username.setSingleLine(true);
         username.setHint("Username");
@@ -2401,7 +2415,7 @@ public class MainActivity extends Activity {
                 if(request==null)return;
                 String certHost=request.getHost();
                 recordBrowserEvent(v,"CLIENT_CERT_CHALLENGE "+certHost);
-                runOnUiThread(()->chooseClientCertificate(request,certHost));
+                runOnUiThread(()->chooseClientCertificate(v,request,certHost));
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent(v,"NAV_REQUEST "+uri);
