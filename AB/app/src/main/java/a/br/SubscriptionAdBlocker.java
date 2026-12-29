@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 
 /** App-wide native ABP filter engine and persistent subscription manager. */
 public final class SubscriptionAdBlocker {
- private static final String TAG="ABAdBlock",PREFS="ab_filter_subscriptions",KEY_LISTS="subscriptions",KEY_ENABLED="enabled";
+ private static final String TAG="ABAdBlock",PREFS="ab_filter_subscriptions",KEY_LISTS="subscriptions",KEY_ENABLED="enabled",KEY_INITIALIZED="initialized";
  private static final long UPDATE_AGE_MS=7L*24L*60L*60L*1000L;
  private static final int MAX_LIST_BYTES=20*1024*1024,MAX_TOTAL_BYTES=40*1024*1024;
  private static volatile SubscriptionAdBlocker instance;
@@ -42,10 +42,13 @@ public final class SubscriptionAdBlocker {
   app=c;prefs=app.getSharedPreferences(PREFS,Context.MODE_PRIVATE);directory=new File(app.getFilesDir(),"adblock/subscriptions");
   if(!directory.exists()&&!directory.mkdirs())throw new IllegalStateException("Cannot create filter directory");
   enabled=prefs.getBoolean(KEY_ENABLED,true);loadSubscriptions();
-  if(subscriptions.isEmpty()){
-   subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easylist.txt"),"EasyList","https://easylist.to/easylist/easylist.txt",true,0,0,""));
-   subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easyprivacy.txt"),"EasyPrivacy","https://easylist.to/easylist/easyprivacy.txt",true,0,0,""));
-   saveSubscriptions();
+  if(!prefs.getBoolean(KEY_INITIALIZED,false)){
+   if(subscriptions.isEmpty()){
+    subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easylist.txt"),"EasyList","https://easylist.to/easylist/easylist.txt",true,0,0,""));
+    subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist.to/easylist/easyprivacy.txt"),"EasyPrivacy","https://easylist.to/easylist/easyprivacy.txt",true,0,0,""));
+    saveSubscriptions();
+   }
+   prefs.edit().putBoolean(KEY_INITIALIZED,true).apply();
   }
   client=new AdBlockClient();
   worker.execute(()->{
@@ -109,7 +112,7 @@ public final class SubscriptionAdBlocker {
    conn=(HttpURLConnection)new URL(target.url).openConnection();conn.setInstanceFollowRedirects(true);conn.setConnectTimeout(18000);conn.setReadTimeout(25000);
    conn.setRequestProperty("User-Agent","A B Browser/1.7");conn.setRequestProperty("Accept-Encoding","identity");conn.setRequestProperty("Accept","text/plain,*/*");
    int status=conn.getResponseCode();if(status!=200)throw new IOException("HTTP "+status);
-   byte[] data=readLimited(conn.getInputStream(),MAX_LIST_BYTES);String text=new String(data,StandardCharsets.UTF_8);
+   byte[] data=readLimited(conn.getInputStream(),MAX_LIST_BYTES);String text=new String(data,StandardCharsets.UTF_8);\n   if(text.startsWith("\\uFEFF")){text=text.substring(1);data=text.getBytes(StandardCharsets.UTF_8);}
    if(!SubscriptionUrlPolicy.isValidFilterText(text))throw new IOException("Response is not a valid filter list");
    File tmp=new File(directory,id+".tmp");try(FileOutputStream out=new FileOutputStream(tmp)){out.write(data);out.getFD().sync();}
    File dest=fileFor(id);if(dest.exists()&&!dest.delete())throw new IOException("Cannot replace previous filter file");
@@ -118,7 +121,7 @@ public final class SubscriptionAdBlocker {
    updateRecord(id,s->new Subscription(s.id,s.name,s.url,s.enabled,now,count,""));
   }catch(Exception e){
    String msg=e.getClass().getSimpleName()+(e.getMessage()==null?"":": "+e.getMessage());
-   updateRecord(id,s->new Subscription(s.id,s.name,s.url,s.enabled,s.updatedAt,s.ruleCount,msg));Log.w(TAG,"Filter download failed for "+target.url,e);
+   updateRecord(id,s->new Subscription(s.id,s.name,s.url,s.enabled,s.updatedAt,s.ruleCount,msg));Log.w(TAG,"Filter download failed for subscription "+id,e);
   }finally{if(conn!=null)conn.disconnect();}
  }
  private static byte[] readLimited(InputStream in,int max)throws Exception{
