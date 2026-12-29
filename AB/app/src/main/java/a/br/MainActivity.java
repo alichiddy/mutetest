@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
         floatingClock.setBackground(new android.graphics.drawable.GradientDrawable(){ {setColor(0xCC202124);setCornerRadius(dp(18));setStroke(dp(1),0x66FFFFFF);} });
         floatingClock.setElevation(dp(8));
         android.widget.FrameLayout.LayoutParams clockParams=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL);
-        clockParams.setMargins(0,dp(80),dp(12),0);
+        clockParams.setMargins(0,dp(80),0,0);
         tabHost.addView(floatingClock,clockParams);
         installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,()->toggleClockSeconds(),true);
         floatingClock.setVisibility(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)?View.VISIBLE:View.GONE);
