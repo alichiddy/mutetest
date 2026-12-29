@@ -994,13 +994,13 @@ public class MainActivity extends Activity {
 
     private void showVpnHelperInfo() {
         boolean installed=VpnTabs.helperInstalled(this);
-        String message="A B uses one WebView proxy shared by every tab. Helper routing is best-effort domain routing, not strict per-tab isolation. Android does not expose complete per-tab attribution for every background and service-worker request; a domain used by a Helper-routed tab may also be used by another tab without being recognized. Avoid mixing routes for the same site when strict separation matters.\\n\\n"+
-            "• Known domains used by Helper tabs may be routed through A B Helper.\\n"+
-            "• A domain observed in a regular tab stays on the default network route.\\n"+
-            "• Unknown domains stay on the default route until learned.\\n"+
-            "• Unobserved background/service-worker traffic cannot be guaranteed to follow the tab's route setting.\\n\\n"+
-            "To use Helper routing, install A B Helper and open it once. If your network app has per-app routing, set A B Helper (a.br.helper) to bypass that app's tunnel so Helper can provide its direct connection to A B. Route A B (a.br) as you prefer.\\n\\n"+
-            (installed?"A B Helper is installed. Check its per-app routing in your network app if Helper routing is inactive.":"A B Helper is not installed yet.");
+        String message="A B uses one WebView proxy shared by every tab. Helper routing is best-effort domain routing, not strict per-tab isolation. Android cannot identify every background and service-worker request by tab, so shared domains may stay on the direct connection. Avoid mixing the same site between Helper and regular tabs when strict separation matters.\\n\\n"+
+            "• Known domains used by Helper tabs may be routed through A B Helper's tunnel.\\n"+
+            "• Domains also used by regular tabs stay on A B's direct connection.\\n"+
+            "• Unknown domains use A B's direct connection until learned.\\n"+
+            "• Some background/service-worker traffic cannot be guaranteed to follow a tab's route setting.\\n\\n"+
+            "To use Helper routing, install A B Helper and open it once. In your network app's per-app routing settings, exclude A B Browser (a.br) from the tunnel and keep A B Helper (a.br.helper) included. Then turn Helper ON for the tabs that should use the tunneled connection. Regular tabs use A B's direct connection.\\n\\n"+
+            (installed?"A B Helper is installed. Confirm it is included in your network app's tunnel settings and A B Browser is excluded.":"A B Helper is not installed yet.");
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("A B Helper routing")
             .setMessage(message)
