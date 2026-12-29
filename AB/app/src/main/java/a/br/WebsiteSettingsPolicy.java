@@ -23,6 +23,7 @@ public final class WebsiteSettingsPolicy {
         DESKTOP_SITE,
         TEXT_ZOOM,
         USER_AGENT,
+        DESKTOP_USER_AGENT,
         GO_BACK_WITHOUT_RELOADING,
         POPUPS,
         PAGE_REDIRECTION
