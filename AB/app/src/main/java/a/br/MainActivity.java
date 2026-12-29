@@ -3568,19 +3568,34 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void refreshTextZoomForTabs(){
+        for(Tab t:tabs){
+            if(t.view==null)continue;
+            String url=t.view.getUrl();
+            if(url!=null)applyWebsiteSettings(t.view,url);
+            else t.view.getSettings().setTextZoom(textZoom);
+        }
+    }
+
     private void showTextZoom(){
+        final int originalTextZoom=textZoom;
         android.widget.LinearLayout box=new android.widget.LinearLayout(this);box.setOrientation(1);box.setPadding(dp(20),dp(10),dp(20),0);
         TextView value=new TextView(this);value.setText("Page text size: "+textZoom+"%");
         android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(150);bar.setProgress(Math.max(0,Math.min(150,textZoom-50)));
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){textZoom=50+p;value.setText("Page text size: "+textZoom+"%");for(Tab t:tabs)if(t.view!=null)t.view.getSettings().setTextZoom(textZoom);}
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean from){textZoom=50+p;value.setText("Page text size: "+textZoom+"%");refreshTextZoomForTabs();}
             public void onStartTrackingTouch(android.widget.SeekBar b){}
             public void onStopTrackingTouch(android.widget.SeekBar b){}
         });
         box.addView(value);box.addView(bar);
         new android.app.AlertDialog.Builder(this).setTitle("Text size").setView(box)
-            .setPositiveButton("Save",(d,w)->getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_TEXT_ZOOM,textZoom).apply())
-            .setNegativeButton("Cancel",null).show();
+            .setPositiveButton("Save",(d,w)->{
+                getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_TEXT_ZOOM,textZoom).apply();
+                refreshTextZoomForTabs();
+            })
+            .setNegativeButton("Cancel",(d,w)->{textZoom=originalTextZoom;refreshTextZoomForTabs();})
+            .setOnCancelListener(d->{textZoom=originalTextZoom;refreshTextZoomForTabs();})
+            .show();
     }
 
     private void translateCurrentPage(){
