@@ -505,6 +505,7 @@ public class MainActivity extends Activity {
             String mobile=defaultWebViewUserAgent==null?WebSettings.getDefaultUserAgent(this):defaultWebViewUserAgent;
             settings.setUserAgentString(mobile.replace("Mobile ","").replace("Android ","X11; Linux x86_64 "));
         }
+        if(desktopSite)applyDesktopUserAgentMetadata(settings,settings.getUserAgentString());
         settings.setUseWideViewPort(desktopSite);
         settings.setLoadWithOverviewMode(desktopSite);
         try{
@@ -513,6 +514,25 @@ public class MainActivity extends Activity {
         }catch(Exception ignored){settings.setTextZoom(textZoom);}
         CookieManager cookies=cookieManagerFor(findTab(view));
         cookies.setAcceptThirdPartyCookies(view,Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES,"true")));
+    }
+
+    private void applyDesktopUserAgentMetadata(WebSettings settings,String userAgent){
+        if(settings==null||defaultUserAgentMetadata==null||
+                !WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA))return;
+        try{
+            androidx.webkit.UserAgentMetadata metadata=new androidx.webkit.UserAgentMetadata.Builder(defaultUserAgentMetadata)
+                .setMobile(false)
+                .setPlatform(WebsiteSettingsPolicy.desktopPlatformForUserAgent(userAgent))
+                .setPlatformVersion("")
+                .setModel("")
+                .setArchitecture(WebsiteSettingsPolicy.desktopArchitectureForUserAgent(userAgent))
+                .setBitness(WebsiteSettingsPolicy.desktopBitnessForUserAgent(userAgent))
+                .setWow64(false)
+                .build();
+            androidx.webkit.WebSettingsCompat.setUserAgentMetadata(settings,metadata);
+        }catch(Throwable e){
+            recordBrowserEvent("DESKTOP_UA_METADATA_APPLY_FAILED "+e.getClass().getSimpleName()+": "+e.getMessage());
+        }
     }
 
     private void showWebsiteSettings(){

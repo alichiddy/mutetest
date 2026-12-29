@@ -76,6 +76,22 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("block", policy.resolve("example.com", WebsiteSettingsPolicy.Key.MICROPHONE, "ask"));
     }
 
+    @Test public void desktopUserAgentMetadataPlatformIsDerivedFromUserAgent() {
+        assertEquals("Windows", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"));
+        assertEquals("macOS", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"));
+        assertEquals("Chrome OS", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)"));
+        assertEquals("Linux", WebsiteSettingsPolicy.desktopPlatformForUserAgent("Mozilla/5.0 (X11; Linux x86_64)"));
+    }
+
+    @Test public void desktopUserAgentArchitectureAndBitnessAreDerivedSafely() {
+        assertEquals("x86", WebsiteSettingsPolicy.desktopArchitectureForUserAgent("X11; Linux x86_64"));
+        assertEquals(64, WebsiteSettingsPolicy.desktopBitnessForUserAgent("X11; Linux x86_64"));
+        assertEquals("arm", WebsiteSettingsPolicy.desktopArchitectureForUserAgent("Linux; Android 14; arm64"));
+        assertEquals(64, WebsiteSettingsPolicy.desktopBitnessForUserAgent("Linux; Android 14; arm64"));
+        assertEquals("", WebsiteSettingsPolicy.desktopArchitectureForUserAgent("Custom desktop UA"));
+        assertEquals(0, WebsiteSettingsPolicy.desktopBitnessForUserAgent("Custom desktop UA"));
+    }
+
     @Test public void unknownValuesUseCallerFallback() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         assertEquals("fallback", policy.resolve("example.com", WebsiteSettingsPolicy.Key.POPUPS, "fallback"));

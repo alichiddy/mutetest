@@ -34,6 +34,36 @@ public final class WebsiteSettingsPolicy {
         LOCATION
     }
 
+    /** Derives desktop UA Client Hints platform from the active desktop user-agent string. */
+    public static String desktopPlatformForUserAgent(String userAgent) {
+        String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
+        if (ua.contains("windows")) return "Windows";
+        if (ua.contains("macintosh") || ua.contains("mac os")) return "macOS";
+        if (ua.contains("cros")) return "Chrome OS";
+        if (ua.contains("android")) return "Android";
+        return "Linux";
+    }
+
+    /** Returns the architecture token expected by UA Client Hints, or empty when unknown. */
+    public static String desktopArchitectureForUserAgent(String userAgent) {
+        String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
+        if (ua.contains("arm64") || ua.contains("aarch64") || ua.contains("armv8")) return "arm";
+        if (ua.contains("x86_64") || ua.contains("x64") || ua.contains("win64")
+                || ua.contains("i686") || ua.contains("i386")) return "x86";
+        if (ua.contains("arm")) return "arm";
+        return "";
+    }
+
+    /** Returns 32, 64, or zero when the desktop UA does not disclose its bitness. */
+    public static int desktopBitnessForUserAgent(String userAgent) {
+        String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
+        if (ua.contains("arm64") || ua.contains("aarch64") || ua.contains("armv8")
+                || ua.contains("x86_64") || ua.contains("x64") || ua.contains("win64")) return 64;
+        if (ua.contains("armv7") || ua.contains("i686") || ua.contains("i386")
+                || ua.contains("x86")) return 32;
+        return 0;
+    }
+
     private final EnumMap<Key, String> defaults = new EnumMap<>(Key.class);
     private final Map<String, EnumMap<Key, String>> sites = new LinkedHashMap<>();
 
