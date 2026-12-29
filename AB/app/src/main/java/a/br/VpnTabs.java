@@ -106,7 +106,7 @@ final class VpnTabs {
         }
     }
 
-    static boolean isRoutingActive() { return applied && helperPort > 0 && helperVpn == 0; }
+    static boolean isRoutingActive() { return applied && helperPort > 0 && helperVpn == 1; }
     static boolean isVpnActive() { return app != null && vpnActive(); }
 
     static boolean helperInstalled(Context context) {
@@ -182,12 +182,6 @@ final class VpnTabs {
             clearProxy();
             return;
         }
-        if (!vpnActive()) {
-            setStatus("No active network tunnel was detected. Helper and regular tabs currently use the default network.");
-            releaseHelper();
-            clearProxy();
-            return;
-        }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
             setStatus("This Android System WebView does not support safe Helper routing. Traffic remains on the default network route.");
@@ -216,7 +210,7 @@ final class VpnTabs {
             clearProxy();
             return;
         }
-        if (helperPort > 0 && helperVpn == 0) {
+        if (helperPort > 0 && helperVpn == 1) {
             if (!asking && SystemClock.elapsedRealtime() - lastHelperAskAt > 30000L) askHelper();
             applyPlan(lastPlan);
             return;
@@ -256,7 +250,7 @@ final class VpnTabs {
     private static void ensureHelper() {
         if (connection != null) {
             if (helper != null && !asking) askHelper();
-            else setStatus("Starting A B Helper. Routing will remain on the default network until the Helper connection is verified.");
+            else setStatus("Starting A B Helper. Helper routing stays off until its tunnel connection is verified.");
             return;
         }
         connection = new ServiceConnection() {
@@ -296,7 +290,11 @@ final class VpnTabs {
     private static void askHelper() {
         if (helper == null || asking) return;
         long now = SystemClock.elapsedRealtime();
-        if (lastHelperAskAt != 0 && now - lastHelperAskAt < 15000L) return;
+        if (lastHelperAskAt != 0 && now - lastHelperAskAt < 15000L) {
+            UI.removeCallbacks(syncTask);
+            UI.postDelayed(syncTask,16000L-(now-lastHelperAskAt));
+            return;
+        }
         lastHelperAskAt = now;
         asking = true;
         if (replies == null) {
@@ -309,10 +307,12 @@ final class VpnTabs {
                 int version = b == null ? 0 : b.getInt("ver", 0);
                 if (helperPort <= 0 || version != HELPER_VERSION) {
                     helperFailed("A B Helper did not start correctly. Traffic remains on the default network route.");
-                } else if (helperVpn != 0) {
+                } else if (helperVpn != 1) {
                     helperPort = 0;
                     clearProxy();
-                    setStatus("A B Helper is still routed through your network app. Set A B Helper (a.br.helper) to bypass that app's tunnel; no traffic has been rerouted yet.");
+                    setStatus("A B Helper is not inside your network app's tunnel. Keep A B Helper (a.br.helper) included, and set A B Browser (a.br) to bypass that tunnel. Helper routing is not active yet.");
+                    UI.removeCallbacks(syncTask);
+                    UI.postDelayed(syncTask,16000L);
                 } else {
                     sync();
                 }
@@ -336,7 +336,7 @@ final class VpnTabs {
     }
 
     private static void applyPlan(VpnHostPolicy.Plan plan) {
-        if (helperPort <= 0 || helperVpn != 0 || plan == null || !plan.needsProxy()) {
+        if (helperPort <= 0 || helperVpn != 1 || plan == null || !plan.needsProxy()) {
             clearProxy();
             return;
         }
@@ -382,9 +382,9 @@ final class VpnTabs {
     private static String statusFor(VpnHostPolicy.Plan plan) {
         if (!plan.conflicts.isEmpty()) {
             return "Helper routing active for known unique domains. " + plan.conflicts.size() +
-                " shared/default-route domain(s) stay on the default route.";
+                " shared/default-route domain(s) stay direct.";
         }
-        return "Best-effort Helper routing active for known domains. This is not strict per-tab isolation; unknown domains stay on the default route.";
+        return "Best-effort Helper routing active for known domains. This is not strict per-tab isolation; unknown domains use A B's direct connection until learned.";
     }
 
     private static void clearProxy() {
