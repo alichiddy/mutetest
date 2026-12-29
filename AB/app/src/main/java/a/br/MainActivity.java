@@ -1961,9 +1961,9 @@ public class MainActivity extends Activity {
                 if(isBlockedResource(uri.toString())){recordBrowserEvent(v,"AD_BLOCKED "+uri);toast("Blocked by your ad filter");return true;}
                 if("abhome".equalsIgnoreCase(scheme)){handleHomePageAction(uri);return true;}
                 if("file".equalsIgnoreCase(scheme)){
-                    String savedDir=new java.io.File(getFilesDir(),"saved_pages").getAbsolutePath();
+                    String savedDir=new java.io.File(getFilesDir(),"saved_pages").getAbsolutePath()+java.io.File.separator;
                     String filePath=uri.getPath();
-                    return filePath==null||!filePath.startsWith(savedDir);
+                    return filePath==null||!filePath.startsWith(savedDir)||!new java.io.File(filePath).isFile();
                 }
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
                     applyUserAgentForUrl(v,uri.toString());
