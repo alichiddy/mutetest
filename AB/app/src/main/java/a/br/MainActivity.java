@@ -1853,7 +1853,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->requestWebLocationPermission(origin,callback));
             }
             @Override public void onGeolocationPermissionsHidePrompt(){
-                if(pendingGeoCallback!=null){pendingGeoCallback.invoke(pendingGeoOrigin,false,false);pendingGeoCallback=null;pendingGeoOrigin=null;}
+                if(pendingGeoCallback!=null)completePendingWebLocation(false);
             }
             @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean userGesture,android.os.Message resultMsg){
                 if(!userGesture||standaloneMode)return false;
@@ -2189,7 +2189,7 @@ public class MainActivity extends Activity {
             "\n\nAllowing this connection can expose passwords, messages and other data to interception. Only continue if you trust this site.";
         java.util.ArrayList<String> choices=new java.util.ArrayList<>();
         choices.add("Allow once");
-        if(fingerprint!=null&&tab!=null){choices.add("Always allow in this tab");choices.add("Always allow in all tabs");}
+        if(fingerprint!=null&&tab!=null&&sslHost!=null&&!sslHost.isEmpty()){choices.add("Always allow in this tab");choices.add("Always allow in all tabs");}
         choices.add("Cancel");
         String[] items=choices.toArray(new String[0]);
         new android.app.AlertDialog.Builder(this).setTitle("SSL certificate warning")
