@@ -2044,10 +2044,15 @@ public class MainActivity extends Activity {
                 if(text.isEmpty())text=word;
                 if(text.isEmpty())return;
                 String copyValue=text;
-                String[] actions={"Select text","Copy text"};
-                new android.app.AlertDialog.Builder(this).setTitle("Text").setItems(actions,(d,which)->{
-                    if(which==0)showSelectableTextDialog(copyValue);
-                    else copyToClipboard("Page text",copyValue,"Text copied");
+                java.util.ArrayList<String> ids=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+                addContextOption(ids,labels,"text_select","Select text");
+                addContextOption(ids,labels,"text_copy","Copy text");
+                ids.add("customize");labels.add("Customize context menu");
+                new android.app.AlertDialog.Builder(this).setTitle("Text").setItems(labels.toArray(new String[0]),(d,which)->{
+                    String action=ids.get(which);
+                    if("customize".equals(action))showContextMenuSettings();
+                    else if("text_select".equals(action))showSelectableTextDialog(copyValue);
+                    else if("text_copy".equals(action))copyToClipboard("Page text",copyValue,"Text copied");
                 }).setNegativeButton("Cancel",null).show();
             }catch(Exception ignored){}
         });
