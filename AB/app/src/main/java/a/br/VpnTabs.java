@@ -147,15 +147,15 @@ final class VpnTabs {
 
     static boolean hasConflict(String tabId, Snapshot snapshot) {
         if (tabId == null || snapshot == null) return false;
-        Set<String> vpnHosts = new HashSet<>(VpnHostPolicy.VPN_SEEDS);
+        Set<String> directHosts = new HashSet<>();
         synchronized (HOSTS) {
             for (Map.Entry<String, LinkedHashSet<String>> e : HOSTS.entrySet()) {
-                if (!snapshot.localIds.contains(e.getKey())) vpnHosts.addAll(e.getValue());
+                if (!snapshot.localIds.contains(e.getKey())) directHosts.addAll(e.getValue());
             }
             Set<String> mine = HOSTS.get(tabId);
             if (mine != null) {
                 for (String host : mine) {
-                    for (String p : vpnHosts) {
+                    for (String p : directHosts) {
                         if (p.startsWith("*.")) {
                             String suffix = p.substring(1);
                             if (host.endsWith(suffix) && host.length() > suffix.length()) return true;
