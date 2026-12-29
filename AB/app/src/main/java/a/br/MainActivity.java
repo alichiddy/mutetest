@@ -1991,9 +1991,9 @@ public class MainActivity extends Activity {
                         try{
                             WebViewCompat.addDocumentStartJavaScript(web,youtubeMediaDiagnosticScript(),
                                 new java.util.HashSet<>(java.util.Arrays.asList("https://youtube.com","https://*.youtube.com","https://*.youtube-nocookie.com")));
-                            recordBrowserEvent(v,"YOUTUBE_DOC_START_DIAGNOSTICS enabled");
-                        }catch(Throwable e){recordBrowserEvent(v,"YOUTUBE_DOC_START_DIAGNOSTICS failed "+e.getClass().getSimpleName()+": "+e.getMessage());}
-                    }else recordBrowserEvent(v,"YOUTUBE_DOC_START_DIAGNOSTICS unsupported");
+                            recordBrowserEvent(ownerWeb,"YOUTUBE_DOC_START_DIAGNOSTICS enabled");
+                        }catch(Throwable e){recordBrowserEvent(ownerWeb,"YOUTUBE_DOC_START_DIAGNOSTICS failed "+e.getClass().getSimpleName()+": "+e.getMessage());}
+                    }else recordBrowserEvent(ownerWeb,"YOUTUBE_DOC_START_DIAGNOSTICS unsupported");
         }
     }
 
