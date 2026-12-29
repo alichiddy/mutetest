@@ -66,6 +66,10 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private FrameLayout fullscreenContainer;
     private TextView floatingClock;
+    private LinearLayout passwordSuggestionsBar, passwordSuggestionsRow;
+    private WebView passwordSuggestionWeb;
+    private String passwordSuggestionOrigin;
+    private org.json.JSONArray passwordSuggestionEntries=new org.json.JSONArray();
     private Button goButton;
     private boolean keyboardVisible;
     private String defaultWebViewUserAgent;
@@ -82,6 +86,7 @@ public class MainActivity extends Activity {
     private static final String KEY_TEXT_ZOOM="text_zoom_percent";
     private static final String KEY_CLOCK_VISIBLE="floating_clock_visible";
     private static final String KEY_CLOCK_SHOW_SECONDS="floating_clock_show_seconds";
+    private static final String KEY_CLOCK_24_HOUR="floating_clock_24_hour";
     private static final String KEY_LOCAL_TAB_COLOR="local_tab_color";
     private int localTabColor=0xFFB7E3FF;
     private static final String KEY_CLOCK_X="floating_clock_x";
@@ -368,6 +373,7 @@ public class MainActivity extends Activity {
         clockParams.setMargins(0,dp(80),0,0);
         tabHost.addView(floatingClock,clockParams);
         installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,()->toggleClockSeconds(),true);
+        initPasswordSuggestionsBar();
         floatingClock.setVisibility(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)?View.VISIBLE:View.GONE);
         updateFloatingClock();
         clockHandler.post(clockTick);
@@ -820,6 +826,7 @@ public class MainActivity extends Activity {
     private void setKeyboardVisible(boolean visible){
         if(keyboardVisible==visible)return;
         keyboardVisible=visible;
+        updatePasswordSuggestionsVisibility();
         applyFullScreenMode();
     }
 
@@ -989,6 +996,7 @@ public class MainActivity extends Activity {
         tabHost.addView(v,new android.widget.FrameLayout.LayoutParams(-1,-1));
         if(progressContainer!=null)progressContainer.bringToFront();
         if(controlsToggle!=null)controlsToggle.bringToFront();
+        if(passwordSuggestionsBar!=null)passwordSuggestionsBar.bringToFront();
         web=v; setupWeb();
         v.setOnTouchListener((view,event)->{onWebTouchForReadingControls(v,event);return false;});
         v.setVisibility(View.GONE);
@@ -2944,9 +2952,20 @@ public class MainActivity extends Activity {
 
     private void updateFloatingClock(){
         if(floatingClock==null)return;
-        boolean showSeconds=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_SHOW_SECONDS,true);
-        String time=new java.text.SimpleDateFormat(showSeconds?"HH:mm:ss":"HH:mm",java.util.Locale.getDefault()).format(new java.util.Date());
+        android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+        boolean showSeconds=prefs.getBoolean(KEY_CLOCK_SHOW_SECONDS,true);
+        boolean twentyFourHour=prefs.getBoolean(KEY_CLOCK_24_HOUR,true);
+        String pattern=(twentyFourHour?"HH":"hh")+":mm"+(showSeconds?":ss":"")+(twentyFourHour?"":" a");
+        String time=new java.text.SimpleDateFormat(pattern,java.util.Locale.getDefault()).format(new java.util.Date());
         floatingClock.setText(time);
+    }
+
+    private void toggleClockFormat(){
+        android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+        boolean twentyFour=prefs.getBoolean(KEY_CLOCK_24_HOUR,true);
+        prefs.edit().putBoolean(KEY_CLOCK_24_HOUR,!twentyFour).apply();
+        updateFloatingClock();
+        toast(!twentyFour?"Floating clock: 24-hour format":"Floating clock: 12-hour format");
     }
 
     private void toggleClockSeconds(){
@@ -3276,8 +3295,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu"};
-        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷"};
+        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock format 12/24h","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu"};
+        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","◷","▶","≡","≡","Aa","文","⊘","☷"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showSavedPages(),()->saveCurrentPageOffline(),()->showBookmarks(),()->addBookmark(),
             ()->shareCurrentPage(),()->showPageSource(),()->showReaderMode(),()->showReadAloudForCurrentPage(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
@@ -3286,7 +3305,7 @@ public class MainActivity extends Activity {
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
-            ()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),
+            ()->toggleClockFormat(),()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),
             ()->showTextZoom(),()->translateCurrentPage(),()->showBlockedResourcesManager(),()->showContextMenuSettings()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
@@ -3457,16 +3476,28 @@ public class MainActivity extends Activity {
         "document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a'):null;"+
         "if(a&&a.href&&a.href.indexOf('blob:')===0){e.preventDefault();e.stopImmediatePropagation();save(a);}},true);})();";
         js += "(function(){if(window.__abPasswordHook)return;window.__abPasswordHook=true;"+
-            "function send(o){if(window.ABBridge)window.ABBridge.postMessage(JSON.stringify(o));}"+
-            "function fields(f){if(!f||!f.querySelector)return null;var p=f.querySelector('input[type=password]');if(!p)return null;"+
-            "var u=f.querySelector('input[autocomplete=username]');if(!u){var a=f.querySelectorAll('input');for(var i=0;i<a.length;i++){var x=a[i],t=(x.type||'').toLowerCase();if(x!==p&&!x.disabled&&(t==='text'||t==='email'||t==='tel')&&x.offsetParent!==null){u=x;break;}}}return {u:u,p:p};}"+
-            "document.addEventListener('focusin',function(e){var p=e.target;if(!p||String(p.type).toLowerCase()!=='password'||location.protocol!=='https:'||window.top!==window)return;"+
-            "var f=p.form||p.closest('form'),x=fields(f);if(!x||p.__abAsked)return;p.__abAsked=true;window.__abPendingPasswordFields=x;send({type:'password_get'});},true);"+
-            "document.addEventListener('submit',function(e){var f=e.target,x=fields(f);if(!x||location.protocol!=='https:'||window.top!==window)return;"+
-            "var p=x.p.value||'',u=x.u?x.u.value:'';if(p)send({type:'password_save',username:u,password:p});},true);"+
-            "if(window.ABBridge)window.ABBridge.onmessage=function(e){try{var d=JSON.parse(e.data||'{}'),x=window.__abPendingPasswordFields;if(d.type!=='password_fill'||!x)return;"+
-            "if(x.u&&!x.u.value){x.u.value=d.username||'';x.u.dispatchEvent(new Event('input',{bubbles:true}));x.u.dispatchEvent(new Event('change',{bubbles:true}));}"+
-            "if(x.p&&!x.p.value){x.p.value=d.password||'';x.p.dispatchEvent(new Event('input',{bubbles:true}));x.p.dispatchEvent(new Event('change',{bubbles:true}));}window.__abPendingPasswordFields=null;}catch(ignore){}};})();";
+            "var active=null,lastUpdate=0;"+
+            "function send(o){try{if(window.ABBridge)window.ABBridge.postMessage(JSON.stringify(o));}catch(ignore){}}"+
+            "function visible(e){return !!(e&&!e.disabled&&!e.hidden&&e.getClientRects().length&&(!e.getAttribute('aria-hidden')||e.getAttribute('aria-hidden')!=='true'));}"+
+            "function findPassword(target){if(!target)return null;if(target.matches&&target.matches('input[type=password]')&&visible(target))return target;"+
+            "var f=target.form||(target.closest&&target.closest('form'));if(f){var a=f.querySelectorAll('input[type=password]');for(var i=0;i<a.length;i++)if(visible(a[i]))return a[i];}"+
+            "var e=target;for(var n=0;e&&n<6;n++,e=e.parentElement){if(!e.querySelectorAll)continue;var a=e.querySelectorAll('input[type=password]');for(var j=0;j<a.length;j++)if(visible(a[j]))return a[j];}return null;}"+
+            "function findForm(target,p){var f=p&&(p.form||(p.closest&&p.closest('form')));if(f)return f;var e=target;for(var n=0;e&&n<6;n++,e=e.parentElement)if(e.contains&&e.contains(p))return e;return p&&p.parentElement;}"+
+            "function fields(target){var p=findPassword(target);if(!p)return null;var f=findForm(target,p),all=f&&f.querySelectorAll?f.querySelectorAll('input'):[],u=null;"+
+            "for(var i=0;i<all.length;i++){var x=all[i];if(x!==p&&visible(x)&&String(x.autocomplete||'').toLowerCase().indexOf('username')>=0){u=x;break;}}"+
+            "if(!u){var pi=-1;for(var i=0;i<all.length;i++)if(all[i]===p){pi=i;break;}for(var i=0;i<all.length;i++){var x=all[i],t=String(x.type||'').toLowerCase();if(x!==p&&visible(x)&&(t==='text'||t==='email'||t==='number'||t==='tel')){if(pi<0||i<pi){u=x;}if(u&&i<pi)break;}}}"+
+            "if(!u&&target!==p&&target.matches&&target.matches('input')&&visible(target))u=target;return {form:f,u:u,p:p};}"+
+            "function setValue(e,value){if(!e)return;var proto=Object.getPrototypeOf(e),desc=proto&&Object.getOwnPropertyDescriptor(proto,'value');if(desc&&desc.set)desc.set.call(e,value);else e.value=value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}"+
+            "function focusField(target){if(location.protocol!=='https:'||window.top!==window)return;var x=fields(target);if(!x)return;active=x;send({type:'password_focus'});}"+
+            "function capture(target){if(location.protocol!=='https:'||window.top!==window||Date.now()-lastUpdate<700)return;var x=fields(target)||active;if(!x||!x.p)return;var p=x.p.value||'',u=x.u?x.u.value:'';if(!p)return;lastUpdate=Date.now();send({type:'password_update',username:u,password:p});}"+
+            "window.__abPasswordFill=function(username,password){var x=active;if(!x||!x.p||!document.documentElement.contains(x.p)){x=fields(document.activeElement);active=x;}if(!x||!x.p)return false;"+
+            "if(x.u)setValue(x.u,username||'');setValue(x.p,password||'');try{x.p.focus();}catch(ignore){}return true;};"+
+            "document.addEventListener('focusin',function(e){if(e.target&&e.target.matches&&e.target.matches('input'))focusField(e.target);},true);"+
+            "document.addEventListener('focusout',function(e){var x=active;if(!x||!x.form||!x.form.contains(e.target))return;setTimeout(function(){if(active===x&&!x.form.contains(document.activeElement)){send({type:'password_blur'});}},250);},true);"+
+            "document.addEventListener('submit',function(e){capture(e.target);},true);"+
+            "document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button,input[type=submit],input[type=image],[role=button]'):null;if(!b)return;var x=fields(b);if(x)capture(x.form||b);},true);"+
+            "window.addEventListener('pagehide',function(){send({type:'password_blur'});});"+
+            "if(document.activeElement&&document.activeElement.matches&&document.activeElement.matches('input'))focusField(document.activeElement);})();";
         if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
             WebViewCompat.addDocumentStartJavaScript(web,js,java.util.Collections.singleton("*"));
         }else web.evaluateJavascript(js,null);
@@ -3501,18 +3532,16 @@ public class MainActivity extends Activity {
                 return;
             }
             if(type.startsWith("password_")){
-                if(!mainFrame||sourceOrigin==null||!"https".equalsIgnoreCase(sourceOrigin.getScheme()))return;
+                if(!mainFrame||sourceWeb==null||sourceOrigin==null||!"https".equalsIgnoreCase(sourceOrigin.getScheme()))return;
                 String origin=sourceOrigin.getScheme()+"://"+sourceOrigin.getAuthority();
-                if("password_get".equals(type)){
+                Tab tab=findTab(sourceWeb);
+                if(tab==null)return;
+                if("password_focus".equals(type)){
                     org.json.JSONArray matches=PasswordVault.forOrigin(this,origin);
-                    if(matches.length()>0&&reply!=null){
-                        JSONObject saved=matches.optJSONObject(0),fill=new JSONObject();
-                        fill.put("type","password_fill");
-                        fill.put("username",saved==null?"":saved.optString("username",""));
-                        fill.put("password",saved==null?"":saved.optString("password",""));
-                        reply.postMessage(fill.toString());
-                    }
-                }else if("password_save".equals(type)){
+                    runOnUiThread(()->showPasswordSuggestions(sourceWeb,origin,matches));
+                }else if("password_blur".equals(type)){
+                    runOnUiThread(()->hidePasswordSuggestions(sourceWeb));
+                }else if("password_update".equals(type)){
                     String username=message.optString("username",""),password=message.optString("password","");
                     if(!password.isEmpty()&&password.length()<=4096&&username.length()<=1024)
                         runOnUiThread(()->promptSavePassword(origin,username,password));
@@ -3556,12 +3585,102 @@ public class MainActivity extends Activity {
     private void promptSavePassword(String origin,String username,String password){
         if(isFinishing()||isDestroyed())return;
         String host=Uri.parse(origin).getHost();
-        new android.app.AlertDialog.Builder(this).setTitle("Save password?")
-            .setMessage("Save the sign-in for "+(host==null?origin:host)+"?\nUsername: "+username)
-            .setPositiveButton("Save",(d,w)->{
-                try{PasswordVault.put(this,origin,username,password);toast("Password saved for "+(host==null?origin:host));}
+        boolean update=false;
+        try{
+            org.json.JSONArray saved=PasswordVault.forOrigin(this,origin);
+            for(int i=0;i<saved.length();i++){
+                JSONObject item=saved.optJSONObject(i);
+                if(item!=null&&username.equals(item.optString("username",""))){
+                    if(password.equals(item.optString("password","")))return;
+                    update=true;break;
+                }
+            }
+        }catch(Exception ignored){}
+        boolean replacing=update;
+        new android.app.AlertDialog.Builder(this).setTitle(replacing?"Update password?":"Save password?")
+            .setMessage((replacing?"Update":"Save")+" the sign-in for "+(host==null?origin:host)+"?\nUsername: "+username)
+            .setPositiveButton(replacing?"Update":"Save",(d,w)->{
+                try{PasswordVault.put(this,origin,username,password);toast((replacing?"Password updated for ":"Password saved for ")+(host==null?origin:host));}
                 catch(Exception e){toast("Could not save password: "+e.getMessage());}
             }).setNegativeButton("Not now",null).show();
+    }
+
+    private void initPasswordSuggestionsBar(){
+        passwordSuggestionsBar=new LinearLayout(this);
+        passwordSuggestionsBar.setOrientation(LinearLayout.HORIZONTAL);
+        passwordSuggestionsBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        passwordSuggestionsBar.setPadding(dp(8),dp(4),dp(8),dp(4));
+        passwordSuggestionsBar.setBackgroundColor(0xF5222933);
+        TextView label=new TextView(this);
+        label.setText("Passwords");
+        label.setTextColor(0xFFFFFFFF);
+        label.setTextSize(12);
+        label.setTypeface(null,android.graphics.Typeface.BOLD);
+        label.setPadding(dp(6),0,dp(8),0);
+        passwordSuggestionsBar.addView(label,new LinearLayout.LayoutParams(-2,-1));
+        android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        passwordSuggestionsRow=new LinearLayout(this);
+        passwordSuggestionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        passwordSuggestionsRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        scroll.addView(passwordSuggestionsRow,new android.widget.HorizontalScrollView.LayoutParams(-2,-1));
+        passwordSuggestionsBar.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));
+        android.widget.FrameLayout.LayoutParams lp=new android.widget.FrameLayout.LayoutParams(-1,dp(52),android.view.Gravity.BOTTOM);
+        tabHost.addView(passwordSuggestionsBar,lp);
+        passwordSuggestionsBar.setVisibility(View.GONE);
+    }
+
+    private void showPasswordSuggestions(WebView sourceWeb,String origin,org.json.JSONArray matches){
+        Tab selected=getSelectedTab();
+        if(sourceWeb==null||selected==null||selected.view!=sourceWeb||passwordSuggestionsRow==null)return;
+        passwordSuggestionWeb=sourceWeb;
+        passwordSuggestionOrigin=origin;
+        passwordSuggestionEntries=matches==null?new org.json.JSONArray():matches;
+        passwordSuggestionsRow.removeAllViews();
+        for(int i=0;i<passwordSuggestionEntries.length();i++){
+            JSONObject entry=passwordSuggestionEntries.optJSONObject(i);
+            if(entry==null)continue;
+            final int index=i;
+            String username=entry.optString("username","");
+            Button choice=new Button(this);
+            choice.setText(username.isEmpty()?"Saved account "+(i+1):username);
+            choice.setAllCaps(false);
+            choice.setTextSize(13);
+            choice.setMinHeight(dp(38));
+            choice.setPadding(dp(12),0,dp(12),0);
+            choice.setOnClickListener(v->fillPasswordSuggestion(index));
+            LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,dp(42));
+            cp.setMargins(dp(3),0,dp(3),0);
+            passwordSuggestionsRow.addView(choice,cp);
+        }
+        updatePasswordSuggestionsVisibility();
+    }
+
+    private void fillPasswordSuggestion(int index){
+        WebView target=passwordSuggestionWeb;
+        JSONObject entry=passwordSuggestionEntries.optJSONObject(index);
+        if(target==null||entry==null)return;
+        String username=entry.optString("username",""),password=entry.optString("password","");
+        String script="if(window.__abPasswordFill)window.__abPasswordFill("+JSONObject.quote(username)+","+JSONObject.quote(password)+");";
+        target.evaluateJavascript(script,null);
+        hidePasswordSuggestions(target);
+    }
+
+    private void hidePasswordSuggestions(WebView sourceWeb){
+        if(sourceWeb!=null&&passwordSuggestionWeb!=sourceWeb)return;
+        passwordSuggestionWeb=null;
+        passwordSuggestionOrigin=null;
+        passwordSuggestionEntries=new org.json.JSONArray();
+        if(passwordSuggestionsRow!=null)passwordSuggestionsRow.removeAllViews();
+        if(passwordSuggestionsBar!=null)passwordSuggestionsBar.setVisibility(View.GONE);
+    }
+
+    private void updatePasswordSuggestionsVisibility(){
+        if(passwordSuggestionsBar==null)return;
+        Tab selected=getSelectedTab();
+        boolean show=keyboardVisible&&passwordSuggestionWeb!=null&&selected!=null&&selected.view==passwordSuggestionWeb&&
+            passwordSuggestionsRow!=null&&passwordSuggestionsRow.getChildCount()>0;
+        passwordSuggestionsBar.setVisibility(show?View.VISIBLE:View.GONE);
     }
 
     private void receive(String raw){
