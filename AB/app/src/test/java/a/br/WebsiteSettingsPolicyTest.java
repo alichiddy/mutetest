@@ -20,6 +20,17 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("false", policy.resolve("shop.example.com", WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY, "false"));
     }
 
+    @Test public void mobileAndDesktopUserAgentsRemainIndependentPerSite() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.USER_AGENT, "Mobile UA");
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT, "Desktop UA");
+        assertEquals("Mobile UA", policy.resolve("example.com", WebsiteSettingsPolicy.Key.USER_AGENT, ""));
+        assertEquals("Desktop UA", policy.resolve("example.com", WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT, ""));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT, null);
+        assertEquals("Mobile UA", policy.resolve("example.com", WebsiteSettingsPolicy.Key.USER_AGENT, ""));
+        assertEquals("", policy.resolve("example.com", WebsiteSettingsPolicy.Key.DESKTOP_USER_AGENT, ""));
+    }
+
     @Test public void siteRulesAreHostSpecificAndDoNotLeakToSubdomains() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         policy.setSite("example.com", WebsiteSettingsPolicy.Key.DESKTOP_SITE, "true");
