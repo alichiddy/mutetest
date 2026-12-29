@@ -203,7 +203,7 @@ public class MainActivity extends Activity {
         }
         vpnSource = new VpnTabs.Source() {
             @Override public VpnTabs.Snapshot snapshot() { return buildVpnSnapshot(); }
-            @Override public void onVpnStatus(String message) {
+            @Override public void onHelperStatus(String message) {
                 if (!message.equals(lastVpnStatus) && !isFinishing()) {
                     lastVpnStatus = message;
                     refreshTabs();
