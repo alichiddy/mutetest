@@ -521,9 +521,9 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Clipboard access","Open external apps","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Clipboard access","Open external apps","Camera","Microphone","Location","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
-            if(which==12){
+            if(which==15){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -554,8 +554,11 @@ public class MainActivity extends Activity {
                 saveWebsiteSetting(site,policyKey,String.valueOf(!enabled));
                 toast(choices[which]+(!enabled?" allowed for ":" blocked for ")+site);return;
             }
-            if(which==10||which==11){
-                WebsiteSettingsPolicy.Key policyKey=which==10?WebsiteSettingsPolicy.Key.CLIPBOARD:WebsiteSettingsPolicy.Key.EXTERNAL_APPS;
+            if(which>=10&&which<=14){
+                WebsiteSettingsPolicy.Key policyKey=which==10?WebsiteSettingsPolicy.Key.CLIPBOARD:
+                    which==11?WebsiteSettingsPolicy.Key.EXTERNAL_APPS:
+                    which==12?WebsiteSettingsPolicy.Key.CAMERA:
+                    which==13?WebsiteSettingsPolicy.Key.MICROPHONE:WebsiteSettingsPolicy.Key.LOCATION;
                 showWebsitePermissionMode(site,policyKey,choices[which]);return;
             }
             if(which==2){
@@ -2396,7 +2399,12 @@ public class MainActivity extends Activity {
         }
         if(kinds.isEmpty()){request.deny();return;}
         boolean allAllowed=true;
+        String permissionHost=Uri.parse(origin).getHost();
         for(String kind:kinds){
+            WebsiteSettingsPolicy.Key policyKey="camera".equals(kind)?WebsiteSettingsPolicy.Key.CAMERA:WebsiteSettingsPolicy.Key.MICROPHONE;
+            String websiteMode=websitePermissionMode(permissionHost,policyKey);
+            if("block".equals(websiteMode)){request.deny();return;}
+            if("allow".equals(websiteMode))continue;
             int decision=getSitePermissionDecision(tab,origin,kind);
             if(decision<0){request.deny();return;}
             if(decision!=1)allAllowed=false;
@@ -2439,6 +2447,9 @@ public class MainActivity extends Activity {
         if(origin==null||!(origin.startsWith("https://")||origin.startsWith("http://"))){callback.invoke(origin,false,false);return;}
         Tab tab=findTab(requestingWeb);
         if(tab==null){callback.invoke(origin,false,false);return;}
+        String websiteMode=websitePermissionMode(Uri.parse(origin).getHost(),WebsiteSettingsPolicy.Key.LOCATION);
+        if("block".equals(websiteMode)){callback.invoke(origin,false,false);return;}
+        if("allow".equals(websiteMode)){beginWebLocationGrant(origin,callback,tab,null);return;}
         int decision=getSitePermissionDecision(tab,origin,"location");
         if(decision<0){callback.invoke(origin,false,false);return;}
         if(decision>0){beginWebLocationGrant(origin,callback,tab,null);return;}

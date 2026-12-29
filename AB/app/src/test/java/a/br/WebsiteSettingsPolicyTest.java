@@ -63,6 +63,19 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("allow", policy.resolve("example.com", WebsiteSettingsPolicy.Key.EXTERNAL_APPS, "ask"));
     }
 
+    @Test public void cameraMicrophoneAndLocationWebsitePoliciesRemainIndependent() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.CAMERA, "allow");
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.MICROPHONE, "block");
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.LOCATION, "allow");
+        assertEquals("allow", policy.resolve("example.com", WebsiteSettingsPolicy.Key.CAMERA, "ask"));
+        assertEquals("block", policy.resolve("example.com", WebsiteSettingsPolicy.Key.MICROPHONE, "ask"));
+        assertEquals("allow", policy.resolve("example.com", WebsiteSettingsPolicy.Key.LOCATION, "ask"));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.CAMERA, null);
+        assertEquals("ask", policy.resolve("example.com", WebsiteSettingsPolicy.Key.CAMERA, "ask"));
+        assertEquals("block", policy.resolve("example.com", WebsiteSettingsPolicy.Key.MICROPHONE, "ask"));
+    }
+
     @Test public void unknownValuesUseCallerFallback() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         assertEquals("fallback", policy.resolve("example.com", WebsiteSettingsPolicy.Key.POPUPS, "fallback"));

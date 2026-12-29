@@ -28,7 +28,10 @@ public final class WebsiteSettingsPolicy {
         POPUPS,
         PAGE_REDIRECTION,
         CLIPBOARD,
-        EXTERNAL_APPS
+        EXTERNAL_APPS,
+        CAMERA,
+        MICROPHONE,
+        LOCATION
     }
 
     private final EnumMap<Key, String> defaults = new EnumMap<>(Key.class);
