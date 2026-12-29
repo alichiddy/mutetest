@@ -1907,7 +1907,7 @@ public class MainActivity extends Activity {
     private interface ImageFileCallback { void onResult(java.io.File file,String mime,String error); }
 
     private void showImageActions(WebView source,String imageUrl){
-        String[] actions={"View image","Open in new tab","Open in background","Save image","Download image","Copy image","Copy image address","Share image","Search by image","Page info"};
+        String[] actions={"View image","Open in new tab","Open in background","Save image","Download image","Copy image","Copy image address","Share image","Search by image","Page info","Scan QR code"};
         new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(actions,(d,which)->{
             if(which==0){applyUserAgentForUrl(source,imageUrl);source.loadUrl(imageUrl);}
             else if(which==1)createTab(imageUrl,true,true);
@@ -1919,6 +1919,7 @@ public class MainActivity extends Activity {
             else if(which==7)shareImageFile(source,imageUrl);
             else if(which==8)createTab("https://www.google.com/searchbyimage?image_url="+Uri.encode(imageUrl),true,true);
             else if(which==9)showImageInfo(source,imageUrl);
+            else if(which==10)scanQrFromImage(source,imageUrl);
         }).setNegativeButton("Cancel",null).show();
     }
 
@@ -2003,6 +2004,55 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Copy link",(d,w)->copyToClipboard("Link address",link,"Link copied"))
                 .setNegativeButton("Close",null).show();
         });
+    }
+
+    private void scanQrFromImage(WebView source,String imageUrl){
+        downloadImageToCache(source,imageUrl,(file,mime,error)->{
+            if(file==null){showQrScanFailure(error);return;}
+            new Thread(()->{
+                String decoded=null,problem=null;
+                android.graphics.Bitmap bitmap=null;
+                try{
+                    android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();
+                    bounds.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
+                    int max=Math.max(bounds.outWidth,bounds.outHeight),sample=1;
+                    while(max>2048*sample)sample*=2;
+                    android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inSampleSize=sample;
+                    bitmap=android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(),options);
+                    if(bitmap==null)throw new java.io.IOException("Cannot decode image data");
+                    int width=bitmap.getWidth(),height=bitmap.getHeight();
+                    int[] pixels=new int[width*height];bitmap.getPixels(pixels,0,width,0,0,width,height);
+                    com.google.zxing.LuminanceSource luminance=new com.google.zxing.RGBLuminanceSource(width,height,pixels);
+                    com.google.zxing.BinaryBitmap binary=new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(luminance));
+                    java.util.Hashtable<com.google.zxing.DecodeHintType,Object> hints=new java.util.Hashtable<>();
+                    hints.put(com.google.zxing.DecodeHintType.POSSIBLE_FORMATS,java.util.Collections.singletonList(com.google.zxing.BarcodeFormat.QR_CODE));
+                    hints.put(com.google.zxing.DecodeHintType.TRY_HARDER,Boolean.TRUE);
+                    decoded=new com.google.zxing.qrcode.QRCodeReader().decode(binary,hints).getText();
+                }catch(com.google.zxing.NotFoundException e){problem="QR code not detected";}
+                catch(Exception e){problem=e.getMessage()==null?"Cannot decode image data":e.getMessage();}
+                finally{if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();}
+                String result=decoded,reason=problem;
+                runOnUiThread(()->{if(result!=null&&!result.isEmpty())showQrScanResult(result);else showQrScanFailure(reason);});
+            }).start();
+        });
+    }
+
+    private void showQrScanFailure(String reason){
+        new android.app.AlertDialog.Builder(this).setTitle("Scan QR code")
+            .setMessage(reason==null||reason.isEmpty()?"QR code not detected":reason)
+            .setPositiveButton("OK",null).show();
+    }
+
+    private void showQrScanResult(String value){
+        new android.app.AlertDialog.Builder(this).setTitle("QR code scan result").setMessage(value)
+            .setPositiveButton("Copy",(d,w)->copyToClipboard("QR code",value,"QR code copied"))
+            .setNeutralButton("Open in new tab",(d,w)->{
+                Uri uri=Uri.parse(value);String scheme=uri.getScheme();
+                if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme))createTab(value,true,true);
+                else if("mailto".equalsIgnoreCase(scheme)||"tel".equalsIgnoreCase(scheme))openExternalLink(value);
+                else toast("This QR code does not contain a web address");
+            })
+            .setNegativeButton("Search",(d,w)->createTab("https://www.google.com/search?q="+Uri.encode(value),true,true)).show();
     }
 
     private void downloadImageToCache(WebView source,String imageUrl,ImageFileCallback callback){
