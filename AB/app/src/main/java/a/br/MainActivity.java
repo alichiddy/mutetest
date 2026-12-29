@@ -613,6 +613,42 @@ public class MainActivity extends Activity {
             }).setNegativeButton("Cancel",null).show();
     }
 
+    /**
+     * WebView cancels HTTP authentication challenges by default. Prompt explicitly
+     * and pass credentials only to the challenged origin; do not log or persist them.
+     */
+    private void showHttpAuthPrompt(WebView view,android.webkit.HttpAuthHandler handler,String host,String realm){
+        if(handler==null)return;
+        if(isFinishing()||isDestroyed()){handler.cancel();return;}
+        EditText username=new EditText(this);
+        username.setSingleLine(true);
+        username.setHint("Username");
+        username.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        EditText password=new EditText(this);
+        password.setSingleLine(true);
+        password.setHint("Password");
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout fields=new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(20),dp(8),dp(20),dp(4));
+        fields.addView(username,new LinearLayout.LayoutParams(-1,-2));
+        fields.addView(password,new LinearLayout.LayoutParams(-1,-2));
+        String message=(host==null?"This server":host)+" requires HTTP authentication."
+            +(realm==null||realm.isEmpty()?"":"\nRealm: "+realm)
+            +"\nCredentials are used for this authentication challenge and are not saved by A B.";
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("Authentication required").setMessage(message).setView(fields)
+            .setPositiveButton("Sign in",(d,w)->{
+                recordBrowserEvent(view,"HTTP_AUTH_PROCEED "+host+" realm="+(realm==null?"":realm));
+                handler.proceed(username.getText().toString(),password.getText().toString());
+            })
+            .setNegativeButton("Cancel",(d,w)->{
+                recordBrowserEvent(view,"HTTP_AUTH_CANCEL "+host);
+                handler.cancel();
+            }).setOnCancelListener(d->handler.cancel()).create();
+        dialog.show();
+    }
+
     private void showWebsiteSettings(){
         Tab tab=getSelectedTab();
         String url=tab==null||tab.view==null?null:tab.view.getUrl();
@@ -2310,6 +2346,10 @@ public class MainActivity extends Activity {
             @Override public void onReceivedSslError(WebView v,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
                 recordBrowserEvent(v,"SSL_ERROR "+(error==null?"unknown":error.toString()));
                 runOnUiThread(()->showSslCertificateDecision(v,handler,error));
+            }
+            @Override public void onReceivedHttpAuthRequest(WebView v,android.webkit.HttpAuthHandler handler,String host,String realm){
+                recordBrowserEvent(v,"HTTP_AUTH_CHALLENGE "+host+" realm="+(realm==null?"":realm));
+                runOnUiThread(()->showHttpAuthPrompt(v,handler,host,realm));
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent(v,"NAV_REQUEST "+uri);
