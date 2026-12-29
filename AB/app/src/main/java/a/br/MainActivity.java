@@ -26,6 +26,7 @@ import androidx.webkit.Profile;
 import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import androidx.webkit.CookieManagerCompat;
 import org.json.JSONObject;
 import java.io.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -556,15 +557,75 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Deletes only cookies visible to this site's URL in the active WebView profile.
+     * Cookie attributes are retained so cookies with distinct paths/domains are
+     * expired independently instead of clearing the entire browser cookie jar.
+     */
+    private void clearCookiesForSite(WebView view,String url){
+        if(view==null||url==null||!WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)){
+            toast("This WebView does not support detailed per-site cookie removal");return;
+        }
+        CookieManager manager=cookieManagerFor(findTab(view));
+        final java.util.List<String> cookieInfo;
+        try{
+            cookieInfo=CookieManagerCompat.getCookieInfo(manager,url);
+        }catch(Throwable e){
+            recordBrowserEvent(view,"SITE_COOKIE_INFO_UNAVAILABLE "+e.getClass().getSimpleName());
+            toast("Could not read cookies for this site");return;
+        }
+        java.util.ArrayList<String> removals=new java.util.ArrayList<>();
+        for(String cookie:cookieInfo){
+            String expired=SiteCookieDeletionPolicy.expiredCookieHeader(cookie);
+            if(expired!=null)removals.add(expired);
+        }
+        if(removals.isEmpty()){
+            toast("No cookies found for this site");return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Clear cookies for this site?")
+            .setMessage("Remove "+removals.size()+" cookies visible to "+Uri.parse(url).getHost()+" in this tab's session?")
+            .setPositiveButton("Clear",(dialog,which)->{
+                final String pageUrl=url;
+                final java.util.concurrent.atomic.AtomicInteger remaining=new java.util.concurrent.atomic.AtomicInteger(removals.size());
+                final java.util.concurrent.atomic.AtomicInteger removed=new java.util.concurrent.atomic.AtomicInteger();
+                for(String header:removals){
+                    String targetUrl=pageUrl;
+                    if(header.contains("; Secure")&&"http".equalsIgnoreCase(Uri.parse(targetUrl).getScheme()))
+                        targetUrl=Uri.parse(targetUrl).buildUpon().scheme("https").build().toString();
+                    try{
+                        manager.setCookie(targetUrl,header,success->{
+                            if(Boolean.TRUE.equals(success))removed.incrementAndGet();
+                            if(remaining.decrementAndGet()==0){
+                                manager.flush();
+                                runOnUiThread(()->{
+                                    recordBrowserEvent(view,"SITE_COOKIES_CLEARED "+removed.get()+"/"+removals.size());
+                                    toast("Removed "+removed.get()+" of "+removals.size()+" cookies for "+Uri.parse(pageUrl).getHost());
+                                });
+                            }
+                        });
+                    }catch(Throwable e){
+                        if(remaining.decrementAndGet()==0){
+                            manager.flush();
+                            runOnUiThread(()->toast("Removed "+removed.get()+" of "+removals.size()+" cookies"));
+                        }
+                    }
+                }
+            }).setNegativeButton("Cancel",null).show();
+    }
+
     private void showWebsiteSettings(){
         Tab tab=getSelectedTab();
         String url=tab==null||tab.view==null?null:tab.view.getUrl();
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Clear this site's cookies","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
             if(which==16){
+                clearCookiesForSite(tab.view,tab.view.getUrl());
+                return;
+            }
+            if(which==17){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
