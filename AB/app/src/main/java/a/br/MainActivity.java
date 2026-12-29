@@ -3032,7 +3032,24 @@ public class MainActivity extends Activity {
         }
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         scroll.setFillViewport(true);scroll.addView(grid);
-        menuDialogHolder[0]=new android.app.AlertDialog.Builder(this).setTitle("A B tools").setView(scroll).setNegativeButton("Close",null).create();
+        android.widget.LinearLayout menuHeader=new android.widget.LinearLayout(this);
+        menuHeader.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        menuHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        menuHeader.setPadding(dp(20),dp(4),dp(8),dp(4));
+        TextView menuTitle=new TextView(this);
+        menuTitle.setText("A B tools");menuTitle.setTextSize(20);menuTitle.setTextColor(0xFF202124);
+        menuHeader.addView(menuTitle,new android.widget.LinearLayout.LayoutParams(0,dp(48),1));
+        TextView closeMenu=new TextView(this);
+        closeMenu.setText("×");closeMenu.setTextSize(28);closeMenu.setTextColor(0xFF455A64);
+        closeMenu.setGravity(android.view.Gravity.CENTER);closeMenu.setContentDescription("Close menu");
+        menuHeader.addView(closeMenu,new android.widget.LinearLayout.LayoutParams(dp(48),dp(48)));
+        TextView closeBrowser=new TextView(this);
+        closeBrowser.setText("⏻");closeBrowser.setTextSize(25);closeBrowser.setTextColor(0xFFB3261E);
+        closeBrowser.setGravity(android.view.Gravity.CENTER);closeBrowser.setContentDescription("Close A B browser");
+        menuHeader.addView(closeBrowser,new android.widget.LinearLayout.LayoutParams(dp(48),dp(48)));
+        menuDialogHolder[0]=new android.app.AlertDialog.Builder(this).setCustomTitle(menuHeader).setView(scroll).create();
+        closeMenu.setOnClickListener(v->menuDialogHolder[0].dismiss());
+        closeBrowser.setOnClickListener(v->{menuDialogHolder[0].dismiss();finish();});
         menuDialogHolder[0].show();
     }
 
