@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="helper_apk" path="vpn-helper/" />
     <cache-path name="camera_uploads" path="camera/" />
+    <cache-path name="shared_images" path="images/" />
 </paths>
