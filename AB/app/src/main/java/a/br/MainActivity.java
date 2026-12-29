@@ -1979,7 +1979,7 @@ public class MainActivity extends Activity {
                     return filePath==null||!filePath.startsWith(savedDir)||!new java.io.File(filePath).isFile();
                 }
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
-                    if(r.isForMainFrame()&&r.isRedirect()&&("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme))){
+                    if(Build.VERSION.SDK_INT>=24&&r.isForMainFrame()&&r.isRedirect()&&("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme))){
                         Tab sourceTab=findTab(v);
                         String sourceOrigin=originForUrl(v.getUrl());
                         String targetOrigin=originForUrl(uri.toString());
