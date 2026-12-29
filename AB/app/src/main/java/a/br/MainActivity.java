@@ -405,7 +405,72 @@ public class MainActivity extends Activity {
     private void loadTabUrl(Tab tab,String url){
         if(tab==null||tab.view==null)return;
         if(isHomePageUrl(url))renderHomePage(tab);
-        else{applyUserAgentForUrl(tab.view,url);tab.view.loadUrl(url);}
+        else{applyWebsiteSettings(tab.view,url);applyUserAgentForUrl(tab.view,url);tab.view.loadUrl(url);}
+    }
+
+    private String websiteSettingKey(String host,WebsiteSettingsPolicy.Key key){
+        String normalized=WebsiteSettingsPolicy.normalizeHost(host);
+        return normalized==null?null:"website.site."+normalized+"."+key.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private String websiteSetting(String host,WebsiteSettingsPolicy.Key key,String fallback){
+        android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+        String siteKey=websiteSettingKey(host,key);
+        if(siteKey!=null&&prefs.contains(siteKey))return prefs.getString(siteKey,fallback);
+        return prefs.getString("website.default."+key.name().toLowerCase(java.util.Locale.ROOT),fallback);
+    }
+
+    private void saveWebsiteSetting(String host,WebsiteSettingsPolicy.Key key,String value){
+        String siteKey=websiteSettingKey(host,key);
+        if(siteKey!=null)getSharedPreferences(PREFS,MODE_PRIVATE).edit().putString(siteKey,value).apply();
+    }
+
+    private void applyWebsiteSettings(WebView view,String url){
+        if(view==null||url==null)return;
+        String host=Uri.parse(url).getHost();
+        WebSettings settings=view.getSettings();
+        settings.setJavaScriptEnabled(Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.JAVASCRIPT,"true")));
+        settings.setLoadsImagesAutomatically(Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.IMAGES,"true")));
+        try{
+            int zoom=Integer.parseInt(websiteSetting(host,WebsiteSettingsPolicy.Key.TEXT_ZOOM,String.valueOf(textZoom)));
+            settings.setTextZoom(Math.max(50,Math.min(200,zoom)));
+        }catch(Exception ignored){settings.setTextZoom(textZoom);}
+        CookieManager cookies=cookieManagerFor(findTab(view));
+        cookies.setAcceptCookie(Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.COOKIES,"true")));
+        cookies.setAcceptThirdPartyCookies(view,Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES,"true")));
+    }
+
+    private void showWebsiteSettings(){
+        Tab tab=getSelectedTab();
+        String url=tab==null||tab.view==null?null:tab.view.getUrl();
+        String host=url==null?null:Uri.parse(url).getHost();
+        if(host==null||host.isEmpty()){toast("Open a website first");return;}
+        final String site=host;
+        String[] choices={"JavaScript","Images","Cookies","Third-party cookies","Text size","Reset this site's settings"};
+        new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
+            if(which==5){
+                android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
+                String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
+                java.util.Set<String> keys=prefs.getAll().keySet();
+                android.content.SharedPreferences.Editor edit=prefs.edit();
+                for(String key:keys)if(key.startsWith(sitePrefix))edit.remove(key);
+                edit.apply();
+                applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();toast("Website settings reset");return;
+            }
+            WebsiteSettingsPolicy.Key key=which==0?WebsiteSettingsPolicy.Key.JAVASCRIPT:which==1?WebsiteSettingsPolicy.Key.IMAGES:which==2?WebsiteSettingsPolicy.Key.COOKIES:which==3?WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES:WebsiteSettingsPolicy.Key.TEXT_ZOOM;
+            if(which==4){
+                final String[] sizes={"50%","75%","90%","100%","110%","125%","150%","175%","200%"};
+                String current=websiteSetting(site,key,String.valueOf(textZoom));int selected=4;
+                try{selected=Math.max(0,Math.min(sizes.length-1,java.util.Arrays.asList(sizes).indexOf(Integer.parseInt(current)+"%")));}catch(Exception ignored){}
+                new android.app.AlertDialog.Builder(this).setTitle("Text size for "+site).setSingleChoiceItems(sizes,selected,(d,index)->{
+                    saveWebsiteSetting(site,key,sizes[index].replace("%",""));applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();d.dismiss();
+                }).setNegativeButton("Cancel",null).show();return;
+            }
+            boolean enabled=Boolean.parseBoolean(websiteSetting(site,key,"true"));
+            saveWebsiteSetting(site,key,String.valueOf(!enabled));
+            applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();
+            toast(choices[which]+(!enabled?" enabled for ":" blocked for ")+site);
+        }).setNegativeButton("Close",null).show();
     }
 
     private String escapeHomeHtml(String value){
@@ -1830,6 +1895,7 @@ public class MainActivity extends Activity {
         final Tab ownerTab=findTab(ownerWeb);
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         s.setLoadsImagesAutomatically(ownerTab==null||ownerTab.loadImages);
+        if(ownerTab!=null&&ownerTab.url!=null)applyWebsiteSettings(web,ownerTab.url);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
         if(!userAgentMetadataCaptured&&WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)){
             try{defaultUserAgentMetadata=androidx.webkit.WebSettingsCompat.getUserAgentMetadata(s);userAgentMetadataCaptured=true;}
@@ -1924,6 +1990,7 @@ public class MainActivity extends Activity {
                 if(v==web){progress.setProgress(0);progressContainer.setVisibility(View.VISIBLE);cancelLoadingButton.setVisibility(View.VISIBLE);}
                 recordBrowserEvent(v,"PAGE_START "+url);
                 if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
+                applyWebsiteSettings(v,url);
                 applyUserAgentForUrl(v,url);
                 super.onPageStarted(v,url,favicon);
             }
@@ -3309,8 +3376,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock format 12/24h","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu"};
-        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","◷","▶","≡","≡","Aa","文","⊘","☷"};
+        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock format 12/24h","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Website settings","Translate page","Ad blocking","Customize context menu"};
+        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","◷","▶","≡","≡","Aa","⚙","文","⊘","☷"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showSavedPages(),()->saveCurrentPageOffline(),()->showBookmarks(),()->addBookmark(),
             ()->shareCurrentPage(),()->showPageSource(),()->showReaderMode(),()->showReadAloudForCurrentPage(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
@@ -3320,7 +3387,7 @@ public class MainActivity extends Activity {
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
             ()->toggleClockFormat(),()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),
-            ()->showTextZoom(),()->translateCurrentPage(),()->showBlockedResourcesManager(),()->showContextMenuSettings()
+            ()->showTextZoom(),()->showWebsiteSettings(),()->translateCurrentPage(),()->showBlockedResourcesManager(),()->showContextMenuSettings()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
         for(int i=0;i<labels.length;i++){
