@@ -598,6 +598,9 @@ public class MainActivity extends Activity {
                 showWebsitePermissionMode(site,WebsiteSettingsPolicy.Key.PAGE_REDIRECTION,choices[which]);return;
             }
             if(which==10){
+                if(!WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)){
+                    toast("This WebView version does not support cached back navigation");return;
+                }
                 boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING,"false"));
                 saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING,String.valueOf(!enabled));
                 applyBackForwardCacheForSite(tab.view,tab.view.getUrl());
