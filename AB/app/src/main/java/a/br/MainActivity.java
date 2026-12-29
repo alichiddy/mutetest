@@ -1939,7 +1939,7 @@ public class MainActivity extends Activity {
     }
 
     private void showTextActions(WebView source,float x,float y){
-        String js="(function(x,y){try{var r=document.caretRangeFromPoint?document.caretRangeFromPoint(x,y):null;if(!r&&document.caretPositionFromPoint){var p=document.caretPositionFromPoint(x,y);if(p){r=document.createRange();r.setStart(p.offsetNode,p.offset);r.collapse(true);}}if(!r)return JSON.stringify({text:'',word:''});var n=r.startContainer,el=n.nodeType===1?n:n.parentElement,b=el;while(b&&b!==document.body&&!/^(P|LI|PRE|BLOCKQUOTE|H[1-6]|TD|TH|ARTICLE)$/.test(b.tagName)){if((b.innerText||'').trim().length>0&&b.children.length>4)break;b=b.parentElement;}if(!b)b=el||document.body;var text=(b.innerText||b.textContent||'').trim(),word='';if(n.nodeType===3){var t=n.nodeValue||'',o=r.startOffset,st=o,en=o;while(st>0&&!/\\\\s/.test(t.charAt(st-1)))st--;while(en<t.length&&!/\\\\s/.test(t.charAt(en)))en++;word=t.slice(st,en).trim();}return JSON.stringify({text:text,word:word});}catch(e){return JSON.stringify({text:'',word:''});}})("+x+","+y+")";
+        String js="(function(x,y){try{var r=document.caretRangeFromPoint?document.caretRangeFromPoint(x,y):null;if(!r&&document.caretPositionFromPoint){var p=document.caretPositionFromPoint(x,y);if(p){r=document.createRange();r.setStart(p.offsetNode,p.offset);r.collapse(true);}}if(!r)return JSON.stringify({text:'',word:''});var n=r.startContainer,el=n.nodeType===1?n:n.parentElement,b=el;while(b&&b!==document.body&&!/^(P|LI|PRE|BLOCKQUOTE|H[1-6]|TD|TH|ARTICLE)$/.test(b.tagName)){if((b.innerText||'').trim().length>0&&b.children.length>4)break;b=b.parentElement;}if(!b)b=el||document.body;var text=(b.innerText||b.textContent||'').trim(),word='';if(n.nodeType===3){var t=n.nodeValue||'',o=r.startOffset,st=o,en=o;while(st>0&&!/\\s/.test(t.charAt(st-1)))st--;while(en<t.length&&!/\\s/.test(t.charAt(en)))en++;word=t.slice(st,en).trim();}return JSON.stringify({text:text,word:word});}catch(e){return JSON.stringify({text:'',word:''});}})("+x+","+y+")";
         source.evaluateJavascript(js,value->{
             try{
                 Object parsed=new org.json.JSONTokener(value).nextValue();
@@ -1986,7 +1986,7 @@ public class MainActivity extends Activity {
         source.evaluateJavascript(js,value->{
             String alt="";int width=0,height=0;
             try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String){org.json.JSONObject o=new org.json.JSONObject((String)parsed);alt=o.optString("alt","");width=o.optInt("width",0);height=o.optInt("height",0);}}catch(Exception ignored){}
-            String info="Image URL: "+imageUrl+"\\nDimensions: "+width+" × "+height+(alt.isEmpty()?"":"\\nAlt text: "+alt)+"\\nPage: "+(source.getUrl()==null?"":source.getUrl());
+            String info="Image URL: "+imageUrl+"\nDimensions: "+width+" × "+height+(alt.isEmpty()?"":"\nAlt text: "+alt)+"\nPage: "+(source.getUrl()==null?"":source.getUrl());
             new android.app.AlertDialog.Builder(this).setTitle("Page info").setMessage(info)
                 .setPositiveButton("Copy image address",(d,w)->copyToClipboard("Image address",imageUrl,"Image address copied"))
                 .setNegativeButton("Close",null).show();
@@ -1998,7 +1998,7 @@ public class MainActivity extends Activity {
         source.evaluateJavascript(js,value->{
             String label="";
             try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)label=(String)parsed;}catch(Exception ignored){}
-            String info="Link: "+link+(label.trim().isEmpty()?"":"\\nText: "+label.trim())+"\\nPage: "+(source.getUrl()==null?"":source.getUrl());
+            String info="Link: "+link+(label.trim().isEmpty()?"":"\nText: "+label.trim())+"\nPage: "+(source.getUrl()==null?"":source.getUrl());
             new android.app.AlertDialog.Builder(this).setTitle("Page info").setMessage(info)
                 .setPositiveButton("Copy link",(d,w)->copyToClipboard("Link address",link,"Link copied"))
                 .setNegativeButton("Close",null).show();
