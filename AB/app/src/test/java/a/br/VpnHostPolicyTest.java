@@ -38,7 +38,7 @@ public class VpnHostPolicyTest {
         );
         VpnHostPolicy.Plan p = VpnHostPolicy.build("vpn", false,
             Collections.singleton("local"), Collections.singleton("local"), h);
-        assertEquals(VpnHostPolicy.ONLY_LOCAL, p.mode);
+        assertEquals(VpnHostPolicy.ONLY_HELPER, p.mode);
         assertFalse(p.rules.contains("example.com"));
         assertTrue(p.rules.contains("local-only.test"));
         assertTrue(p.conflicts.contains("example.com"));
@@ -74,10 +74,10 @@ public class VpnHostPolicyTest {
             Collections.singleton("local"), Collections.singleton("local"), h);
         assertFalse(p.rules.contains("one.test"));
         assertFalse(p.rules.contains("two.test"));
-        assertFalse(p.rules.contains("claude.ai"));
+        assertTrue(p.rules.contains("claude.ai"));
         assertTrue(p.rules.contains("local.test"));
     }
-    @Test public void selectedLocalTabDoesNotBorrowOtherLocalTabsHosts() {
+    @Test public void selectedHelperTabDoesNotBorrowOtherHelperTabsHosts() {
         Map<String, Set<String>> h = hosts(
             "local-one", new String[]{"one-local.test"},
             "local-two", new String[]{"two-local.test"}
@@ -89,11 +89,12 @@ public class VpnHostPolicyTest {
         assertFalse(p.rules.contains("two-local.test"));
     }
 
-    @Test public void unknownLocalHostsAreNotAddedToProxyAllowList() {
+    @Test public void unknownHelperHostsAreNotAddedBeforeTheyAreLearned() {
         VpnHostPolicy.Plan p = VpnHostPolicy.build("local", true,
             Collections.singleton("local"), Collections.singleton("local"), Collections.emptyMap());
-        assertEquals(VpnHostPolicy.NONE, p.mode);
-        assertTrue(p.rules.isEmpty());
+        assertEquals(VpnHostPolicy.ONLY_HELPER, p.mode);
+        assertFalse(p.rules.contains("unknown.test"));
+        assertTrue(p.rules.contains("claude.ai"));
     }
 
 }
