@@ -121,6 +121,8 @@ public class MainActivity extends Activity {
     private String lastVpnStatus = "";
     private VpnTabs.Source vpnSource;
     private static final int REQUEST_INSTALL_HELPER = 7102;
+    private static final int REQUEST_IMPORT_BOOKMARKS = 7203;
+    private static final int REQUEST_EXPORT_BOOKMARKS = 7204;
     private static final String PREFS = "ab_browser_state";
     private static final String KEY_TABS = "tabs";
     private static final String KEY_SELECTED = "selected";
@@ -1038,6 +1040,99 @@ public class MainActivity extends Activity {
         showBookmarkEditor(web.getUrl(),web.getTitle(),null);
     }
 
+    private void showBookmarkImportExport(){
+        String[] actions={"Import bookmarks","Export bookmarks"};
+        new android.app.AlertDialog.Builder(this).setTitle("Import / Export bookmarks").setItems(actions,(d,which)->{
+            android.content.Intent intent;
+            if(which==0){
+                intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                intent.setType("text/html");
+                intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"text/html","application/xhtml+xml","text/plain","application/octet-stream"});
+                startActivityForResult(intent,REQUEST_IMPORT_BOOKMARKS);
+            }else{
+                intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                intent.setType("text/html");
+                intent.putExtra(android.content.Intent.EXTRA_TITLE,"A-B-Bookmarks.html");
+                startActivityForResult(intent,REQUEST_EXPORT_BOOKMARKS);
+            }
+        }).setNegativeButton("Cancel",null).show();
+    }
+
+    private String escapeBookmarkHtml(String value){
+        return android.text.Html.escapeHtml(value==null?"":value);
+    }
+
+    private void exportBookmarksTo(Uri uri){
+        try{
+            String quote=String.valueOf((char)34);
+            StringBuilder out=new StringBuilder("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=").append(quote)
+                .append("Content-Type").append(quote).append(" CONTENT=").append(quote).append("text/html; charset=UTF-8")
+                .append(quote).append(">\n<TITLE>A B Bookmarks</TITLE><H1>Bookmarks</H1><DL><p>\n");
+            for(HistoryEntry e:bookmarks)if(e.folder==null||e.folder.isEmpty())
+                out.append("<DT><A HREF=").append(quote).append(escapeBookmarkHtml(e.url)).append(quote).append(">")
+                    .append(escapeBookmarkHtml(e.title)).append("</A>\n");
+            for(String folder:bookmarkFolders){
+                out.append("<DT><H3>").append(escapeBookmarkHtml(folder)).append("</H3><DL><p>\n");
+                for(HistoryEntry e:bookmarks)if(folder.equals(e.folder))
+                    out.append("<DT><A HREF=").append(quote).append(escapeBookmarkHtml(e.url)).append(quote).append(">")
+                        .append(escapeBookmarkHtml(e.title)).append("</A>\n");
+                out.append("</DL><p>\n");
+            }
+            out.append("</DL><p>\n");
+            try(java.io.OutputStream stream=getContentResolver().openOutputStream(uri)){
+                if(stream==null)throw new java.io.IOException("Cannot open selected file");
+                stream.write(out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));stream.flush();
+            }
+            toast("Bookmarks exported");
+        }catch(Exception e){toast("Export failed: "+e.getMessage());}
+    }
+
+    private void importBookmarksFrom(Uri uri){
+        try(java.io.InputStream stream=getContentResolver().openInputStream(uri)){
+            if(stream==null)throw new java.io.IOException("Cannot open selected file");
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            byte[] buffer=new byte[8192];int count;while((count=stream.read(buffer))>0)bytes.write(buffer,0,count);
+            String html=new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+            String quote=String.valueOf((char)34);
+            String pattern="(?is)<H3[^>]*>(.*?)</H3>|<DL[^>]*>|</DL>|<A[^>]*HREF="+quote+"([^"+quote+"]+)"+quote+"[^>]*>(.*?)</A>";
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile(pattern).matcher(html);
+            java.util.ArrayDeque<String> folderStack=new java.util.ArrayDeque<>();
+            String pendingFolder="",currentFolder="";int added=0;
+            while(m.find()){
+                String tag=m.group();
+                if(m.group(1)!=null){pendingFolder=android.text.Html.fromHtml(m.group(1)).toString().trim();}
+                else if(tag.regionMatches(true,0,"<DL",0,3)){
+                    folderStack.push(currentFolder);
+                    if(!pendingFolder.isEmpty()){
+                        currentFolder=pendingFolder;
+                        if(!bookmarkFolders.contains(currentFolder))bookmarkFolders.add(currentFolder);
+                    }
+                    pendingFolder="";
+                }else if(tag.regionMatches(true,0,"</DL",0,4)){
+                    currentFolder=folderStack.isEmpty()?"":folderStack.pop();
+                }else if(m.group(2)!=null){
+                    String url=android.text.Html.fromHtml(m.group(2)).toString().trim();
+                    String title=android.text.Html.fromHtml(m.group(3).replaceAll("(?is)<[^>]*>","")).toString().trim();
+                    if(url.startsWith("http://")||url.startsWith("https://")){
+                        boolean duplicate=false;
+                        for(HistoryEntry e:bookmarks)if(url.equals(e.url)){duplicate=true;break;}
+                        if(!duplicate){
+                            bookmarks.add(new HistoryEntry(url,title.isEmpty()?url:title,System.currentTimeMillis(),currentFolder));
+                            added++;
+                        }
+                    }
+                }
+            }
+            persistState();refreshHomePageIfVisible();toast(added+" bookmarks imported");
+        }catch(Exception e){toast("Import failed: "+e.getMessage());}
+    }
+
+    private void refreshHomePageIfVisible(){
+        Tab t=getSelectedTab();if(t!=null&&isHomePageUrl(t.url))renderHomePage(t);
+    }
+
     private void showBookmarks(){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(12),dp(8),dp(12),dp(4));
         Spinner folderFilter=new Spinner(this);
@@ -1047,9 +1142,11 @@ public class MainActivity extends Activity {
         ListView list=new ListView(this);panel.addView(folderFilter,new LinearLayout.LayoutParams(-1,dp(48)));
         panel.addView(list,new LinearLayout.LayoutParams(-1,dp(300),1));
         LinearLayout folderActions=new LinearLayout(this);folderActions.setOrientation(LinearLayout.HORIZONTAL);
-        Button newFolder=btn("New folder"),manageFolders=btn("Manage folders");
+        Button newFolder=btn("New folder"),manageFolders=btn("Manage folders"),importExport=btn("Import / Export");
         folderActions.addView(newFolder,new LinearLayout.LayoutParams(0,dp(46),1));
-        folderActions.addView(manageFolders,new LinearLayout.LayoutParams(0,dp(46),1));panel.addView(folderActions);
+        folderActions.addView(manageFolders,new LinearLayout.LayoutParams(0,dp(46),1));
+        folderActions.addView(importExport,new LinearLayout.LayoutParams(0,dp(46),1));panel.addView(folderActions);
+        importExport.setOnClickListener(v->showBookmarkImportExport());
         java.util.ArrayList<HistoryEntry> visible=new java.util.ArrayList<>();
         Runnable refresh=()->{
             visible.clear();String filter=(String)folderFilter.getSelectedItem();
@@ -1910,6 +2007,10 @@ public class MainActivity extends Activity {
         if(requestCode==REQUEST_INSTALL_HELPER){
             if(Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls())installHelperApk();
             else toast("Allow A B to install unknown apps, then choose Install helper again.");
+        }
+        if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
+            if(requestCode==REQUEST_EXPORT_BOOKMARKS)exportBookmarksTo(data.getData());
+            else if(requestCode==REQUEST_IMPORT_BOOKMARKS)importBookmarksFrom(data.getData());
         }
     }
 
