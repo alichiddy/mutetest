@@ -6,11 +6,13 @@ import io.github.edsuns.adblockclient.MatchResult;
 import io.github.edsuns.adblockclient.ResourceType;
 import java.nio.charset.StandardCharsets;
 import org.junit.Test;
+import android.util.Log;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class NativeFilterEngineInstrumentedTest {
+    private static final String TAG = "ABNativeTest";
     @Test public void blocksNetworkRulesAndHonorsExceptionsAndThirdPartyOptions() {
         try (AdBlockClient client = new AdBlockClient()) {
             String rules = "[Adblock Plus 2.0]\n"

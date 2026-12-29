@@ -188,7 +188,7 @@ public final class SubscriptionAdBlocker {
   if(view==null)return;
   if(isWebUrl(url))mainDocumentUrls.put(view,url);else mainDocumentUrls.remove(view);
  }
- private static boolean isWebUrl(String u){String s=Uri.parse(u).getScheme();return "http".equalsIgnoreCase(s)||"https".equalsIgnoreCase(s);}
+ private static boolean isWebUrl(String u){if(u==null)return false;String s=Uri.parse(u).getScheme();return "http".equalsIgnoreCase(s)||"https".equalsIgnoreCase(s);}
 
  public static final class Subscription {
   public final String id,name,url,lastError;public final boolean enabled;public final long updatedAt;public final int ruleCount;

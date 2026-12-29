@@ -62,7 +62,17 @@ jobs:
           disable-linux-hw-accel: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: cd AB && gradle --no-daemon connectedDebugAndroidTest
+          script: |
+            cd AB
+            gradle --no-daemon connectedDebugAndroidTest --stacktrace || {
+              echo "===== Instrumentation XML ====="
+              find app/build/outputs/androidTest-results/connected/debug -type f -name '*.xml' -exec cat {} \\; 2>/dev/null || true
+              echo "===== Emulator crash buffer ====="
+              adb logcat -d -b crash -v threadtime 2>/dev/null || true
+              echo "===== Native test logcat ====="
+              adb logcat -d -v threadtime 2>/dev/null | grep -E 'ABNativeTest|Fatal signal|SIGSEGV|FATAL EXCEPTION|AndroidRuntime|DEBUG|libc|adblock' | tail -n 300 || true
+              exit 1
+            }
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
       - name: Verify APK signature, package and release mode
