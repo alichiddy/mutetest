@@ -20,6 +20,14 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("false", policy.resolve("shop.example.com", WebsiteSettingsPolicy.Key.IMAGES_WIFI_ONLY, "false"));
     }
 
+    @Test public void backWithoutReloadingIsAnExplicitPerSiteOptIn() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        assertEquals("false", policy.resolve("example.com", WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING, "false"));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING, "true");
+        assertEquals("true", policy.resolve("example.com", WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING, "false"));
+        assertEquals("false", policy.resolve("shop.example.com", WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING, "false"));
+    }
+
     @Test public void mobileAndDesktopUserAgentsRemainIndependentPerSite() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         policy.setSite("example.com", WebsiteSettingsPolicy.Key.USER_AGENT, "Mobile UA");

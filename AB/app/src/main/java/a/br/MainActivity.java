@@ -520,6 +520,23 @@ public class MainActivity extends Activity {
         cookies.setAcceptThirdPartyCookies(view,Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES,"true")));
     }
 
+    /**
+     * Via exposes this as a per-site opt-in. WebView's BFCache switch is per WebView,
+     * so apply the current page's rule when it becomes active, not while preparing
+     * the destination URL (which would incorrectly govern the page being left).
+     */
+    private void applyBackForwardCacheForSite(WebView view,String url){
+        if(view==null||url==null||!WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE))return;
+        String host=Uri.parse(url).getHost();
+        boolean enabled=Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING,"false"));
+        try{
+            androidx.webkit.WebSettingsCompat.setBackForwardCacheEnabled(view.getSettings(),enabled);
+            recordBrowserEvent(view,"BACK_FORWARD_CACHE "+(enabled?"enabled":"disabled")+" for "+host);
+        }catch(Throwable e){
+            recordBrowserEvent(view,"BACK_FORWARD_CACHE setting unavailable "+e.getClass().getSimpleName());
+        }
+    }
+
     private void applyUserAgentClientHints(WebSettings settings,String userAgent,boolean mobile){
         if(settings==null||defaultUserAgentMetadata==null||
                 !WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA))return;
@@ -545,9 +562,9 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Clipboard access","Open external apps","Camera","Microphone","Location","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
-            if(which==15){
+            if(which==16){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -578,11 +595,17 @@ public class MainActivity extends Activity {
                 saveWebsiteSetting(site,policyKey,String.valueOf(!enabled));
                 toast(choices[which]+(!enabled?" allowed for ":" blocked for ")+site);return;
             }
-            if(which>=10&&which<=14){
-                WebsiteSettingsPolicy.Key policyKey=which==10?WebsiteSettingsPolicy.Key.CLIPBOARD:
-                    which==11?WebsiteSettingsPolicy.Key.EXTERNAL_APPS:
-                    which==12?WebsiteSettingsPolicy.Key.CAMERA:
-                    which==13?WebsiteSettingsPolicy.Key.MICROPHONE:WebsiteSettingsPolicy.Key.LOCATION;
+            if(which==10){
+                boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING,"false"));
+                saveWebsiteSetting(site,WebsiteSettingsPolicy.Key.GO_BACK_WITHOUT_RELOADING,String.valueOf(!enabled));
+                applyBackForwardCacheForSite(tab.view,tab.view.getUrl());
+                toast(!enabled?"Back without reloading enabled for "+site:"Back without reloading disabled for "+site);return;
+            }
+            if(which>=11&&which<=15){
+                WebsiteSettingsPolicy.Key policyKey=which==11?WebsiteSettingsPolicy.Key.CLIPBOARD:
+                    which==12?WebsiteSettingsPolicy.Key.EXTERNAL_APPS:
+                    which==13?WebsiteSettingsPolicy.Key.CAMERA:
+                    which==14?WebsiteSettingsPolicy.Key.MICROPHONE:WebsiteSettingsPolicy.Key.LOCATION;
                 showWebsitePermissionMode(site,policyKey,choices[which]);return;
             }
             if(which==2){
@@ -2048,16 +2071,6 @@ public class MainActivity extends Activity {
         final WebView ownerWeb=web;
         final Tab ownerTab=findTab(ownerWeb);
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
-        // Keep eligible pages alive in the WebView's back/forward cache, matching
-        // browser-style back navigation without forcing a full page reload.
-        if(WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)){
-            try{
-                androidx.webkit.WebSettingsCompat.setBackForwardCacheEnabled(s,true);
-                recordBrowserEvent(ownerWeb,"BACK_FORWARD_CACHE enabled");
-            }catch(Throwable e){
-                recordBrowserEvent(ownerWeb,"BACK_FORWARD_CACHE unavailable "+e.getClass().getSimpleName());
-            }
-        }
         s.setLoadsImagesAutomatically(ownerTab==null||ownerTab.loadImages);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
         if(!userAgentMetadataCaptured&&WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)){
@@ -2065,7 +2078,10 @@ public class MainActivity extends Activity {
             catch(Throwable e){recordBrowserEvent("UA_METADATA_CAPTURE_FAILED "+e.getClass().getSimpleName());}
         }
         s.setUserAgentString(defaultWebViewUserAgent);
-        if(ownerTab!=null&&ownerTab.url!=null)applyWebsiteSettings(web,ownerTab.url);
+        if(ownerTab!=null&&ownerTab.url!=null){
+            applyWebsiteSettings(web,ownerTab.url);
+            applyBackForwardCacheForSite(web,ownerTab.url);
+        }
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(textZoom); s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -2160,6 +2176,7 @@ public class MainActivity extends Activity {
                 if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
                 applyUserAgentForUrl(v,url);
                 applyWebsiteSettings(v,url);
+                applyBackForwardCacheForSite(v,url);
                 super.onPageStarted(v,url,favicon);
             }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
