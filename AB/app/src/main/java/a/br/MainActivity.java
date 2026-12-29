@@ -161,6 +161,14 @@ public class MainActivity extends Activity {
     private int homeColumns=4, homeIconSizeDp=48, homeTileHeightDp=112, homeCornerRadiusDp=14, homeBorderWidthDp=1, homeBorderOpacity=55;
     private boolean homeShowLogo=true, homeShowSearch=true, homeShowFavorites=true;
     private int orientationMode=0;
+    private android.speech.tts.TextToSpeech textToSpeech;
+    private boolean textToSpeechReady=false,readAloudPlaying=false,readAloudPendingStart=false;
+    private String readAloudText="";
+    private java.util.ArrayList<String> readAloudChunks=new java.util.ArrayList<>();
+    private int readAloudChunkIndex=0;
+    private float readAloudRate=1.0f,readAloudPitch=1.0f;
+    private TextView readAloudStatus;
+    private Button readAloudPlayButton;
     private String homeIconStyle="rounded", homeIconColor="#E8EEF4", homeBackgroundColor="#F4F6F8", homeBackgroundUrl="", homeLogoText="A B Browser";
     private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
     private static final int MAX_TABS = 20;
@@ -2834,6 +2842,162 @@ public class MainActivity extends Activity {
         });
     }
 
+    private String decodeJavascriptString(String value){
+        if(value==null||"null".equals(value))return "";
+        try{Object parsed=new org.json.JSONTokener(value).nextValue();return parsed instanceof String?(String)parsed:String.valueOf(parsed);}
+        catch(Exception e){return value;}
+    }
+
+    private void showReaderMode(){
+        Tab t=getSelectedTab();if(t==null||t.view==null)return;
+        String js="(function(){var list=Array.prototype.slice.call(document.querySelectorAll('article,main,[role=main]'));var root=document.body,score=-1;for(var i=0;i<list.length;i++){var tx=list[i].innerText||'',sc=tx.length+(list[i].querySelectorAll('p').length*200);if(sc>score){score=sc;root=list[i];}}var text=(root&&root.innerText||'').replace(/\\\\n{3,}/g,'\\\\n\\\\n').trim();var h=root&&root.querySelector?root.querySelector('h1'):null;var title=(h&&h.innerText)||document.title||location.hostname;return JSON.stringify({title:title,text:text});})()";
+        t.view.evaluateJavascript(js,value->{
+            try{
+                org.json.JSONObject data=new org.json.JSONObject(decodeJavascriptString(value));
+                String text=data.optString("text","").trim(),title=data.optString("title","Reader mode");
+                if(text.isEmpty()){toast("No readable article text was found");return;}
+                showReaderDialog(title,text);
+            }catch(Exception e){toast("Could not extract readable page text");}
+        });
+    }
+
+    private void showReaderDialog(String title,String text){
+        android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar_Fullscreen);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xFFFFFFFF);
+        LinearLayout top=new LinearLayout(this);top.setGravity(android.view.Gravity.CENTER_VERTICAL);top.setPadding(dp(16),dp(8),dp(8),dp(8));
+        TextView heading=new TextView(this);heading.setText(title);heading.setTextSize(18);heading.setTextColor(0xFF20252B);heading.setMaxLines(1);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(heading,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button close=btn("×");top.addView(close,new LinearLayout.LayoutParams(dp(48),dp(44)));
+        root.addView(top,new LinearLayout.LayoutParams(-1,dp(56)));
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        TextView body=new TextView(this);body.setText(text);body.setTextSize(18);body.setTextColor(0xFF20252B);
+        body.setTextIsSelectable(true);body.setLineSpacing(dp(5),1.18f);body.setPadding(dp(20),dp(18),dp(20),dp(24));
+        scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        android.widget.HorizontalScrollView tools=new android.widget.HorizontalScrollView(this);tools.setHorizontalScrollBarEnabled(false);
+        LinearLayout actions=new LinearLayout(this);actions.setGravity(android.view.Gravity.CENTER_VERTICAL);actions.setPadding(dp(8),dp(5),dp(8),dp(5));
+        Button smaller=btn("A−"),larger=btn("A+"),theme=btn("Dark"),copy=btn("Copy"),share=btn("Share"),read=btn("Read aloud");
+        Button[] buttons={smaller,larger,theme,copy,share,read};
+        for(Button b:buttons){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(42));lp.setMargins(dp(3),0,dp(3),0);actions.addView(b,lp);}
+        tools.addView(actions);root.addView(tools,new LinearLayout.LayoutParams(-1,dp(54)));
+        final float[] fontSize={18f};final boolean[] dark={false};
+        smaller.setOnClickListener(v->{fontSize[0]=Math.max(14f,fontSize[0]-1f);body.setTextSize(fontSize[0]);});
+        larger.setOnClickListener(v->{fontSize[0]=Math.min(32f,fontSize[0]+1f);body.setTextSize(fontSize[0]);});
+        theme.setOnClickListener(v->{dark[0]=!dark[0];int bg=dark[0]?0xFF17191C:0xFFFFFFFF,fg=dark[0]?0xFFE6E8EB:0xFF20252B;
+            root.setBackgroundColor(bg);top.setBackgroundColor(bg);heading.setTextColor(fg);body.setBackgroundColor(bg);body.setTextColor(fg);theme.setText(dark[0]?"Light":"Dark");});
+        copy.setOnClickListener(v->copyToClipboard("Reader text",text,"Article text copied"));
+        share.setOnClickListener(v->shareText(text,"Share article text"));
+        read.setOnClickListener(v->showReadAloudDialog(text));
+        close.setOnClickListener(v->dialog.dismiss());
+        dialog.setContentView(root);dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);
+    }
+
+    private void showReadAloudForCurrentPage(){
+        Tab t=getSelectedTab();if(t==null||t.view==null)return;
+        t.view.evaluateJavascript("(function(){return document.body?document.body.innerText:'';})()",value->{
+            String text=decodeJavascriptString(value).trim();
+            if(text.isEmpty())toast("No page text is available to read aloud");
+            else showReadAloudDialog(text);
+        });
+    }
+
+    private java.util.ArrayList<String> splitReadAloudText(String text){
+        java.util.ArrayList<String> chunks=new java.util.ArrayList<>();int start=0;
+        while(start<text.length()){
+            int end=Math.min(text.length(),start+3000);
+            if(end<text.length()){
+                int cut=text.lastIndexOf(' ',end);
+                if(cut>start+900)end=cut;
+            }
+            String part=text.substring(start,end).trim();if(!part.isEmpty())chunks.add(part);
+            start=Math.max(end,start+1);
+        }
+        return chunks;
+    }
+
+    private void showReadAloudDialog(String text){
+        readAloudText=text;readAloudChunks=splitReadAloudText(text);readAloudChunkIndex=0;readAloudPlaying=false;readAloudPendingStart=false;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(10),dp(18),dp(8));
+        TextView description=new TextView(this);description.setText("Listen to the current page using your device's text-to-speech voice.");description.setTextSize(14);form.addView(description);
+        readAloudStatus=new TextView(this);readAloudStatus.setText("Ready");readAloudStatus.setPadding(0,dp(10),0,dp(8));form.addView(readAloudStatus);
+        TextView rateLabel=new TextView(this);rateLabel.setText("Speed: 1.0×");form.addView(rateLabel);
+        android.widget.SeekBar rate=new android.widget.SeekBar(this);rate.setMax(150);rate.setProgress(50);form.addView(rate);
+        TextView pitchLabel=new TextView(this);pitchLabel.setText("Pitch: 1.0×");form.addView(pitchLabel);
+        android.widget.SeekBar pitch=new android.widget.SeekBar(this);pitch.setMax(150);pitch.setProgress(50);form.addView(pitch);
+        LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER);
+        readAloudPlayButton=btn("Play");Button stop=btn("Stop");
+        row.addView(readAloudPlayButton,new LinearLayout.LayoutParams(0,dp(46),1));
+        row.addView(stop,new LinearLayout.LayoutParams(0,dp(46),1));form.addView(row);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Read aloud").setView(form).setNegativeButton("Close",null).create();
+        readAloudPlayButton.setOnClickListener(v->{if(readAloudPlaying)pauseReadAloud();else startReadAloud();});
+        stop.setOnClickListener(v->stopReadAloud());
+        rate.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean user){readAloudRate=0.5f+(p/100f);rateLabel.setText("Speed: "+String.format(java.util.Locale.US,"%.1f",readAloudRate)+"×");if(textToSpeechReady)textToSpeech.setSpeechRate(readAloudRate);}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        pitch.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int p,boolean user){readAloudPitch=0.5f+(p/100f);pitchLabel.setText("Pitch: "+String.format(java.util.Locale.US,"%.1f",readAloudPitch)+"×");if(textToSpeechReady)textToSpeech.setPitch(readAloudPitch);}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+        dialog.setOnDismissListener(d->{stopReadAloud();readAloudStatus=null;readAloudPlayButton=null;});
+        dialog.show();
+    }
+
+    private void initializeTextToSpeech(){
+        if(textToSpeech!=null)return;
+        textToSpeech=new android.speech.tts.TextToSpeech(this,status->{
+            if(status==android.speech.tts.TextToSpeech.SUCCESS){
+                textToSpeechReady=true;
+                int language=textToSpeech.setLanguage(java.util.Locale.getDefault());
+                if(language==android.speech.tts.TextToSpeech.LANG_MISSING_DATA||language==android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED)
+                    textToSpeech.setLanguage(java.util.Locale.US);
+                textToSpeech.setSpeechRate(readAloudRate);textToSpeech.setPitch(readAloudPitch);
+                textToSpeech.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+                    @Override public void onStart(String id){runOnUiThread(()->{if(readAloudStatus!=null)readAloudStatus.setText("Reading…");});}
+                    @Override public void onDone(String id){runOnUiThread(()->{if(readAloudPlaying){readAloudChunkIndex++;speakCurrentReadAloudChunk();}});}
+                    @Override public void onError(String id){runOnUiThread(()->{readAloudPlaying=false;if(readAloudStatus!=null)readAloudStatus.setText("Speech error");if(readAloudPlayButton!=null)readAloudPlayButton.setText("Play");});}
+                });
+                if(readAloudPendingStart){readAloudPendingStart=false;startReadAloud();}
+            }else{
+                readAloudPendingStart=false;readAloudPlaying=false;toast("Device text-to-speech is unavailable");
+            }
+        });
+    }
+
+    private void startReadAloud(){
+        if(readAloudText.isEmpty())return;
+        if(textToSpeech==null){readAloudPendingStart=true;if(readAloudStatus!=null)readAloudStatus.setText("Preparing voice…");initializeTextToSpeech();return;}
+        if(!textToSpeechReady){readAloudPendingStart=true;if(readAloudStatus!=null)readAloudStatus.setText("Preparing voice…");return;}
+        if(readAloudChunks.isEmpty())readAloudChunks=splitReadAloudText(readAloudText);
+        if(readAloudChunkIndex>=readAloudChunks.size())readAloudChunkIndex=0;
+        readAloudPlaying=true;textToSpeech.setSpeechRate(readAloudRate);textToSpeech.setPitch(readAloudPitch);
+        if(readAloudPlayButton!=null)readAloudPlayButton.setText("Pause");
+        if(readAloudStatus!=null)readAloudStatus.setText("Reading…");
+        speakCurrentReadAloudChunk();
+    }
+
+    private void speakCurrentReadAloudChunk(){
+        if(!readAloudPlaying||!textToSpeechReady||textToSpeech==null)return;
+        if(readAloudChunkIndex>=readAloudChunks.size()){
+            readAloudPlaying=false;if(readAloudStatus!=null)readAloudStatus.setText("Finished");
+            if(readAloudPlayButton!=null)readAloudPlayButton.setText("Play");return;
+        }
+        textToSpeech.speak(readAloudChunks.get(readAloudChunkIndex),android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"ab_reader_"+readAloudChunkIndex);
+    }
+
+    private void pauseReadAloud(){
+        readAloudPlaying=false;if(textToSpeech!=null)textToSpeech.stop();
+        if(readAloudStatus!=null)readAloudStatus.setText("Paused");
+        if(readAloudPlayButton!=null)readAloudPlayButton.setText("Play");
+    }
+
+    private void stopReadAloud(){
+        readAloudPlaying=false;readAloudPendingStart=false;readAloudChunkIndex=0;
+        if(textToSpeech!=null)textToSpeech.stop();
+        if(readAloudStatus!=null)readAloudStatus.setText("Stopped");
+        if(readAloudPlayButton!=null)readAloudPlayButton.setText("Play");
+    }
+
     private void showMainMenu(View anchor){
         final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu","Close A B"};
         final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷","×"};
@@ -3181,6 +3345,7 @@ public class MainActivity extends Activity {
         for(String id:sessions.keySet())discard(id);
         for(Tab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}
         if(isFinishing()&&vpnSource!=null)VpnTabs.release(vpnSource);
+        if(textToSpeech!=null){textToSpeech.stop();textToSpeech.shutdown();textToSpeech=null;textToSpeechReady=false;}
         web=null;super.onDestroy();
     }
 }
