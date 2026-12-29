@@ -2001,7 +2001,6 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager cookies = cookieManagerFor(findTab(web));
         cookies.setAcceptCookie(true);
-        cookies.setAcceptThirdPartyCookies(web, true);
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onReceivedIcon(WebView view,android.graphics.Bitmap icon){
                 super.onReceivedIcon(view,icon);
