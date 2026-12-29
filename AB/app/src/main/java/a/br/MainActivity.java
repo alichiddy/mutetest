@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
     private static final String KEY_CLOCK_VISIBLE="floating_clock_visible";
     private static final String KEY_CLOCK_SHOW_SECONDS="floating_clock_show_seconds";
     private static final String KEY_CLOCK_24_HOUR="floating_clock_24_hour";
+    private static final String KEY_CLOCK_12_NO_AM_PM="floating_clock_12_no_am_pm";
     private static final String KEY_LOCAL_TAB_COLOR="local_tab_color";
     private int localTabColor=0xFFB7E3FF;
     private static final String KEY_CLOCK_X="floating_clock_x";
@@ -2955,7 +2956,9 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
         boolean showSeconds=prefs.getBoolean(KEY_CLOCK_SHOW_SECONDS,true);
         boolean twentyFourHour=prefs.getBoolean(KEY_CLOCK_24_HOUR,true);
-        String pattern=(twentyFourHour?"HH":"hh")+":mm"+(showSeconds?":ss":"")+(twentyFourHour?"":" a");
+        boolean twelveHourNoAmPm=prefs.getBoolean(KEY_CLOCK_12_NO_AM_PM,false);
+        String pattern=(twentyFourHour?"HH":"hh")+":mm"+(showSeconds?":ss":"")+
+            (!twentyFourHour&&!twelveHourNoAmPm?" a":"");
         String time=new java.text.SimpleDateFormat(pattern,java.util.Locale.getDefault()).format(new java.util.Date());
         floatingClock.setText(time);
     }
@@ -2963,9 +2966,20 @@ public class MainActivity extends Activity {
     private void toggleClockFormat(){
         android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
         boolean twentyFour=prefs.getBoolean(KEY_CLOCK_24_HOUR,true);
-        prefs.edit().putBoolean(KEY_CLOCK_24_HOUR,!twentyFour).apply();
+        boolean twelveNoAmPm=prefs.getBoolean(KEY_CLOCK_12_NO_AM_PM,false);
+        String format;
+        if(twentyFour){
+            prefs.edit().putBoolean(KEY_CLOCK_24_HOUR,false).putBoolean(KEY_CLOCK_12_NO_AM_PM,false).apply();
+            format="12-hour with AM/PM";
+        }else if(!twelveNoAmPm){
+            prefs.edit().putBoolean(KEY_CLOCK_12_NO_AM_PM,true).apply();
+            format="12-hour without AM/PM";
+        }else{
+            prefs.edit().putBoolean(KEY_CLOCK_24_HOUR,true).putBoolean(KEY_CLOCK_12_NO_AM_PM,false).apply();
+            format="24-hour";
+        }
         updateFloatingClock();
-        toast(!twentyFour?"Floating clock: 24-hour format":"Floating clock: 12-hour format");
+        toast("Floating clock: "+format);
     }
 
     private void toggleClockSeconds(){
