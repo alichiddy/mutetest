@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private float lastWebTouchX,lastWebTouchY;
     private EditText address;
     private ProgressBar progress;
     private TextView status;
@@ -1071,12 +1072,20 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        web.setOnTouchListener((v,event)->{
+            if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+                lastWebTouchX=event.getX();lastWebTouchY=event.getY();
+            }
+            return false;
+        });
         web.setOnLongClickListener(v->{
-            WebView.HitTestResult hit=web.getHitTestResult();
+            WebView source=(WebView)v;
+            WebView.HitTestResult hit=source.getHitTestResult();
             if(hit==null)return false;
             int type=hit.getType();
             if(type==WebView.HitTestResult.IMAGE_TYPE||type==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE){
-                String imageUrl=hit.getExtra(); if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions(web,imageUrl);return true;}
+                String imageUrl=hit.getExtra();
+                if(imageUrl!=null&&!imageUrl.isEmpty()){showImageOrLinkedImageActions(source,imageUrl);return true;}
             }
             if(type==WebView.HitTestResult.ANCHOR_TYPE||type==WebView.HitTestResult.SRC_ANCHOR_TYPE){
                 String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions(link);return true;}
@@ -1267,6 +1276,45 @@ public class MainActivity extends Activity {
         if(callback!=null)callback.onCustomViewHidden();
         if(toolbar!=null)toolbar.setVisibility(buttonsHidden?View.GONE:View.VISIBLE);
         applyFullScreenMode();
+    }
+
+    private void showImageOrLinkedImageActions(WebView source,String imageUrl){
+        float scale=Math.max(0.1f,source.getScale());
+        float x=lastWebTouchX/scale,y=lastWebTouchY/scale;
+        String js="(function(x,y){var e=document.elementFromPoint(x,y);var a=e&&(e.closest?e.closest('a[href]'):null);return a?a.href:'';})("+x+","+y+");";
+        source.evaluateJavascript(js,value->{
+            String link="";
+            try{
+                Object parsed=new org.json.JSONTokener(value==null?"":value).nextValue();
+                if(parsed instanceof String)link=(String)parsed;
+            }catch(Exception ignored){}
+            if(link!=null&&!link.isEmpty())showLinkedImageActions(source,link,imageUrl);
+            else showImageActions(source,imageUrl);
+        });
+    }
+
+    private void showLinkedImageActions(WebView source,String link,String imageUrl){
+        String[] actions={"Open link in new tab","Open link in background tab","Open image in new tab","Save image","Copy link address","Copy image address","Share link","Share image address"};
+        new android.app.AlertDialog.Builder(this).setTitle("Linked image").setItems(actions,(d,which)->{
+            if(which==0)createTab(link,true,true);
+            else if(which==1)createTab(link,true,false);
+            else if(which==2)createTab(imageUrl,true,true);
+            else if(which==3)httpDownload(source,imageUrl,null,null,guessImageMime(imageUrl));
+            else if(which==4){
+                android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("Link address",link));
+                toast("Link copied");
+            }else if(which==5){
+                android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("Image address",imageUrl));
+                toast("Image address copied");
+            }else{
+                android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(android.content.Intent.EXTRA_TEXT,which==6?link:imageUrl);
+                startActivity(android.content.Intent.createChooser(share,which==6?"Share link":"Share image"));
+            }
+        }).setNegativeButton("Cancel",null).show();
     }
 
     private void showImageActions(WebView source,String imageUrl){
