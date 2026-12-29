@@ -139,7 +139,11 @@ public final class SubscriptionAdBlocker {
   }catch(Throwable e){if(next!=null)try{next.close();}catch(Throwable ignored){}Log.w(TAG,"Could not rebuild filter engine; previous rules retained",e);}
  }
 
- public WebResourceResponse shouldIntercept(WebView view,WebResourceRequest request){
+ public static WebResourceResponse shouldIntercept(WebView view,WebResourceRequest request){
+  SubscriptionAdBlocker manager=instance;
+  return manager==null?null:manager.shouldInterceptInternal(view,request);
+ }
+ private WebResourceResponse shouldInterceptInternal(WebView view,WebResourceRequest request){
   if(!enabled||view==null||request==null||request.getUrl()==null)return null;
   String page=view.getUrl();if(page==null||!isWebUrl(page))return null;
   try{
@@ -148,7 +152,11 @@ public final class SubscriptionAdBlocker {
   }catch(Throwable e){Log.w(TAG,"Filter match failed",e);}
   return null;
  }
- public void applyCosmeticFilters(WebView view,String url){
+ public static void applyCosmeticFilters(WebView view,String url){
+  SubscriptionAdBlocker manager=instance;
+  if(manager!=null)manager.applyCosmeticFiltersInternal(view,url);
+ }
+ private void applyCosmeticFiltersInternal(WebView view,String url){
   if(!enabled||view==null||!isWebUrl(url))return;
   try{
    String selectors;String[] rules;synchronized(engineLock){if(client==null)return;selectors=client.getElementHidingSelectors(url);rules=client.getCssRules(url);}
@@ -159,8 +167,8 @@ public final class SubscriptionAdBlocker {
    view.evaluateJavascript(js,null);
   }catch(Throwable e){Log.w(TAG,"Cosmetic filter injection failed",e);}
  }
- public void setupWebView(WebView view){}
- public void onPageStarted(WebView view,String url){}
+ public static void setupWebView(WebView view){}
+ public static void onPageStarted(WebView view,String url){}
  private static boolean isWebUrl(String u){String s=Uri.parse(u).getScheme();return "http".equalsIgnoreCase(s)||"https".equalsIgnoreCase(s);}
 
  public static final class Subscription {
