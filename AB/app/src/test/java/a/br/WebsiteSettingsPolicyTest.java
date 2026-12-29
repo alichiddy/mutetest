@@ -82,6 +82,7 @@ public class WebsiteSettingsPolicyTest {
         assertEquals("Chrome OS", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)"));
         assertEquals("Linux", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (X11; Linux x86_64)"));
         assertEquals("iOS", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"));
+        assertEquals("iOS", WebsiteSettingsPolicy.platformForUserAgent("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)"));
     }
 
     @Test public void userAgentClientHintsArchitectureAndBitnessAreDerivedSafely() {

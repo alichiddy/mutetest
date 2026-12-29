@@ -2048,6 +2048,16 @@ public class MainActivity extends Activity {
         final WebView ownerWeb=web;
         final Tab ownerTab=findTab(ownerWeb);
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
+        // Keep eligible pages alive in the WebView's back/forward cache, matching
+        // browser-style back navigation without forcing a full page reload.
+        if(WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)){
+            try{
+                androidx.webkit.WebSettingsCompat.setBackForwardCacheEnabled(s,true);
+                recordBrowserEvent(ownerWeb,"BACK_FORWARD_CACHE enabled");
+            }catch(Throwable e){
+                recordBrowserEvent(ownerWeb,"BACK_FORWARD_CACHE unavailable "+e.getClass().getSimpleName());
+            }
+        }
         s.setLoadsImagesAutomatically(ownerTab==null||ownerTab.loadImages);
         if(defaultWebViewUserAgent==null)defaultWebViewUserAgent=WebSettings.getDefaultUserAgent(this);
         if(!userAgentMetadataCaptured&&WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)){
