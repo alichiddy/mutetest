@@ -112,7 +112,8 @@ public final class SubscriptionAdBlocker {
    conn=(HttpURLConnection)new URL(target.url).openConnection();conn.setInstanceFollowRedirects(true);conn.setConnectTimeout(18000);conn.setReadTimeout(25000);
    conn.setRequestProperty("User-Agent","A B Browser/1.7");conn.setRequestProperty("Accept-Encoding","identity");conn.setRequestProperty("Accept","text/plain,*/*");
    int status=conn.getResponseCode();if(status!=200)throw new IOException("HTTP "+status);
-   byte[] data=readLimited(conn.getInputStream(),MAX_LIST_BYTES);String text=new String(data,StandardCharsets.UTF_8);\n   if(text.startsWith("\\uFEFF")){text=text.substring(1);data=text.getBytes(StandardCharsets.UTF_8);}
+   byte[] data=readLimited(conn.getInputStream(),MAX_LIST_BYTES);String text=new String(data,StandardCharsets.UTF_8);
+   if(!text.isEmpty()&&text.charAt(0)==0xFEFF){text=text.substring(1);data=text.getBytes(StandardCharsets.UTF_8);}
    if(!SubscriptionUrlPolicy.isValidFilterText(text))throw new IOException("Response is not a valid filter list");
    File tmp=new File(directory,id+".tmp");try(FileOutputStream out=new FileOutputStream(tmp)){out.write(data);out.getFD().sync();}
    File dest=fileFor(id);if(dest.exists()&&!dest.delete())throw new IOException("Cannot replace previous filter file");
