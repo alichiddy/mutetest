@@ -1424,7 +1424,7 @@ public class MainActivity extends Activity {
     private void showPasswordEditor(String origin,String username,String password){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(18),dp(8),dp(18),dp(4));
-        EditText site=new EditText(this);site.setSingleLine(true);site.setHint("Website origin (https://example.com)");site.setText(origin);
+        EditText site=new EditText(this);site.setSingleLine(true);site.setHint("Website origin (https://example.com or http://example.com)");site.setText(origin);
         EditText user=new EditText(this);user.setSingleLine(true);user.setHint("Username");user.setText(username);
         EditText pass=new EditText(this);pass.setSingleLine(true);pass.setHint("Password");
         pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);pass.setText(password);
@@ -1435,8 +1435,8 @@ public class MainActivity extends Activity {
             String originValue=site.getText().toString().trim(),usernameValue=user.getText().toString(),passwordValue=pass.getText().toString();
             try{
                 Uri parsed=Uri.parse(originValue);
-                if(!"https".equalsIgnoreCase(parsed.getScheme())||parsed.getHost()==null||parsed.getPath()!=null&&!parsed.getPath().isEmpty()&&!"/".equals(parsed.getPath())){
-                    site.setError("Enter an HTTPS website origin");return;
+                if((!"https".equalsIgnoreCase(parsed.getScheme())&&!"http".equalsIgnoreCase(parsed.getScheme()))||parsed.getHost()==null||parsed.getPath()!=null&&!parsed.getPath().isEmpty()&&!"/".equals(parsed.getPath())){
+                    site.setError("Enter a valid HTTP or HTTPS website origin");return;
                 }
                 PasswordVault.put(this,parsed.getScheme()+"://"+parsed.getAuthority(),usernameValue,passwordValue);
                 toast("Password saved");dialog.dismiss();
@@ -3488,7 +3488,7 @@ public class MainActivity extends Activity {
             "if(!u){var pi=-1;for(var i=0;i<all.length;i++)if(all[i]===p){pi=i;break;}for(var i=0;i<all.length;i++){var x=all[i],t=String(x.type||'').toLowerCase();if(x!==p&&visible(x)&&(t==='text'||t==='email'||t==='number'||t==='tel')){if(pi<0||i<pi){u=x;}if(u&&i<pi)break;}}}"+
             "if(!u&&target!==p&&target.matches&&target.matches('input')&&visible(target))u=target;return {form:f,u:u,p:p};}"+
             "function setValue(e,value){if(!e)return;var proto=Object.getPrototypeOf(e),desc=proto&&Object.getOwnPropertyDescriptor(proto,'value');if(desc&&desc.set)desc.set.call(e,value);else e.value=value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}"+
-            "function focusField(target){if(location.protocol!=='https:'||window.top!==window)return;var x=fields(target);if(!x)return;active=x;send({type:'password_focus'});}"+
+            "function focusField(target){if(!/^https?:$/.test(location.protocol)||window.top!==window)return;var x=fields(target);if(!x)return;active=x;send({type:'password_focus'});}"+
             "function capture(target){if(location.protocol!=='https:'||window.top!==window||Date.now()-lastUpdate<700)return;var x=fields(target)||active;if(!x||!x.p)return;var p=x.p.value||'',u=x.u?x.u.value:'';if(!p)return;lastUpdate=Date.now();send({type:'password_update',username:u,password:p});}"+
             "window.__abPasswordFill=function(username,password){var x=active;if(!x||!x.p||!document.documentElement.contains(x.p)){x=fields(document.activeElement);active=x;}if(!x||!x.p)return false;"+
             "if(x.u)setValue(x.u,username||'');setValue(x.p,password||'');try{x.p.focus();}catch(ignore){}return true;};"+
@@ -3532,7 +3532,7 @@ public class MainActivity extends Activity {
                 return;
             }
             if(type.startsWith("password_")){
-                if(!mainFrame||sourceWeb==null||sourceOrigin==null||!"https".equalsIgnoreCase(sourceOrigin.getScheme()))return;
+                if(!mainFrame||sourceWeb==null||sourceOrigin==null||!("https".equalsIgnoreCase(sourceOrigin.getScheme())||"http".equalsIgnoreCase(sourceOrigin.getScheme())))return;
                 String origin=sourceOrigin.getScheme()+"://"+sourceOrigin.getAuthority();
                 Tab tab=findTab(sourceWeb);
                 if(tab==null)return;
@@ -3597,8 +3597,10 @@ public class MainActivity extends Activity {
             }
         }catch(Exception ignored){}
         boolean replacing=update;
+        boolean insecure=origin!=null&&origin.toLowerCase(java.util.Locale.ROOT).startsWith("http://");
         new android.app.AlertDialog.Builder(this).setTitle(replacing?"Update password?":"Save password?")
-            .setMessage((replacing?"Update":"Save")+" the sign-in for "+(host==null?origin:host)+"?\nUsername: "+username)
+            .setMessage((replacing?"Update":"Save")+" the sign-in for "+(host==null?origin:host)+"?\nUsername: "+username+
+                (insecure?"\n\nWarning: this site uses an unencrypted HTTP connection. Your credentials may be exposed while being sent.":""))
             .setPositiveButton(replacing?"Update":"Save",(d,w)->{
                 try{PasswordVault.put(this,origin,username,password);toast((replacing?"Password updated for ":"Password saved for ")+(host==null?origin:host));}
                 catch(Exception e){toast("Could not save password: "+e.getMessage());}
