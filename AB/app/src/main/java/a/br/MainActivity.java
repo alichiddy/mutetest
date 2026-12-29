@@ -436,7 +436,6 @@ public class MainActivity extends Activity {
             settings.setTextZoom(Math.max(50,Math.min(200,zoom)));
         }catch(Exception ignored){settings.setTextZoom(textZoom);}
         CookieManager cookies=cookieManagerFor(findTab(view));
-        cookies.setAcceptCookie(Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.COOKIES,"true")));
         cookies.setAcceptThirdPartyCookies(view,Boolean.parseBoolean(websiteSetting(host,WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES,"true")));
     }
 
@@ -446,9 +445,9 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Cookies","Third-party cookies","Text size","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Third-party cookies","Text size","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
-            if(which==5){
+            if(which==4){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -457,8 +456,8 @@ public class MainActivity extends Activity {
                 edit.apply();
                 applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();toast("Website settings reset");return;
             }
-            WebsiteSettingsPolicy.Key key=which==0?WebsiteSettingsPolicy.Key.JAVASCRIPT:which==1?WebsiteSettingsPolicy.Key.IMAGES:which==2?WebsiteSettingsPolicy.Key.COOKIES:which==3?WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES:WebsiteSettingsPolicy.Key.TEXT_ZOOM;
-            if(which==4){
+            WebsiteSettingsPolicy.Key key=which==0?WebsiteSettingsPolicy.Key.JAVASCRIPT:which==1?WebsiteSettingsPolicy.Key.IMAGES:which==2?WebsiteSettingsPolicy.Key.THIRD_PARTY_COOKIES:WebsiteSettingsPolicy.Key.TEXT_ZOOM;
+            if(which==3){
                 final String[] sizes={"50%","75%","90%","100%","110%","125%","150%","175%","200%"};
                 String current=websiteSetting(site,key,String.valueOf(textZoom));int selected=4;
                 try{selected=Math.max(0,Math.min(sizes.length-1,java.util.Arrays.asList(sizes).indexOf(Integer.parseInt(current)+"%")));}catch(Exception ignored){}
