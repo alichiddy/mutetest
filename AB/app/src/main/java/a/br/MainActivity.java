@@ -2403,6 +2403,29 @@ public class MainActivity extends Activity {
                     recordYouTubeNetworkIssue("Network "+error.getErrorCode()+" "+error.getDescription()+" "+request.getUrl().getHost());
                 super.onReceivedError(v,request,error);
             }
+            @Override public boolean onRenderProcessGone(WebView crashedView,android.webkit.RenderProcessGoneDetail detail){
+                boolean crashed=detail!=null&&detail.didCrash();
+                Tab crashedTab=findTab(crashedView);
+                recordBrowserEvent(crashedView,"RENDER_PROCESS_GONE crashed="+crashed);
+                if(crashedTab!=null){
+                    int scroll=crashedView.getScrollY();
+                    if(scroll>0){crashedTab.scrollY=scroll;crashedTab.restoreScroll=true;}
+                    String currentUrl=crashedView.getUrl();
+                    if(currentUrl!=null&&!currentUrl.isEmpty())crashedTab.url=currentUrl;
+                    crashedTab.view=null;
+                }
+                if(crashedView==web)web=null;
+                try{if(tabHost!=null&&crashedView.getParent()==tabHost)tabHost.removeView(crashedView);}catch(Throwable ignored){}
+                try{crashedView.destroy();}catch(Throwable ignored){}
+                if(crashedTab!=null&&tabs.indexOf(crashedTab)==selectedTab){
+                    toast("This page crashed. Restoring the tab…");
+                    showSelectedTab();
+                }else{
+                    refreshTabs();
+                    persistState();
+                }
+                return true;
+            }
             @Override public void onReceivedSslError(WebView v,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
                 recordBrowserEvent(v,"SSL_ERROR "+(error==null?"unknown":error.toString()));
                 runOnUiThread(()->showSslCertificateDecision(v,handler,error));
