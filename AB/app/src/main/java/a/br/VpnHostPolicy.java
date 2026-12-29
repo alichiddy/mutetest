@@ -13,17 +13,17 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Builds the safe, domain-based routing plan used by A B's per-tab VPN controls.
+ * Builds the best-effort, domain-based Helper routing plan used by A B's per-tab controls.
  *
  * AndroidX WebView proxy overrides are process-wide, not per-WebView. Therefore this
- * policy gives VPN routing priority whenever a host has been learned from any VPN tab. This
- * intentionally means a shared host cannot be independently routed by two tabs.
+ * policy gives Helper routing applies only to known Helper-tab hosts. A host also used by a regular tab
+ * stays direct because WebView proxy overrides are process-wide, not per-WebView.
  */
 final class VpnHostPolicy {
     static final int NONE = 0;
-    static final int ONLY_LOCAL = 1;
+    static final int ONLY_HELPER = 1;
 
-    static final List<String> VPN_SEEDS = Collections.unmodifiableList(Arrays.asList(
+    static final List<String> HELPER_SEEDS = Collections.unmodifiableList(Arrays.asList(
         "claude.ai", "*.claude.ai",
         "anthropic.com", "*.anthropic.com",
         "claude.com", "*.claude.com"
@@ -65,32 +65,38 @@ final class VpnHostPolicy {
             }
         }
 
-        Set<String> vpn = new TreeSet<>(VPN_SEEDS);
+        Set<String> direct = new TreeSet<>();
         if (hostsByTab != null) {
             for (Map.Entry<String, ? extends Set<String>> entry : hostsByTab.entrySet()) {
                 if (localIds.contains(entry.getKey())) continue;
                 Set<String> hosts = entry.getValue();
-                if (hosts != null) for (String host : hosts) addHost(vpn, host);
+                if (hosts != null) {
+                    for (String raw : hosts) {
+                        String host = normalize(raw);
+                        if (!host.isEmpty() && !matchesAny(host, new HashSet<>(HELPER_SEEDS))) direct.add(host);
+                    }
+                }
             }
         }
 
         Set<String> conflicts = new TreeSet<>();
         for (String host : local) {
-            if (matchesAny(host, vpn)) conflicts.add(host);
+            if (direct.contains(host)) conflicts.add(host);
         }
 
-        // Conservative allow-list: only known Local hosts can leave the VPN.
-        // Unknown hosts default to the VPN until learned, avoiding accidental leaks.
-        Set<String> onlyLocal = new TreeSet<>();
+        // Only known Helper-tab domains are proxied. Unknown domains remain direct until learned.
+        // The configured Helper seeds are always sent through Helper while any Helper tab is active.
+        Set<String> onlyHelper = new TreeSet<>();
         for (String host : local) {
-            if (!matchesAny(host, vpn)) onlyLocal.add(host);
+            if (!direct.contains(host)) onlyHelper.add(host);
         }
-        if (onlyLocal.isEmpty()) {
+        onlyHelper.addAll(HELPER_SEEDS);
+        if (onlyHelper.isEmpty()) {
             return new Plan(NONE, Collections.emptyList(), conflicts);
         }
-        ArrayList<String> rules = new ArrayList<>(onlyLocal);
+        ArrayList<String> rules = new ArrayList<>(onlyHelper);
         if (rules.size() > 600) rules = new ArrayList<>(rules.subList(0, 600));
-        return new Plan(ONLY_LOCAL, rules, conflicts);
+        return new Plan(ONLY_HELPER, rules, conflicts);
     }
 
     static String normalize(String host) {
