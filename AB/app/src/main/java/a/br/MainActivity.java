@@ -508,7 +508,8 @@ public class MainActivity extends Activity {
             String mobile=defaultWebViewUserAgent==null?WebSettings.getDefaultUserAgent(this):defaultWebViewUserAgent;
             settings.setUserAgentString(mobile.replace("Mobile ","").replace("Android ","X11; Linux x86_64 "));
         }
-        if(desktopSite)applyUserAgentClientHints(settings,settings.getUserAgentString(),false);
+        if(desktopSite&&(customUa==null||customUa.trim().isEmpty()))
+            applyUserAgentClientHints(settings,settings.getUserAgentString(),false);
         settings.setUseWideViewPort(desktopSite);
         settings.setLoadWithOverviewMode(desktopSite);
         try{
