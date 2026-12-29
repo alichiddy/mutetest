@@ -2114,7 +2114,7 @@ public class MainActivity extends Activity {
         if(source==null||blockedResources.isEmpty())return;
         org.json.JSONArray array=new org.json.JSONArray();
         for(String url:blockedResources)array.put(url);
-        String js="(function(list){try{var nodes=document.querySelectorAll('img,iframe,video,source,a');for(var i=0;i<nodes.length;i++){var e=nodes[i],u=e.currentSrc||e.src||e.href;if(u&&list.indexOf(u)>=0){var p=e.closest('a')||e;p.style.setProperty('display','none','important');}}}catch(e){}})("+array.toString()+")";
+        String js="(function(list){try{function hide(){var nodes=document.querySelectorAll('img,iframe,video,source,a');for(var i=0;i<nodes.length;i++){var e=nodes[i],u=e.currentSrc||e.src||e.href;if(u&&list.indexOf(u)>=0){var p=e.closest('a')||e;p.style.setProperty('display','none','important');}}}hide();if(!window.__abAdHideObserver){window.__abAdHideObserver=new MutationObserver(hide);window.__abAdHideObserver.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href']});}}catch(e){}})("+array.toString()+")";
         source.evaluateJavascript(js,null);
     }
 
