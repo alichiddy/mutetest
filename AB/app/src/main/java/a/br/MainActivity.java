@@ -413,10 +413,22 @@ public class MainActivity extends Activity {
         try{return "ab.home".equalsIgnoreCase(Uri.parse(url).getHost());}catch(Exception ignored){return false;}
     }
 
+    private void prepareWebViewForUrl(WebView view,String url){
+        if(view==null||url==null)return;
+        applyUserAgentForUrl(view,url);
+        applyWebsiteSettings(view,url);
+    }
+
+    private void loadUrlWithWebsiteSettings(WebView view,String url){
+        if(view==null||url==null)return;
+        prepareWebViewForUrl(view,url);
+        view.loadUrl(url);
+    }
+
     private void loadTabUrl(Tab tab,String url){
         if(tab==null||tab.view==null)return;
         if(isHomePageUrl(url))renderHomePage(tab);
-        else{applyUserAgentForUrl(tab.view,url);applyWebsiteSettings(tab.view,url);tab.view.loadUrl(url);}
+        else loadUrlWithWebsiteSettings(tab.view,url);
     }
 
     private String websiteSettingKey(String host,WebsiteSettingsPolicy.Key key){
@@ -1711,7 +1723,7 @@ public class MainActivity extends Activity {
 
     private void openBookmark(HistoryEntry entry){
         if(web==null||entry==null)return;Tab t=findTab(web);if(t!=null)VpnTabs.learn(t.id,Uri.parse(entry.url).getHost());
-        applyUserAgentForUrl(web,entry.url);web.loadUrl(entry.url);
+        loadUrlWithWebsiteSettings(web,entry.url);
     }
 
     private void showBookmarkActions(HistoryEntry entry){
@@ -1853,8 +1865,7 @@ public class MainActivity extends Activity {
         String scheme=Uri.parse(s).getScheme();
         if(!"http".equalsIgnoreCase(scheme)&&!"https".equalsIgnoreCase(scheme)){toast("Only HTTP and HTTPS pages are supported");return;}
         Tab current=findTab(web); if(current!=null)VpnTabs.learn(current.id,Uri.parse(s).getHost());
-        applyUserAgentForUrl(web,s);
-        web.loadUrl(s);
+        loadUrlWithWebsiteSettings(web,s);
     }
 
     private void loadBrowserDiagnostics(){
@@ -2167,7 +2178,7 @@ public class MainActivity extends Activity {
                                 final String redirectTarget=uri.toString();
                                 showSiteActionPrompt(sourceTab,sourceOrigin,"redirect","Allow cross-origin redirect?",
                                     sourceOrigin+" is redirecting this tab to "+targetOrigin+".",
-                                    ()->v.post(()->{if(!isFinishing()){applyUserAgentForUrl(v,redirectTarget);v.loadUrl(redirectTarget);}}),
+                                    ()->v.post(()->{if(!isFinishing()){loadUrlWithWebsiteSettings(v,redirectTarget);}}),
                                     ()->recordBrowserEvent(v,"CROSS_ORIGIN_REDIRECT_BLOCKED "+redirectTarget));
                                 return true;
                             }
@@ -2183,7 +2194,7 @@ public class MainActivity extends Activity {
                     if(r.isForMainFrame()&&isYouTubeUrl(uri.toString())&&isGoogleHost(sourceHost)){
                         final String target=uri.toString();
                         recordBrowserEvent(v,"NAV_REDIRECT_DIRECT "+target);
-                        v.post(()->{if(!isFinishing()){applyUserAgentForUrl(v,target);v.loadUrl(target);}});
+                        v.post(()->{if(!isFinishing()){loadUrlWithWebsiteSettings(v,target);}});
                         return true;
                     }
                     return false;
@@ -2661,7 +2672,7 @@ public class MainActivity extends Activity {
             if("customize".equals(action)){showContextMenuSettings();return;}
             if("img_open_background".equals(action))createTab(imageUrl,true,false);
             else if("img_open_new".equals(action))createTab(imageUrl,true,true);
-            else if("img_view".equals(action)){applyUserAgentForUrl(source,imageUrl);source.loadUrl(imageUrl);}
+            else if("img_view".equals(action)){loadUrlWithWebsiteSettings(source,imageUrl);}
             else if("img_save".equals(action))saveImageToGallery(source,imageUrl);
             else if("img_download".equals(action))httpDownload(source,imageUrl,source.getSettings().getUserAgentString(),null,guessImageMime(imageUrl));
             else if("img_copy".equals(action))copyImageToClipboard(source,imageUrl);
@@ -2695,7 +2706,7 @@ public class MainActivity extends Activity {
             if("customize".equals(action)){showContextMenuSettings();return;}
             if("link_open_background".equals(action))createTab(link,true,false);
             else if("link_open_new".equals(action))createTab(link,true,true);
-            else if("link_open_current".equals(action)){Tab t=findTab(source);if(t!=null)VpnTabs.learn(t.id,Uri.parse(link).getHost());applyUserAgentForUrl(source,link);source.loadUrl(link);}
+            else if("link_open_current".equals(action)){Tab t=findTab(source);if(t!=null)VpnTabs.learn(t.id,Uri.parse(link).getHost());loadUrlWithWebsiteSettings(source,link);}
             else if("link_copy_text".equals(action))copyLinkText(source,link);
             else if("link_select_text".equals(action))selectLinkText(source,link);
             else if("link_copy".equals(action))copyToClipboard("Link address",link,"Link copied");
