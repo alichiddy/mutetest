@@ -1,11 +1,9 @@
 # Third-party notices
 
-## AdblockAndroid
+## Native filter engine
 
-A B Browser uses the AdblockAndroid `ad-filter` module from:
+The native ABP-compatible engine is derived from Edsuns/AdblockAndroid, pinned to `a585487eb19328f635a5b7b983fa38d4c97f2bc8`, under LGPL-2.1. The full upstream license is included in `licenses/AdblockAndroid-LICENSE.txt`. The JNI bridge has been adapted for A B Browser with null-terminated filter input and null-safe matched-rule strings. Upstream: https://github.com/Edsuns/AdblockAndroid
 
-- Project: https://github.com/Edsuns/AdblockAndroid
-- Pinned source revision: `a585487eb19328f635a5b7b983fa38d4c97f2bc8`
-- License: GNU Lesser General Public License, version 2.1 (LGPL-2.1)
+## Java client API
 
-The upstream project contains the corresponding source code and license. The pinned revision is used without local modifications. Its native ad-blocking implementation is based on Brave's ad-block code; see the upstream repository for its third-party attribution and source notices.
+The Java JNI client and resource-type adapter follow the AdBlockClient/ResourceType API shape from DuckDuckGo Android 5.38.1, under Apache-2.0. Upstream: https://github.com/duckduckgo/Android/tree/5.38.1

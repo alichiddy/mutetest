@@ -2383,6 +2383,7 @@ public class MainActivity extends Activity {
                 if(v==web){progressContainer.setVisibility(View.GONE);cancelLoadingButton.setVisibility(View.GONE);}
                 recordBrowserEvent(v,"PAGE_FINISHED "+url);
                 applyBlockedResourcesToPage(v);
+                if(isSiteAdBlockingEnabled(url))SubscriptionAdBlocker.applyCosmeticFilters(v,url);
                 Tab pageTab=findTab(v);if(pageTab!=null)applyNightModeToPage(v,pageTab);
                 if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
@@ -2956,90 +2957,73 @@ public class MainActivity extends Activity {
     }
 
     private void showAdBlockManager(){
-        io.github.edsuns.adfilter.AdFilter engine=SubscriptionAdBlocker.get();
-        if(engine==null){
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();
+        if(manager==null){
             new android.app.AlertDialog.Builder(this).setTitle("Ad blocking")
                 .setMessage("Subscription filtering is unavailable. Manually marked ads remain active.")
-                .setPositiveButton("Marked ads", (d,w)->showBlockedResourcesManager())
+                .setPositiveButton("Marked ads",(d,w)->showBlockedResourcesManager())
                 .setNegativeButton("Close",null).show();return;
         }
-        io.github.edsuns.adfilter.FilterViewModel vm=engine.getViewModel();
-        boolean enabled=Boolean.TRUE.equals(vm.getIsEnabled().getValue());
-        java.util.Map<String,io.github.edsuns.adfilter.Filter> filters=vm.getFilters().getValue();
-        int count=filters==null?0:filters.size();
+        boolean enabled=manager.isEnabled();
+        int count=manager.getSubscriptions().size();
         String[] actions={"Subscription filters: "+(enabled?"On":"Off"),"Manage filter subscriptions","Add filter subscription","Update all subscriptions","Marked ads"};
-        new android.app.AlertDialog.Builder(this).setTitle("Ad blocking · "+count+" subscriptions")
+        new android.app.AlertDialog.Builder(this).setTitle("Ad blocking · "+count+" subscriptions · "+manager.getFilterCount()+" rules")
             .setItems(actions,(d,which)->{
-                if(which==0){
-                    vm.getIsEnabled().setValue(!enabled);
-                    toast(!enabled?"Subscription ad blocking enabled":"Subscription ad blocking disabled; manually marked ads remain active");
-                }else if(which==1)showFilterSubscriptions();
+                if(which==0){manager.setEnabled(!enabled);toast(!enabled?"Subscription ad blocking enabled":"Subscription ad blocking disabled; manually marked ads remain active");}
+                else if(which==1)showFilterSubscriptions();
                 else if(which==2)showAddFilterSubscription();
-                else if(which==3){
-                    if(filters!=null)for(io.github.edsuns.adfilter.Filter filter:filters.values())vm.download(filter.getId());
-                    toast("Filter updates queued");
-                }else showBlockedResourcesManager();
+                else if(which==3){manager.updateAll();toast("Filter updates queued");}
+                else showBlockedResourcesManager();
             }).setNegativeButton("Close",null).show();
     }
 
     private void showFilterSubscriptions(){
-        io.github.edsuns.adfilter.AdFilter engine=SubscriptionAdBlocker.get();
-        if(engine==null)return;
-        io.github.edsuns.adfilter.FilterViewModel vm=engine.getViewModel();
-        java.util.Map<String,io.github.edsuns.adfilter.Filter> map=vm.getFilters().getValue();
-        java.util.ArrayList<io.github.edsuns.adfilter.Filter> items=map==null?new java.util.ArrayList<>():new java.util.ArrayList<>(map.values());
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
+        java.util.ArrayList<SubscriptionAdBlocker.Subscription> items=new java.util.ArrayList<>(manager.getSubscriptions());
         if(items.isEmpty()){
             new android.app.AlertDialog.Builder(this).setTitle("Filter subscriptions").setMessage("No filter subscriptions have been added.")
-                .setPositiveButton("Add", (d,w)->showAddFilterSubscription()).setNegativeButton("Close",null).show();return;
+                .setPositiveButton("Add",(d,w)->showAddFilterSubscription()).setNegativeButton("Close",null).show();return;
         }
         String[] labels=new String[items.size()];
         for(int i=0;i<items.size();i++){
-            io.github.edsuns.adfilter.Filter f=items.get(i);
-            labels[i]=f.getName()+" · "+(f.isEnabled()?"On":"Off")+" · "+f.getFiltersCount()+" rules";
+            SubscriptionAdBlocker.Subscription f=items.get(i);
+            labels[i]=f.name+" · "+(f.enabled?"On":"Off")+" · "+f.ruleCount+" rules"+(f.lastError.isEmpty()?"":" · Update failed");
         }
         new android.app.AlertDialog.Builder(this).setTitle("Filter subscriptions").setItems(labels,(d,which)->showFilterSubscriptionOptions(items.get(which)))
-            .setPositiveButton("Add", (d,w)->showAddFilterSubscription()).setNegativeButton("Close",null).show();
+            .setPositiveButton("Add",(d,w)->showAddFilterSubscription()).setNegativeButton("Close",null).show();
     }
 
-    private void showFilterSubscriptionOptions(io.github.edsuns.adfilter.Filter filter){
-        io.github.edsuns.adfilter.AdFilter engine=SubscriptionAdBlocker.get();
-        if(engine==null||filter==null)return;
-        io.github.edsuns.adfilter.FilterViewModel vm=engine.getViewModel();
-        String[] actions={filter.isEnabled()?"Disable":"Enable","Update","Rename","Remove"};
-        new android.app.AlertDialog.Builder(this).setTitle(filter.getName()).setItems(actions,(d,which)->{
-            if(which==0){
-                vm.setFilterEnabled(filter.getId(),!filter.isEnabled(),true);
-                toast(filter.isEnabled()?"Filter enabled":"Filter disabled");
-            }else if(which==1){vm.download(filter.getId());toast("Filter update queued");}
+    private void showFilterSubscriptionOptions(SubscriptionAdBlocker.Subscription filter){
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null||filter==null)return;
+        String[] actions={filter.enabled?"Disable":"Enable","Update","Rename","Remove"};
+        String detail=filter.url+(filter.lastError.isEmpty()?"":"\nLast update error: "+filter.lastError);
+        new android.app.AlertDialog.Builder(this).setTitle(filter.name).setMessage(detail).setItems(actions,(d,which)->{
+            if(which==0){manager.setSubscriptionEnabled(filter.id,!filter.enabled);toast(filter.enabled?"Filter disabled":"Filter enabled");}
+            else if(which==1){manager.updateSubscription(filter.id);toast("Filter update queued");}
             else if(which==2){
-                EditText name=new EditText(this);name.setSingleLine(true);name.setText(filter.getName());
+                EditText name=new EditText(this);name.setSingleLine(true);name.setText(filter.name);
                 new android.app.AlertDialog.Builder(this).setTitle("Rename filter").setView(name)
-                    .setPositiveButton("Save",(d2,w)->{String value=name.getText().toString().trim();if(!value.isEmpty())vm.renameFilter(filter.getId(),value);})
+                    .setPositiveButton("Save",(d2,w)->{String value=name.getText().toString().trim();if(!value.isEmpty())manager.renameSubscription(filter.id,value);})
                     .setNegativeButton("Cancel",null).show();
             }else{
                 new android.app.AlertDialog.Builder(this).setTitle("Remove filter subscription?")
-                    .setMessage(filter.getName()).setPositiveButton("Remove",(d2,w)->{vm.removeFilter(filter.getId());toast("Filter removed");})
+                    .setMessage(filter.name).setPositiveButton("Remove",(d2,w)->{manager.removeSubscription(filter.id);toast("Filter removed");})
                     .setNegativeButton("Cancel",null).show();
             }
         }).setNegativeButton("Close",null).show();
     }
 
     private void showAddFilterSubscription(){
-        io.github.edsuns.adfilter.AdFilter engine=SubscriptionAdBlocker.get();
-        if(engine==null)return;
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
         EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Filter name");
         EditText url=new EditText(this);url.setSingleLine(true);url.setHint("https://example.com/filters.txt");
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(20),dp(8),dp(20),dp(4));panel.addView(name);panel.addView(url);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),dp(8),dp(20),dp(4));panel.addView(name);panel.addView(url);
         new android.app.AlertDialog.Builder(this).setTitle("Add filter subscription").setView(panel)
             .setPositiveButton("Add",(d,w)->{
                 String label=name.getText().toString().trim(),address=url.getText().toString().trim();
-                Uri parsed=Uri.parse(address);String scheme=parsed.getScheme();
-                if(label.isEmpty()||parsed.getHost()==null||!("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme))){
-                    toast("Enter a name and a valid HTTP or HTTPS filter URL");return;
-                }
-                io.github.edsuns.adfilter.Filter filter=engine.getViewModel().addFilter(label,address);
-                engine.getViewModel().download(filter.getId());toast("Filter subscription added");
+                if(label.isEmpty()||!SubscriptionUrlPolicy.isValidUrl(address)){toast("Enter a name and a valid HTTP or HTTPS filter URL");return;}
+                if(manager.addSubscription(label,address))toast("Filter subscription added; download queued");
+                else toast("This filter URL is already subscribed or invalid");
             }).setNegativeButton("Cancel",null).show();
     }
 
