@@ -99,9 +99,13 @@ public class MainActivity extends Activity {
         scrollHandler.removeCallbacks(scrollTask);Tab t=getSelectedTab();
         if(t!=null&&t.autoScrollEnabled&&!t.autoScrollTouchActive&&t.view!=null)scrollHandler.post(scrollTask);
     }
+    private float lastWebTouchX,lastWebTouchY;
+    private WebView lastWebTouchView;
     private void onWebTouchForReadingControls(WebView view,android.view.MotionEvent event){
         Tab t=findTab(view);if(t==null)return;
         if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+            float scale=Math.max(0.1f,view.getScale());
+            lastWebTouchX=event.getX()/scale;lastWebTouchY=event.getY()/scale;lastWebTouchView=view;
             t.autoScrollTouchActive=true;if(t==getSelectedTab())scrollHandler.removeCallbacks(scrollTask);
         }else if(event.getAction()==android.view.MotionEvent.ACTION_UP||event.getAction()==android.view.MotionEvent.ACTION_CANCEL){
             t.autoScrollTouchActive=false;if(t==getSelectedTab())updateAutoScrollScheduler();
@@ -1661,14 +1665,18 @@ public class MainActivity extends Activity {
             }
         });
         web.setOnLongClickListener(v->{
-            WebView.HitTestResult hit=web.getHitTestResult();
+            WebView source=(WebView)v;
+            WebView.HitTestResult hit=source.getHitTestResult();
             if(hit==null)return false;
             int type=hit.getType();
             if(type==WebView.HitTestResult.IMAGE_TYPE||type==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE){
-                String imageUrl=hit.getExtra(); if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions((WebView)v,imageUrl);return true;}
+                String imageUrl=hit.getExtra();if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions(source,imageUrl);return true;}
             }
             if(type==WebView.HitTestResult.ANCHOR_TYPE||type==WebView.HitTestResult.SRC_ANCHOR_TYPE){
-                String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions((WebView)v,link);return true;}
+                String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions(source,link);return true;}
+            }
+            if(type==WebView.HitTestResult.UNKNOWN_TYPE&&lastWebTouchView==source){
+                showTextActions(source,lastWebTouchX,lastWebTouchY);return true;
             }
             return false;
         });
@@ -1896,31 +1904,188 @@ public class MainActivity extends Activity {
         applyFullScreenMode();
     }
 
+    private interface ImageFileCallback { void onResult(java.io.File file,String mime,String error); }
+
     private void showImageActions(WebView source,String imageUrl){
-        String[] actions={"Open image","Open in new tab","Open in background tab","Save image","Copy image address","Share image","Search by image"};
+        String[] actions={"View image","Open in new tab","Open in background","Save image","Download image","Copy image","Copy image address","Share image","Search by image","Page info"};
         new android.app.AlertDialog.Builder(this).setTitle("Image").setItems(actions,(d,which)->{
             if(which==0){applyUserAgentForUrl(source,imageUrl);source.loadUrl(imageUrl);}
             else if(which==1)createTab(imageUrl,true,true);
             else if(which==2)createTab(imageUrl,true,false);
-            else if(which==3)httpDownload(source,imageUrl,null,null,guessImageMime(imageUrl));
-            else if(which==4)copyToClipboard("Image address",imageUrl,"Image address copied");
-            else if(which==5)shareText(imageUrl,"Share image");
-            else if(which==6)createTab("https://www.google.com/searchbyimage?image_url="+Uri.encode(imageUrl),true,true);
+            else if(which==3)saveImageToGallery(source,imageUrl);
+            else if(which==4)httpDownload(source,imageUrl,source.getSettings().getUserAgentString(),null,guessImageMime(imageUrl));
+            else if(which==5)copyImageToClipboard(source,imageUrl);
+            else if(which==6)copyToClipboard("Image address",imageUrl,"Image address copied");
+            else if(which==7)shareImageFile(source,imageUrl);
+            else if(which==8)createTab("https://www.google.com/searchbyimage?image_url="+Uri.encode(imageUrl),true,true);
+            else if(which==9)showImageInfo(source,imageUrl);
         }).setNegativeButton("Cancel",null).show();
     }
 
     private void showLinkActions(WebView source,String link){
-        String[] actions={"Open in new tab","Open in background tab","Open in current tab","Copy link address","Copy link text","Copy download link","Add bookmark","Share link","Open externally"};
+        String[] actions={"Open in background","Open in new tab","Open in current tab","Copy link text","Select text","Copy link","Copy download link","Add bookmark","Share","Open externally","Page info"};
         new android.app.AlertDialog.Builder(this).setTitle("Link").setItems(actions,(d,which)->{
-            if(which==0)createTab(link,true,true);
-            else if(which==1)createTab(link,true,false);
+            if(which==0)createTab(link,true,false);
+            else if(which==1)createTab(link,true,true);
             else if(which==2){Tab t=findTab(source);if(t!=null)VpnTabs.learn(t.id,Uri.parse(link).getHost());applyUserAgentForUrl(source,link);source.loadUrl(link);}
-            else if(which==3||which==5)copyToClipboard(which==3?"Link address":"Download link",link,which==3?"Link copied":"Download link copied");
-            else if(which==4)copyLinkText(source,link);
-            else if(which==6)addBookmarkForLink(source,link);
-            else if(which==7)shareText(link,"Share link");
-            else if(which==8)openExternalLink(link);
+            else if(which==3)copyLinkText(source,link);
+            else if(which==4)selectLinkText(source,link);
+            else if(which==5||which==6)copyToClipboard(which==5?"Link address":"Download link",link,which==5?"Link copied":"Download link copied");
+            else if(which==7)addBookmarkForLink(source,link);
+            else if(which==8)shareText(link,"Share link");
+            else if(which==9)openExternalLink(link);
+            else if(which==10)showLinkInfo(source,link);
         }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void showTextActions(WebView source,float x,float y){
+        String js="(function(x,y){try{var r=document.caretRangeFromPoint?document.caretRangeFromPoint(x,y):null;if(!r&&document.caretPositionFromPoint){var p=document.caretPositionFromPoint(x,y);if(p){r=document.createRange();r.setStart(p.offsetNode,p.offset);r.collapse(true);}}if(!r)return JSON.stringify({text:'',word:''});var n=r.startContainer,el=n.nodeType===1?n:n.parentElement,b=el;while(b&&b!==document.body&&!/^(P|LI|PRE|BLOCKQUOTE|H[1-6]|TD|TH|ARTICLE)$/.test(b.tagName)){if((b.innerText||'').trim().length>0&&b.children.length>4)break;b=b.parentElement;}if(!b)b=el||document.body;var text=(b.innerText||b.textContent||'').trim(),word='';if(n.nodeType===3){var t=n.nodeValue||'',o=r.startOffset,st=o,en=o;while(st>0&&!/\\\\s/.test(t.charAt(st-1)))st--;while(en<t.length&&!/\\\\s/.test(t.charAt(en)))en++;word=t.slice(st,en).trim();}return JSON.stringify({text:text,word:word});}catch(e){return JSON.stringify({text:'',word:''});}})("+x+","+y+")";
+        source.evaluateJavascript(js,value->{
+            try{
+                Object parsed=new org.json.JSONTokener(value).nextValue();
+                if(!(parsed instanceof String))return;
+                org.json.JSONObject data=new org.json.JSONObject((String)parsed);
+                String text=data.optString("text","").trim();
+                String word=data.optString("word","").trim();
+                if(text.isEmpty())text=word;
+                if(text.isEmpty())return;
+                String copyValue=text;
+                String[] actions={"Select text","Copy text"};
+                new android.app.AlertDialog.Builder(this).setTitle("Text").setItems(actions,(d,which)->{
+                    if(which==0)showSelectableTextDialog(copyValue);
+                    else copyToClipboard("Page text",copyValue,"Text copied");
+                }).setNegativeButton("Cancel",null).show();
+            }catch(Exception ignored){}
+        });
+    }
+
+    private void showSelectableTextDialog(String text){
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        TextView content=new TextView(this);content.setText(text);content.setTextIsSelectable(true);content.setTextSize(16);
+        content.setTextColor(0xFF20252B);content.setPadding(dp(18),dp(14),dp(18),dp(14));scroll.addView(content);
+        new android.app.AlertDialog.Builder(this).setTitle("Select text").setView(scroll)
+            .setPositiveButton("Copy selected text",(d,w)->{
+                int start=content.getSelectionStart(),end=content.getSelectionEnd();
+                String value=(start>=0&&end>start)?text.substring(start,end):text;
+                copyToClipboard("Page text",value,"Text copied");
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void selectLinkText(WebView source,String link){
+        String js="(function(u){var a=document.querySelectorAll('a');for(var i=0;i<a.length;i++){if(a[i].href===u)return (a[i].innerText||a[i].textContent||a[i].getAttribute('aria-label')||'').trim();}return '';})("+org.json.JSONObject.quote(link)+")";
+        source.evaluateJavascript(js,value->{
+            String text="";
+            try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)text=((String)parsed).trim();}catch(Exception ignored){}
+            if(text.isEmpty())text=link;
+            showSelectableTextDialog(text);
+        });
+    }
+
+    private void showImageInfo(WebView source,String imageUrl){
+        String js="(function(u){var a=[].slice.call(document.images).find(x=>x.currentSrc===u||x.src===u);return JSON.stringify({alt:a?a.alt:'',width:a?a.naturalWidth:0,height:a?a.naturalHeight:0});})("+org.json.JSONObject.quote(imageUrl)+")";
+        source.evaluateJavascript(js,value->{
+            String alt="";int width=0,height=0;
+            try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String){org.json.JSONObject o=new org.json.JSONObject((String)parsed);alt=o.optString("alt","");width=o.optInt("width",0);height=o.optInt("height",0);}}catch(Exception ignored){}
+            String info="Image URL: "+imageUrl+"\\nDimensions: "+width+" × "+height+(alt.isEmpty()?"":"\\nAlt text: "+alt)+"\\nPage: "+(source.getUrl()==null?"":source.getUrl());
+            new android.app.AlertDialog.Builder(this).setTitle("Page info").setMessage(info)
+                .setPositiveButton("Copy image address",(d,w)->copyToClipboard("Image address",imageUrl,"Image address copied"))
+                .setNegativeButton("Close",null).show();
+        });
+    }
+
+    private void showLinkInfo(WebView source,String link){
+        String js="(function(u){var a=[].slice.call(document.links).find(x=>x.href===u);return a?(a.innerText||a.textContent||a.title||'').trim():'';})("+org.json.JSONObject.quote(link)+")";
+        source.evaluateJavascript(js,value->{
+            String label="";
+            try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String)label=(String)parsed;}catch(Exception ignored){}
+            String info="Link: "+link+(label.trim().isEmpty()?"":"\\nText: "+label.trim())+"\\nPage: "+(source.getUrl()==null?"":source.getUrl());
+            new android.app.AlertDialog.Builder(this).setTitle("Page info").setMessage(info)
+                .setPositiveButton("Copy link",(d,w)->copyToClipboard("Link address",link,"Link copied"))
+                .setNegativeButton("Close",null).show();
+        });
+    }
+
+    private void downloadImageToCache(WebView source,String imageUrl,ImageFileCallback callback){
+        String ua=source.getSettings().getUserAgentString(),referer=source.getUrl();
+        Tab tab=findTab(source);String cookie=cookieManagerFor(tab).getCookie(imageUrl);
+        new Thread(()->{
+            java.io.File file=null;String mime=guessImageMime(imageUrl),error=null;
+            java.net.HttpURLConnection connection=null;
+            try{
+                Uri uri=Uri.parse(imageUrl);String scheme=uri.getScheme();
+                if(!"http".equalsIgnoreCase(scheme)&&!"https".equalsIgnoreCase(scheme))throw new java.io.IOException("Only HTTP and HTTPS images can be copied or shared");
+                connection=(java.net.HttpURLConnection)new java.net.URL(imageUrl).openConnection();
+                connection.setInstanceFollowRedirects(true);connection.setConnectTimeout(15000);connection.setReadTimeout(20000);
+                if(ua!=null)connection.setRequestProperty("User-Agent",ua);
+                if(cookie!=null&&!cookie.isEmpty())connection.setRequestProperty("Cookie",cookie);
+                if(referer!=null&&!referer.isEmpty())connection.setRequestProperty("Referer",referer);
+                int status=connection.getResponseCode();if(status<200||status>=300)throw new java.io.IOException("Image request returned "+status);
+                String responseMime=connection.getContentType();if(responseMime!=null){int semi=responseMime.indexOf(';');if(semi>=0)responseMime=responseMime.substring(0,semi).trim();if(responseMime.startsWith("image/"))mime=responseMime;}
+                int length=connection.getContentLength();if(length>25*1024*1024)throw new java.io.IOException("Image is too large to copy");
+                String ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);if(ext==null||ext.isEmpty())ext="jpg";
+                java.io.File dir=new java.io.File(getCacheDir(),"images");if(!dir.exists()&&!dir.mkdirs())throw new java.io.IOException("Cannot create image cache");
+                file=new java.io.File(dir,"ab-image-"+System.currentTimeMillis()+"."+ext);
+                try(java.io.InputStream in=connection.getInputStream();java.io.FileOutputStream out=new java.io.FileOutputStream(file)){
+                    byte[] buffer=new byte[8192];int n;long total=0;
+                    while((n=in.read(buffer))!=-1){total+=n;if(total>25L*1024L*1024L)throw new java.io.IOException("Image is too large to copy");out.write(buffer,0,n);}
+                    out.flush();
+                }
+            }catch(Exception e){error=e.getMessage()==null?"Image operation failed":e.getMessage();if(file!=null)file.delete();file=null;}
+            finally{if(connection!=null)connection.disconnect();}
+            java.io.File result=file;String resultMime=mime,resultError=error;
+            runOnUiThread(()->callback.onResult(result,resultMime,resultError));
+        }).start();
+    }
+
+    private Uri imageCacheUri(java.io.File file){
+        return androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".fileprovider",file);
+    }
+
+    private void copyImageToClipboard(WebView source,String imageUrl){
+        downloadImageToCache(source,imageUrl,(file,mime,error)->{
+            if(file==null){toast("Copy image failed: "+error);return;}
+            try{
+                android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(cm==null)throw new IllegalStateException("Clipboard is unavailable");
+                Uri uri=imageCacheUri(file);cm.setPrimaryClip(android.content.ClipData.newUri(getContentResolver(),"Image",uri));
+                toast("Image copied");
+            }catch(Exception e){toast("Copy image failed: "+e.getMessage());}
+        });
+    }
+
+    private void shareImageFile(WebView source,String imageUrl){
+        downloadImageToCache(source,imageUrl,(file,mime,error)->{
+            if(file==null){toast("Share image failed: "+error);return;}
+            try{
+                Uri uri=imageCacheUri(file);android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                send.setType(mime);send.putExtra(android.content.Intent.EXTRA_STREAM,uri);send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(android.content.Intent.createChooser(send,"Share image"));
+            }catch(Exception e){toast("Share image failed: "+e.getMessage());}
+        });
+    }
+
+    private void saveImageToGallery(WebView source,String imageUrl){
+        downloadImageToCache(source,imageUrl,(file,mime,error)->{
+            if(file==null){toast("Save image failed: "+error);return;}
+            if(Build.VERSION.SDK_INT<29){httpDownload(source,imageUrl,source.getSettings().getUserAgentString(),null,mime);return;}
+            Uri target=null;
+            try{
+                String ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);if(ext==null)ext="jpg";
+                android.content.ContentValues values=new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,"A-B-"+System.currentTimeMillis()+"."+ext);
+                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,mime);
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,Environment.DIRECTORY_PICTURES+"/A B");
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+                target=getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+                if(target==null)throw new java.io.IOException("Cannot create gallery image");
+                try(java.io.InputStream in=new java.io.FileInputStream(file);java.io.OutputStream out=getContentResolver().openOutputStream(target)){
+                    if(out==null)throw new java.io.IOException("Cannot write gallery image");
+                    byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);out.flush();
+                }
+                android.content.ContentValues ready=new android.content.ContentValues();ready.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);
+                getContentResolver().update(target,ready,null,null);toast("Image saved to gallery");
+            }catch(Exception e){if(target!=null)getContentResolver().delete(target,null,null);toast("Save image failed: "+e.getMessage());}
+        });
     }
 
     private void copyToClipboard(String label,String value,String confirmation){
