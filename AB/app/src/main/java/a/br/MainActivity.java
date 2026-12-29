@@ -928,7 +928,7 @@ public class MainActivity extends Activity {
 
                 return true;
             });
-        if(tab.local)menu.getMenu().add("Change Local tab color")
+        if(tab.local)menu.getMenu().add("Change Helper tab color")
             .setOnMenuItemClickListener(item->{showLocalTabColorPicker();return true;});
         if(index!=selectedTab)menu.getMenu().add("Switch to this tab")
             .setOnMenuItemClickListener(item->{selectedTab=index;showSelectedTab();return true;});
@@ -952,8 +952,8 @@ public class MainActivity extends Activity {
                 public void onStopTrackingTouch(android.widget.SeekBar b){}
             });
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Local tab color").setView(panel)
-            .setPositiveButton("Apply",(d,w)->{localTabColor=android.graphics.Color.HSVToColor(hsv);getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_LOCAL_TAB_COLOR,localTabColor).apply();refreshTabs();toast("Local tab color updated");})
+        new android.app.AlertDialog.Builder(this).setTitle("Helper tab color").setView(panel)
+            .setPositiveButton("Apply",(d,w)->{localTabColor=android.graphics.Color.HSVToColor(hsv);getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_LOCAL_TAB_COLOR,localTabColor).apply();refreshTabs();toast("Helper tab color updated");})
             .setNegativeButton("Cancel",null).show();
     }
 
@@ -2061,7 +2061,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Close A B"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Close A B"};
         final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","×"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
