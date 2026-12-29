@@ -170,6 +170,7 @@ public class MainActivity extends Activity {
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
         fullScreenMode=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_FULLSCREEN_MODE,0);
+        buttonsHidden=(fullScreenMode==4);
         compactToolbar=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_COMPACT_TOOLBAR,false);
         navigationWidthDp=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_NAV_WIDTH,180);
         localTabColor=getSharedPreferences(PREFS,MODE_PRIVATE).getInt(KEY_LOCAL_TAB_COLOR,0xFFB7E3FF);
