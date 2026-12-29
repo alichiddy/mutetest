@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
     private void onWebTouchForReadingControls(WebView view,android.view.MotionEvent event){
         Tab t=findTab(view);if(t==null)return;
         if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
-            float scale=Math.max(0.1f,view.getScale());
+            float scale=Math.max(0.1f,view.getScale()*getResources().getDisplayMetrics().density);
             lastWebTouchX=event.getX()/scale;lastWebTouchY=event.getY()/scale;lastWebTouchView=view;
             t.autoScrollTouchActive=true;if(t==getSelectedTab())scrollHandler.removeCallbacks(scrollTask);
         }else if(event.getAction()==android.view.MotionEvent.ACTION_UP||event.getAction()==android.view.MotionEvent.ACTION_CANCEL){
