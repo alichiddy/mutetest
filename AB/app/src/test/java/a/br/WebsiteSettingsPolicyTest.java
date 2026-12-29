@@ -52,6 +52,17 @@ public class WebsiteSettingsPolicyTest {
         }
     }
 
+    @Test public void clipboardAndExternalAppPoliciesRemainIndependent() {
+        WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.CLIPBOARD, "block");
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.EXTERNAL_APPS, "allow");
+        assertEquals("block", policy.resolve("example.com", WebsiteSettingsPolicy.Key.CLIPBOARD, "ask"));
+        assertEquals("allow", policy.resolve("example.com", WebsiteSettingsPolicy.Key.EXTERNAL_APPS, "ask"));
+        policy.setSite("example.com", WebsiteSettingsPolicy.Key.CLIPBOARD, null);
+        assertEquals("ask", policy.resolve("example.com", WebsiteSettingsPolicy.Key.CLIPBOARD, "ask"));
+        assertEquals("allow", policy.resolve("example.com", WebsiteSettingsPolicy.Key.EXTERNAL_APPS, "ask"));
+    }
+
     @Test public void unknownValuesUseCallerFallback() {
         WebsiteSettingsPolicy policy = new WebsiteSettingsPolicy();
         assertEquals("fallback", policy.resolve("example.com", WebsiteSettingsPolicy.Key.POPUPS, "fallback"));
