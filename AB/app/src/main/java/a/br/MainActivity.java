@@ -54,8 +54,12 @@ public class MainActivity extends Activity {
     private File pendingCameraFile;
     private android.webkit.PermissionRequest pendingWebPermissionRequest;
     private String[] pendingRuntimePermissions;
+    private String pendingWebPermissionOrigin, pendingWebPermissionTabId, pendingWebPermissionScope;
+    private String[] pendingWebPermissionKinds;
     private android.webkit.GeolocationPermissions.Callback pendingGeoCallback;
-    private String pendingGeoOrigin;
+    private String pendingGeoOrigin, pendingGeoTabId, pendingGeoScope;
+    private static final String SITE_PERMISSION_PREFS="ab_site_permissions";
+    private static final String SSL_EXCEPTION_PREFS="ab_ssl_exceptions";
     private static final int REQUEST_WEB_LOCATION_PERMISSION=7105;
     private static final int REQUEST_WEB_MEDIA_PERMISSION=7104;
     private View fullscreenCustomView;
@@ -1136,6 +1140,8 @@ public class MainActivity extends Activity {
                 : "Separate sessions unsupported by this WebView")
             .setEnabled(multiProfileSupported)
             .setOnMenuItemClickListener(item->{setSessionMode(index,!tab.sharedSession);return true;});
+        menu.getMenu().add("Site permissions for this tab")
+            .setOnMenuItemClickListener(item->{showSitePermissionSettings(tab.id);return true;});
         menu.getMenu().add(tab.local?"Turn Helper OFF for this tab":"Turn Helper ON for this tab")
             .setOnMenuItemClickListener(item->{
                 tab.local=!tab.local;
@@ -1838,7 +1844,7 @@ public class MainActivity extends Activity {
                 return launchFileChooser(callback,params);
             }
             @Override public void onPermissionRequest(android.webkit.PermissionRequest request){
-                runOnUiThread(()->requestWebMediaPermission(request));
+                runOnUiThread(()->requestWebMediaPermission(view,request));
             }
             @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request){
                 if(pendingWebPermissionRequest==request){pendingWebPermissionRequest=null;pendingRuntimePermissions=null;}
@@ -1955,14 +1961,8 @@ public class MainActivity extends Activity {
                 super.onReceivedError(v,request,error);
             }
             @Override public void onReceivedSslError(WebView v,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
-                String detail=error==null?"unknown":error.toString();
-                if(error!=null&&error.getPrimaryError()==android.net.http.SslError.SSL_UNTRUSTED){
-                    detail+=" (certificate authority is not trusted by Android; navigation blocked)";
-                    if(v==web&&error.getUrl()!=null&&error.getUrl().equals(v.getUrl()))
-                        toast("Android does not trust this site's certificate authority. The site owner must provide a compatible certificate chain; A B has blocked the page.");
-                }
-                recordBrowserEvent(v,"SSL_ERROR "+detail);
-                handler.cancel();
+                recordBrowserEvent(v,"SSL_ERROR "+(error==null?"unknown":error.toString()));
+                runOnUiThread(()->showSslCertificateDecision(v,handler,error));
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent(v,"NAV_REQUEST "+uri);
@@ -2022,53 +2022,206 @@ public class MainActivity extends Activity {
 
 
 
-    private void requestWebMediaPermission(android.webkit.PermissionRequest request){
+    private String permissionScopeKey(String scope,String origin,String kind){
+        return scope+"|"+origin+"|"+kind;
+    }
+
+    private int getSitePermissionDecision(Tab tab,String origin,String kind){
+        android.content.SharedPreferences p=getSharedPreferences(SITE_PERMISSION_PREFS,MODE_PRIVATE);
+        if(tab!=null&&p.contains(permissionScopeKey("tab:"+tab.id,origin,kind)))
+            return p.getInt(permissionScopeKey("tab:"+tab.id,origin,kind),0);
+        return p.getInt(permissionScopeKey("all",origin,kind),0);
+    }
+
+    private void saveSitePermissionDecision(String scope,String origin,String kind,int decision){
+        if(scope==null||origin==null||origin.isEmpty())return;
+        getSharedPreferences(SITE_PERMISSION_PREFS,MODE_PRIVATE).edit()
+            .putInt(permissionScopeKey(scope,origin,kind),decision).apply();
+    }
+
+    private boolean hasAndroidRuntimePermissions(String[] needed){
+        for(String permission:needed)if(checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;
+        return true;
+    }
+
+    private void clearPendingWebMedia(){
+        pendingWebPermissionRequest=null;pendingRuntimePermissions=null;
+        pendingWebPermissionOrigin=null;pendingWebPermissionTabId=null;
+        pendingWebPermissionScope=null;pendingWebPermissionKinds=null;
+    }
+
+    private void requestWebMediaPermission(WebView view,android.webkit.PermissionRequest request){
         if(request==null)return;
-        String origin=request.getOrigin()==null?"this website":request.getOrigin().toString();
-        java.util.ArrayList<String> permissions=new java.util.ArrayList<>();
-        boolean valid=false;
+        Tab tab=findTab(view);
+        String origin=request.getOrigin()==null?"":request.getOrigin().toString();
+        if(tab==null||origin.isEmpty()||!(origin.startsWith("https://")||origin.startsWith("http://"))){request.deny();return;}
+        java.util.ArrayList<String> runtime=new java.util.ArrayList<>();
+        java.util.ArrayList<String> kinds=new java.util.ArrayList<>();
         for(String resource:request.getResources()){
             if(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)){
-                permissions.add(android.Manifest.permission.CAMERA);valid=true;
+                runtime.add(android.Manifest.permission.CAMERA);kinds.add("camera");
             }else if(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)){
-                permissions.add(android.Manifest.permission.RECORD_AUDIO);valid=true;
-            }else{
-                request.deny();return;
-            }
+                runtime.add(android.Manifest.permission.RECORD_AUDIO);kinds.add("microphone");
+            }else{request.deny();return;}
         }
-        if(!valid){request.deny();return;}
-        String[] needed=permissions.toArray(new String[0]);
-        new android.app.AlertDialog.Builder(this).setTitle("Allow camera or microphone?")
-            .setMessage(origin+" wants to use "+(permissions.size()==2?"your camera and microphone":permissions.get(0).equals(android.Manifest.permission.CAMERA)?"your camera":"your microphone")+".")
-            .setPositiveButton("Continue",(d,w)->{
-                pendingWebPermissionRequest=request;pendingRuntimePermissions=needed;
-                boolean granted=true;
-                for(String permission:needed)if(android.content.pm.PackageManager.PERMISSION_GRANTED!=checkSelfPermission(permission))granted=false;
-                if(granted)grantPendingWebMediaPermission();
-                else requestPermissions(needed,REQUEST_WEB_MEDIA_PERMISSION);
-            }).setNegativeButton("Block",(d,w)->request.deny()).show();
+        if(kinds.isEmpty()){request.deny();return;}
+        boolean allAllowed=true;
+        for(String kind:kinds){
+            int decision=getSitePermissionDecision(tab,origin,kind);
+            if(decision<0){request.deny();return;}
+            if(decision!=1)allAllowed=false;
+        }
+        if(allAllowed){beginWebMediaGrant(request,tab,origin,kinds.toArray(new String[0]),runtime.toArray(new String[0]),null);return;}
+        String what=kinds.size()==2?"camera and microphone":kinds.get(0);
+        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block"};
+        new android.app.AlertDialog.Builder(this).setTitle("Site permission")
+            .setMessage(origin+" wants to use your "+what+".")
+            .setItems(choices,(dialog,which)->{
+                if(which==3){request.deny();return;}
+                String scope=which==1?"tab:"+tab.id:which==2?"all":null;
+                beginWebMediaGrant(request,tab,origin,kinds.toArray(new String[0]),runtime.toArray(new String[0]),scope);
+            }).setOnCancelListener(d->request.deny()).show();
+    }
+
+    private void beginWebMediaGrant(android.webkit.PermissionRequest request,Tab tab,String origin,String[] kinds,String[] needed,String scope){
+        pendingWebPermissionRequest=request;pendingRuntimePermissions=needed;
+        pendingWebPermissionOrigin=origin;pendingWebPermissionTabId=tab==null?null:tab.id;
+        pendingWebPermissionScope=scope;pendingWebPermissionKinds=kinds;
+        if(hasAndroidRuntimePermissions(needed))grantPendingWebMediaPermission();
+        else requestPermissions(needed,REQUEST_WEB_MEDIA_PERMISSION);
     }
 
     private void grantPendingWebMediaPermission(){
         if(pendingWebPermissionRequest==null||pendingRuntimePermissions==null)return;
-        boolean granted=true;
-        for(String permission:pendingRuntimePermissions)if(checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)granted=false;
         android.webkit.PermissionRequest request=pendingWebPermissionRequest;
-        pendingWebPermissionRequest=null;pendingRuntimePermissions=null;
+        boolean granted=hasAndroidRuntimePermissions(pendingRuntimePermissions);
+        if(granted&&pendingWebPermissionScope!=null&&pendingWebPermissionKinds!=null){
+            for(String kind:pendingWebPermissionKinds)saveSitePermissionDecision(pendingWebPermissionScope,pendingWebPermissionOrigin,kind,1);
+        }
+        clearPendingWebMedia();
         if(granted)request.grant(request.getResources());else request.deny();
     }
 
     private void requestWebLocationPermission(String origin,android.webkit.GeolocationPermissions.Callback callback){
         if(origin==null||!(origin.startsWith("https://")||origin.startsWith("http://"))){callback.invoke(origin,false,false);return;}
-        new android.app.AlertDialog.Builder(this).setTitle("Allow location access?")
+        Tab tab=findTab(web);
+        if(tab==null){callback.invoke(origin,false,false);return;}
+        int decision=getSitePermissionDecision(tab,origin,"location");
+        if(decision<0){callback.invoke(origin,false,false);return;}
+        if(decision>0){beginWebLocationGrant(origin,callback,tab,null);return;}
+        String[] choices={"Allow once","Always allow in this tab","Always allow in all tabs","Block"};
+        new android.app.AlertDialog.Builder(this).setTitle("Site permission")
             .setMessage(origin+" wants to know your device location.")
-            .setPositiveButton("Allow",(d,w)->{
-                pendingGeoOrigin=origin;pendingGeoCallback=callback;
-                boolean coarse=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
-                boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
-                if(coarse||fine){pendingGeoCallback=null;pendingGeoOrigin=null;callback.invoke(origin,true,false);}
-                else requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION},REQUEST_WEB_LOCATION_PERMISSION);
-            }).setNegativeButton("Block",(d,w)->callback.invoke(origin,false,false)).show();
+            .setItems(choices,(dialog,which)->{
+                if(which==3){callback.invoke(origin,false,false);return;}
+                String scope=which==1?"tab:"+tab.id:which==2?"all":null;
+                beginWebLocationGrant(origin,callback,tab,scope);
+            }).setOnCancelListener(d->callback.invoke(origin,false,false)).show();
+    }
+
+    private void beginWebLocationGrant(String origin,android.webkit.GeolocationPermissions.Callback callback,Tab tab,String scope){
+        pendingGeoOrigin=origin;pendingGeoCallback=callback;pendingGeoTabId=tab==null?null:tab.id;pendingGeoScope=scope;
+        String[] needed={android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION};
+        if(hasAndroidRuntimePermissions(needed))completePendingWebLocation(true);
+        else requestPermissions(needed,REQUEST_WEB_LOCATION_PERMISSION);
+    }
+
+    private void completePendingWebLocation(boolean granted){
+        String origin=pendingGeoOrigin;android.webkit.GeolocationPermissions.Callback callback=pendingGeoCallback;
+        if(granted&&pendingGeoScope!=null)saveSitePermissionDecision(pendingGeoScope,origin,"location",1);
+        pendingGeoOrigin=null;pendingGeoCallback=null;pendingGeoTabId=null;pendingGeoScope=null;
+        if(callback!=null)callback.invoke(origin,granted,false);
+    }
+
+    private String sslCertificateFingerprint(android.net.http.SslCertificate certificate){
+        if(certificate==null)return null;
+        try{
+            java.security.cert.X509Certificate x509=null;
+            try{
+                java.lang.reflect.Method getter=certificate.getClass().getMethod("getX509Certificate");
+                Object value=getter.invoke(certificate);
+                if(value instanceof java.security.cert.X509Certificate)x509=(java.security.cert.X509Certificate)value;
+            }catch(Throwable ignored){}
+            byte[] encoded=null;
+            if(x509!=null)encoded=x509.getEncoded();
+            if(encoded==null){
+                try{
+                    android.os.Bundle state=android.net.http.SslCertificate.saveState(certificate);
+                    encoded=state==null?null:state.getByteArray("x509-certificate");
+                }catch(Throwable ignored){}
+            }
+            if(encoded==null||encoded.length==0)return null;
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(encoded);
+            StringBuilder out=new StringBuilder();
+            for(byte b:digest)out.append(String.format(java.util.Locale.US,"%02X",b));
+            return out.toString();
+        }catch(Throwable ignored){return null;}
+    }
+
+    private boolean hasSavedSslException(Tab tab,String host,String fingerprint){
+        if(host==null||host.isEmpty()||fingerprint==null)return false;
+        android.content.SharedPreferences p=getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE);
+        String suffix="|"+host.toLowerCase(java.util.Locale.ROOT)+"|"+fingerprint;
+        return (tab!=null&&p.getBoolean("tab:"+tab.id+suffix,false))||p.getBoolean("all"+suffix,false);
+    }
+
+    private void showSslCertificateDecision(WebView view,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
+        if(handler==null)return;
+        String url=error==null?null:error.getUrl();
+        String host=null;
+        try{host=android.net.Uri.parse(url).getHost();}catch(Throwable ignored){}
+        android.net.http.SslCertificate certificate=error==null?null:error.getCertificate();
+        String fingerprint=sslCertificateFingerprint(certificate);
+        Tab tab=findTab(view);
+        if(hasSavedSslException(tab,host,fingerprint)){handler.proceed();return;}
+        String detail=error==null?"The certificate could not be verified.":error.toString();
+        String warning="A B cannot verify the identity of "+(host==null?"this website":host)+".\n\n"+detail+
+            "\n\nAllowing this connection can expose passwords, messages and other data to interception. Only continue if you trust this site.";
+        java.util.ArrayList<String> choices=new java.util.ArrayList<>();
+        choices.add("Allow once");
+        if(fingerprint!=null&&tab!=null){choices.add("Always allow in this tab");choices.add("Always allow in all tabs");}
+        choices.add("Cancel");
+        String[] items=choices.toArray(new String[0]);
+        new android.app.AlertDialog.Builder(this).setTitle("SSL certificate warning")
+            .setMessage(warning).setItems(items,(dialog,which)->{
+                String choice=items[which];
+                if("Cancel".equals(choice)){handler.cancel();return;}
+                if("Always allow in this tab".equals(choice)||"Always allow in all tabs".equals(choice)){
+                    String scope="Always allow in this tab".equals(choice)?"tab:"+tab.id:"all";
+                    getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE).edit()
+                        .putBoolean(scope+"|"+host.toLowerCase(java.util.Locale.ROOT)+"|"+fingerprint,true).apply();
+                }
+                handler.proceed();
+            }).setOnCancelListener(d->handler.cancel()).show();
+    }
+
+    private void showSitePermissionSettings(String tabId){
+        android.content.SharedPreferences p=getSharedPreferences(SITE_PERMISSION_PREFS,MODE_PRIVATE);
+        String prefix=tabId==null?"all|":"tab:"+tabId+"|";
+        java.util.ArrayList<String> keys=new java.util.ArrayList<>();
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+        for(java.util.Map.Entry<String,?> entry:p.getAll().entrySet()){
+            String key=entry.getKey();if(!key.startsWith(prefix))continue;
+            int value=entry.getValue() instanceof Integer?(Integer)entry.getValue():0;
+            String rest=key.substring(prefix.length());int split=rest.lastIndexOf('|');
+            if(split<0)continue;
+            String origin=rest.substring(0,split),kind=rest.substring(split+1);
+            keys.add(key);labels.add(origin+" — "+kind+" — "+(value>0?"Always allow":"Blocked"));
+        }
+        if(labels.isEmpty()){new android.app.AlertDialog.Builder(this).setTitle(tabId==null?"All-tab site permissions":"This tab's site permissions")
+            .setMessage("No saved site permissions yet. When a site asks for camera, microphone or location, choose whether to allow it once or always.")
+            .setPositiveButton("OK",null).show();return;}
+        new android.app.AlertDialog.Builder(this).setTitle(tabId==null?"All-tab site permissions":"This tab's site permissions")
+            .setItems(labels.toArray(new String[0]),(d,which)->{
+                String key=keys.get(which);
+                new android.app.AlertDialog.Builder(this).setMessage(labels.get(which))
+                    .setPositiveButton("Remove",(dd,ww)->{p.edit().remove(key).apply();showSitePermissionSettings(tabId);})
+                    .setNegativeButton("Keep",null).show();
+            }).setNeutralButton("Clear all",(d,w)->{
+                android.content.SharedPreferences.Editor edit=p.edit();
+                for(String key:keys)edit.remove(key);
+                edit.apply();showSitePermissionSettings(tabId);
+            }).setNegativeButton("Close",null).show();
     }
 
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
@@ -2076,8 +2229,7 @@ public class MainActivity extends Activity {
         if(requestCode==REQUEST_WEB_MEDIA_PERMISSION)grantPendingWebMediaPermission();
         else if(requestCode==REQUEST_WEB_LOCATION_PERMISSION){
             boolean granted=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
-            if(pendingGeoCallback!=null)pendingGeoCallback.invoke(pendingGeoOrigin,granted,false);
-            pendingGeoCallback=null;pendingGeoOrigin=null;
+            completePendingWebLocation(granted);
         }
     }
 
@@ -2999,13 +3151,13 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu"};
-        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷"};
+        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Text size","Translate page","Ad blocking","Customize context menu"};
+        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","≡","Aa","文","⊘","☷"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showSavedPages(),()->saveCurrentPageOffline(),()->showBookmarks(),()->addBookmark(),
             ()->shareCurrentPage(),()->showPageSource(),()->showReaderMode(),()->showReadAloudForCurrentPage(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
             ()->toggleNightModeForCurrentTab(),()->showOrientationOptions(),()->{if(web!=null)PwaInstaller.install(this,web);},
-            ()->showVpnHelperInfo(),()->showPasswordManager(),()->showBackupRestore(),()->showNotificationMethods(),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
+            ()->showVpnHelperInfo(),()->showPasswordManager(),()->showBackupRestore(),()->showNotificationMethods(),()->showSitePermissionSettings(null),()->setToolbarBottom(!toolbarBottom),()->showFullScreenOptions(),
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
