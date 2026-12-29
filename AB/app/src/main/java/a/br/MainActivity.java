@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
     private final java.util.ArrayList<Tab> tabs = new java.util.ArrayList<>();
     private final java.util.ArrayList<HistoryEntry> history = new java.util.ArrayList<>();
     private final java.util.ArrayList<HistoryEntry> bookmarks = new java.util.ArrayList<>();
+    private final java.util.ArrayList<String> bookmarkFolders = new java.util.ArrayList<>();
     private int selectedTab = 0;
     private String lastVpnStatus = "";
     private VpnTabs.Source vpnSource;
@@ -125,6 +126,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SELECTED = "selected";
     private static final String KEY_HISTORY = "history";
     private static final String KEY_BOOKMARKS = "bookmarks";
+    private static final String KEY_BOOKMARK_FOLDERS = "bookmark_folders";
     private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
     private static final int MAX_TABS = 20;
     private static final int MAX_HISTORY = 300;
@@ -144,9 +146,10 @@ public class MainActivity extends Activity {
         Tab(WebView v) { view = v; }
     }
     private static class HistoryEntry {
-        String url, title;
+        String url, title, folder="";
         long time;
-        HistoryEntry(String u, String t, long when) { url=u; title=t; time=when; }
+        HistoryEntry(String u, String t, long when) { this(u,t,when,""); }
+        HistoryEntry(String u, String t, long when, String f) { url=u; title=t; time=when; folder=f==null?"":f; }
     }
 
     @Override public void onCreate(Bundle b) {
@@ -569,8 +572,12 @@ public class MainActivity extends Activity {
             org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_BOOKMARKS,"[]"));
             for(int i=0;i<a.length();i++){
                 org.json.JSONObject o=a.optJSONObject(i);if(o==null)continue;
-                bookmarks.add(new HistoryEntry(o.optString("url",""),o.optString("title",""),o.optLong("time",0)));
+                bookmarks.add(new HistoryEntry(o.optString("url",""),o.optString("title",""),o.optLong("time",0),o.optString("folder","")));
             }
+        } catch(Exception ignored) {}
+        try {
+            org.json.JSONArray folders=new org.json.JSONArray(p.getString(KEY_BOOKMARK_FOLDERS,"[]"));
+            for(int i=0;i<folders.length();i++){String name=folders.optString(i,"").trim();if(!name.isEmpty()&&!bookmarkFolders.contains(name))bookmarkFolders.add(name);}
         } catch(Exception ignored) {}
         try {
             org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_HISTORY,"[]"));
@@ -603,10 +610,12 @@ public class MainActivity extends Activity {
                 o.put("url",e.url); o.put("title",e.title); o.put("time",e.time); h.put(o);
             }
             org.json.JSONArray bm=new org.json.JSONArray();
-            for(HistoryEntry e:bookmarks){org.json.JSONObject o=new org.json.JSONObject();o.put("url",e.url);o.put("title",e.title);o.put("time",e.time);bm.put(o);}
+            for(HistoryEntry e:bookmarks){org.json.JSONObject o=new org.json.JSONObject();o.put("url",e.url);o.put("title",e.title);o.put("time",e.time);o.put("folder",e.folder);bm.put(o);}
+            org.json.JSONArray bf=new org.json.JSONArray();for(String folder:bookmarkFolders)bf.put(folder);
             getSharedPreferences(PREFS,MODE_PRIVATE).edit()
                 .putString(KEY_TABS,a.toString()).putInt(KEY_SELECTED,selectedTab)
-                .putString(KEY_HISTORY,h.toString()).putString(KEY_BOOKMARKS,bm.toString()).apply();
+                .putString(KEY_HISTORY,h.toString()).putString(KEY_BOOKMARKS,bm.toString())
+                .putString(KEY_BOOKMARK_FOLDERS,bf.toString()).apply();
         } catch(Exception e) { android.util.Log.w("ABBrowser","Could not save browser state",e); }
     }
 
@@ -938,19 +947,126 @@ public class MainActivity extends Activity {
 
     private void addBookmark(){
         if(web==null||web.getUrl()==null){toast("No page to bookmark");return;}
-        String url=web.getUrl();
-        for(HistoryEntry e:bookmarks)if(url.equals(e.url)){toast("Already bookmarked");return;}
-        bookmarks.add(0,new HistoryEntry(url,web.getTitle(),System.currentTimeMillis()));
-        persistState();toast("Bookmark saved");
+        showBookmarkEditor(web.getUrl(),web.getTitle(),null);
     }
 
     private void showBookmarks(){
-        if(bookmarks.isEmpty()){toast("No bookmarks yet");return;}
-        String[] labels=new String[bookmarks.size()];
-        for(int i=0;i<bookmarks.size();i++){HistoryEntry e=bookmarks.get(i);labels[i]=(e.title==null||e.title.isEmpty()?e.url:e.title)+"\\n"+e.url;}
-        new android.app.AlertDialog.Builder(this).setTitle("Bookmarks").setItems(labels,(d,which)->{
-            if(which>=0&&which<bookmarks.size()){String url=bookmarks.get(which).url;Tab t=findTab(web);if(t!=null)VpnTabs.learn(t.id,Uri.parse(url).getHost());applyUserAgentForUrl(web,url);web.loadUrl(url);}
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(12),dp(8),dp(12),dp(4));
+        Spinner folderFilter=new Spinner(this);
+        java.util.ArrayList<String> filters=new java.util.ArrayList<>();filters.add("All bookmarks");filters.add("Root folder");filters.addAll(bookmarkFolders);
+        android.widget.ArrayAdapter<String> filterAdapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,filters);
+        filterAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);folderFilter.setAdapter(filterAdapter);
+        ListView list=new ListView(this);panel.addView(folderFilter,new LinearLayout.LayoutParams(-1,dp(48)));
+        panel.addView(list,new LinearLayout.LayoutParams(-1,dp(300),1));
+        LinearLayout folderActions=new LinearLayout(this);folderActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button newFolder=btn("New folder"),manageFolders=btn("Manage folders");
+        folderActions.addView(newFolder,new LinearLayout.LayoutParams(0,dp(46),1));
+        folderActions.addView(manageFolders,new LinearLayout.LayoutParams(0,dp(46),1));panel.addView(folderActions);
+        java.util.ArrayList<HistoryEntry> visible=new java.util.ArrayList<>();
+        Runnable refresh=()->{
+            visible.clear();String filter=(String)folderFilter.getSelectedItem();
+            for(HistoryEntry e:bookmarks){
+                if("All bookmarks".equals(filter)||(filter!=null&&("Root folder".equals(filter)?e.folder.isEmpty():filter.equals(e.folder))))visible.add(e);
+            }
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(HistoryEntry e:visible)labels.add((e.title==null||e.title.trim().isEmpty()?e.url:e.title)+"\n"+e.url);
+            list.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels));
+        };
+        folderFilter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){refresh.run();}
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+        });
+        list.setOnItemClickListener((p,v,pos,id)->{if(pos>=0&&pos<visible.size())openBookmark(visible.get(pos));});
+        list.setOnItemLongClickListener((p,v,pos,id)->{if(pos>=0&&pos<visible.size())showBookmarkActions(visible.get(pos));return true;});
+        newFolder.setOnClickListener(v->showCreateBookmarkFolderDialog(()->{filters.clear();filters.add("All bookmarks");filters.add("Root folder");filters.addAll(bookmarkFolders);filterAdapter.notifyDataSetChanged();folderFilter.setSelection(filters.size()-1);}));
+        manageFolders.setOnClickListener(v->showManageBookmarkFolders(()->{filters.clear();filters.add("All bookmarks");filters.add("Root folder");filters.addAll(bookmarkFolders);filterAdapter.notifyDataSetChanged();refresh.run();}));
+        new android.app.AlertDialog.Builder(this).setTitle("Bookmarks").setView(panel)
+            .setPositiveButton("Add current page",(d,w)->addBookmark()).setNegativeButton("Close",null).show();
+    }
+
+    private void openBookmark(HistoryEntry entry){
+        if(web==null||entry==null)return;Tab t=findTab(web);if(t!=null)VpnTabs.learn(t.id,Uri.parse(entry.url).getHost());
+        applyUserAgentForUrl(web,entry.url);web.loadUrl(entry.url);
+    }
+
+    private void showBookmarkActions(HistoryEntry entry){
+        String[] actions={"Open","Edit bookmark","Move to folder","Copy link","Share","Delete"};
+        new android.app.AlertDialog.Builder(this).setTitle(entry.title==null||entry.title.isEmpty()?entry.url:entry.title)
+            .setItems(actions,(d,which)->{
+                if(which==0)openBookmark(entry);
+                else if(which==1)showBookmarkEditor(entry.url,entry.title,entry);
+                else if(which==2)showMoveBookmarkDialog(entry);
+                else if(which==3)copyToClipboard("Bookmark URL",entry.url,"Bookmark link copied");
+                else if(which==4)shareText(entry.url,"Share bookmark");
+                else if(which==5)new android.app.AlertDialog.Builder(this).setMessage("Delete this bookmark?")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Delete",(x,y)->{bookmarks.remove(entry);persistState();toast("Bookmark deleted");}).show();
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void showBookmarkEditor(String initialUrl,String initialTitle,HistoryEntry editing){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(8),dp(18),dp(4));
+        EditText titleInput=new EditText(this);titleInput.setSingleLine(true);titleInput.setHint("Title");titleInput.setText(initialTitle==null?"":initialTitle);
+        EditText urlInput=new EditText(this);urlInput.setSingleLine(true);urlInput.setHint("URL");urlInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);urlInput.setText(initialUrl==null?"":initialUrl);
+        Spinner folder=new Spinner(this);java.util.ArrayList<String> choices=new java.util.ArrayList<>();choices.add("Root folder");choices.addAll(bookmarkFolders);
+        android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,choices);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);folder.setAdapter(adapter);
+        if(editing!=null&&bookmarkFolders.contains(editing.folder))folder.setSelection(bookmarkFolders.indexOf(editing.folder)+1);
+        form.addView(titleInput);form.addView(urlInput);form.addView(folder);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(editing==null?"Add bookmark":"Edit bookmark")
+            .setView(form).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+            String url=urlInput.getText().toString().trim(),title=titleInput.getText().toString().trim();
+            if(!(url.startsWith("http://")||url.startsWith("https://"))){toast("Enter a valid HTTP or HTTPS address");return;}
+            for(HistoryEntry e:bookmarks)if(e!=editing&&url.equals(e.url)){toast("Already bookmarked");return;}
+            String selectedFolder=folder.getSelectedItemPosition()<=0?"":bookmarkFolders.get(folder.getSelectedItemPosition()-1);
+            if(editing==null)bookmarks.add(0,new HistoryEntry(url,title.isEmpty()?url:title,System.currentTimeMillis(),selectedFolder));
+            else{editing.url=url;editing.title=title.isEmpty()?url:title;editing.folder=selectedFolder;editing.time=System.currentTimeMillis();}
+            persistState();dialog.dismiss();toast(editing==null?"Bookmark saved":"Bookmark updated");
+        }));
+        dialog.show();
+    }
+
+    private void showCreateBookmarkFolderDialog(Runnable onDone){
+        EditText input=new EditText(this);input.setSingleLine(true);input.setHint("Folder name");
+        new android.app.AlertDialog.Builder(this).setTitle("New folder").setView(input).setNegativeButton("Cancel",null)
+            .setPositiveButton("Create",(d,w)->{String name=input.getText().toString().trim();if(name.isEmpty())return;
+                if(bookmarkFolders.contains(name)){toast("Folder already exists");return;}
+                bookmarkFolders.add(name);persistState();if(onDone!=null)onDone.run();}).show();
+    }
+
+    private void showManageBookmarkFolders(Runnable onChanged){
+        if(bookmarkFolders.isEmpty()){toast("No bookmark folders yet");return;}
+        String[] names=bookmarkFolders.toArray(new String[0]);
+        new android.app.AlertDialog.Builder(this).setTitle("Manage folders").setItems(names,(d,which)->{
+            if(which<0||which>=bookmarkFolders.size())return;String oldName=bookmarkFolders.get(which);
+            String[] actions={"Edit folder","Move bookmarks to root","Delete folder and bookmarks"};
+            new android.app.AlertDialog.Builder(this).setTitle(oldName).setItems(actions,(x,action)->{
+                if(action==0){
+                    EditText input=new EditText(this);input.setSingleLine(true);input.setText(oldName);
+                    new android.app.AlertDialog.Builder(this).setTitle("Edit folder").setView(input).setNegativeButton("Cancel",null)
+                        .setPositiveButton("Save",(a,b)->{String name=input.getText().toString().trim();if(name.isEmpty()||(!name.equals(oldName)&&bookmarkFolders.contains(name)))return;
+                            int index=bookmarkFolders.indexOf(oldName);if(index>=0)bookmarkFolders.set(index,name);
+                            for(HistoryEntry e:bookmarks)if(oldName.equals(e.folder))e.folder=name;persistState();if(onChanged!=null)onChanged.run();}).show();
+                }else if(action==1){
+                    for(HistoryEntry e:bookmarks)if(oldName.equals(e.folder))e.folder="";
+                    bookmarkFolders.remove(oldName);persistState();if(onChanged!=null)onChanged.run();
+                }else if(action==2){
+                    new android.app.AlertDialog.Builder(this).setMessage("Delete this folder and all bookmarks inside it?")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Delete",(a,b)->{
+                            for(int i=bookmarks.size()-1;i>=0;i--)if(oldName.equals(bookmarks.get(i).folder))bookmarks.remove(i);
+                            bookmarkFolders.remove(oldName);persistState();if(onChanged!=null)onChanged.run();
+                        }).show();
+                }
+            }).setNegativeButton("Close",null).show();
         }).setNegativeButton("Close",null).show();
+    }
+
+    private void showMoveBookmarkDialog(HistoryEntry entry){
+        java.util.ArrayList<String> choices=new java.util.ArrayList<>();choices.add("Root folder");choices.addAll(bookmarkFolders);
+        String[] labels=choices.toArray(new String[0]);int selected=entry.folder.isEmpty()?0:Math.max(0,choices.indexOf(entry.folder));
+        new android.app.AlertDialog.Builder(this).setTitle("Move bookmark to folder").setSingleChoiceItems(labels,selected,(d,which)->{
+            entry.folder=which==0?"":choices.get(which);persistState();d.dismiss();toast("Bookmark moved");
+        }).setNegativeButton("Cancel",null).show();
     }
 
 
@@ -1473,7 +1589,7 @@ public class MainActivity extends Activity {
         source.evaluateJavascript(js,value->{
             String title=link;
             try{Object parsed=new org.json.JSONTokener(value).nextValue();if(parsed instanceof String&&!((String)parsed).trim().isEmpty())title=((String)parsed).trim();}catch(Exception ignored){}
-            bookmarks.add(0,new HistoryEntry(link,title,System.currentTimeMillis()));persistState();toast("Bookmark saved");
+            showBookmarkEditor(link,title,null);
         });
     }
 
