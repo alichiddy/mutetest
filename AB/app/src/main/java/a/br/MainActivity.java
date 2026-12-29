@@ -65,6 +65,8 @@ public class MainActivity extends Activity {
     private boolean keyboardVisible;
     private String defaultWebViewUserAgent;
     private final java.util.ArrayList<String> youtubeNetworkIssues=new java.util.ArrayList<>();
+    private final java.util.ArrayDeque<String> browserDiagnostics=new java.util.ArrayDeque<>();
+    private static final String KEY_BROWSER_DIAGNOSTICS="browser_diagnostics_200";
     private final android.app.AlertDialog[] menuDialogHolder=new android.app.AlertDialog[1];
     private final android.os.Handler clockHandler=new android.os.Handler();
     private final Runnable clockTick=new Runnable(){@Override public void run(){updateFloatingClock();clockHandler.postDelayed(this,1000);}};
@@ -131,6 +133,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        loadBrowserDiagnostics();
         multiProfileSupported = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
@@ -256,8 +259,8 @@ public class MainActivity extends Activity {
         floatingClock.setPadding(dp(10),dp(6),dp(10),dp(6));
         floatingClock.setBackground(new android.graphics.drawable.GradientDrawable(){ {setColor(0xCC202124);setCornerRadius(dp(18));setStroke(dp(1),0x66FFFFFF);} });
         floatingClock.setElevation(dp(8));
-        android.widget.FrameLayout.LayoutParams clockParams=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.END);
-        clockParams.setMargins(0,dp(80),dp(12),0);
+        android.widget.FrameLayout.LayoutParams clockParams=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL);
+        clockParams.setMargins(0,dp(80),0,0);
         tabHost.addView(floatingClock,clockParams);
         installMovableOverlay(floatingClock,KEY_CLOCK_X,KEY_CLOCK_Y,()->toggleClockSeconds(),true);
         floatingClock.setVisibility(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)?View.VISIBLE:View.GONE);
@@ -534,9 +537,13 @@ public class MainActivity extends Activity {
         } catch(Exception e) { android.util.Log.w("ABBrowser","Could not save browser state",e); }
     }
 
-    private void createTab(String url, boolean load) {
+    private void createTab(String url, boolean load) { createTab(url,load,true); }
+
+    private void createTab(String url, boolean load, boolean select) {
         if(tabs.size()>=MAX_TABS){toast("Maximum 20 tabs");return;}
-        Tab t=new Tab(null); t.url=url; tabs.add(t); selectedTab=tabs.size()-1;
+        int previousSelection=selectedTab;
+        Tab t=new Tab(null); t.url=url; tabs.add(t);
+        if(select)selectedTab=tabs.size()-1;else selectedTab=previousSelection;
         VpnTabs.learn(t.id, Uri.parse(url).getHost());
         createWebView(t); showSelectedTab(); refreshTabs();
         if(load){applyUserAgentForUrl(t.view,url);t.view.loadUrl(url);}
@@ -645,7 +652,15 @@ public class MainActivity extends Activity {
             item.addView(menuButton,new LinearLayout.LayoutParams(dp(27),-1));
             menuButton.setOnClickListener(v->showTabMenu(index,menuButton));
             item.setOnClickListener(v->{selectedTab=index;showSelectedTab();});
-            item.setOnLongClickListener(v->{showTabMenu(index,item);return true;});
+            item.setTag(index);
+            item.setOnLongClickListener(v->{
+                android.content.ClipData data=android.content.ClipData.newPlainText("ab-tab-index",String.valueOf(index));
+                android.view.View.DragShadowBuilder shadow=new android.view.View.DragShadowBuilder(item);
+                if(Build.VERSION.SDK_INT>=24)v.startDragAndDrop(data,shadow,v,0);else v.startDrag(data,shadow,v,0);
+                return true;
+            });
+            item.setOnDragListener((target,event)->handleTabDrag(target,event));
+            tabsRow.setOnDragListener((target,event)->handleTabDrag(target,event));
             item.setContentDescription((t.local?"Local route":"VPN route")+", "+label);
             LinearLayout.LayoutParams itemLp=new LinearLayout.LayoutParams(dp(154),dp(40));
             itemLp.setMargins(dp(3),dp(1),dp(3),dp(1));
@@ -658,6 +673,34 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams addLp=new LinearLayout.LayoutParams(dp(42),dp(40));
         addLp.setMargins(dp(3),dp(1),dp(5),dp(1));
         tabsRow.addView(add,addLp);
+    }
+
+    private boolean handleTabDrag(View target,android.view.DragEvent event){
+        if(event.getAction()==android.view.DragEvent.ACTION_DRAG_STARTED)
+            return event.getClipDescription()!=null&&event.getClipDescription().hasMimeType("text/plain");
+        if(event.getAction()==android.view.DragEvent.ACTION_DRAG_LOCATION)return true;
+        if(event.getAction()==android.view.DragEvent.ACTION_DROP){
+            try{
+                int from=Integer.parseInt(event.getClipData().getItemAt(0).getText().toString()),to=-1;
+                if(target==tabsRow){
+                    float x=event.getX();
+                    for(int i=0;i<tabsRow.getChildCount();i++){
+                        View child=tabsRow.getChildAt(i);
+                        if(child!=null&&child.getTag() instanceof Integer&&x<child.getX()+child.getWidth()/2f){to=(Integer)child.getTag();break;}
+                    }
+                    if(to<0)to=tabs.size()-1;
+                }else if(target.getTag() instanceof Integer)to=(Integer)target.getTag();
+                if(from>=0&&from<tabs.size()&&to>=0&&to<tabs.size()&&from!=to){
+                    Tab moved=tabs.remove(from);tabs.add(to,moved);
+                    if(selectedTab==from)selectedTab=to;
+                    else if(from<selectedTab&&to>=selectedTab)selectedTab--;
+                    else if(from>selectedTab&&to<=selectedTab)selectedTab++;
+                    persistState();refreshTabs();showSelectedTab();toast("Tab moved");
+                }
+            }catch(Exception e){recordBrowserEvent("TAB_REORDER_ERROR "+e);}
+            return true;
+        }
+        return event.getAction()==android.view.DragEvent.ACTION_DRAG_ENDED;
     }
 
     private VpnTabs.Snapshot buildVpnSnapshot() {
@@ -898,6 +941,49 @@ public class MainActivity extends Activity {
         web.loadUrl(s);
     }
 
+    private void loadBrowserDiagnostics(){
+        try{
+            org.json.JSONArray saved=new org.json.JSONArray(getSharedPreferences(PREFS,MODE_PRIVATE).getString(KEY_BROWSER_DIAGNOSTICS,"[]"));
+            for(int i=Math.max(0,saved.length()-200);i<saved.length();i++)browserDiagnostics.addLast(saved.optString(i));
+        }catch(Exception ignored){}
+    }
+
+    private synchronized void recordBrowserEvent(String event){
+        String url=web==null?"":web.getUrl(),host="";
+        try{host=Uri.parse(url).getHost();}catch(Exception ignored){}
+        String line=new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",java.util.Locale.US).format(new java.util.Date())
+            +" tab="+(selectedTab+1)+"/"+tabs.size()+" host="+(host==null?"":host)+" "+event;
+        if(line.length()>900)line=line.substring(0,900);
+        if(browserDiagnostics.size()>=200)browserDiagnostics.removeFirst();
+        browserDiagnostics.addLast(line);
+        try{
+            org.json.JSONArray a=new org.json.JSONArray();for(String item:browserDiagnostics)a.put(item);
+            getSharedPreferences(PREFS,MODE_PRIVATE).edit().putString(KEY_BROWSER_DIAGNOSTICS,a.toString()).apply();
+        }catch(Exception ignored){}
+        android.util.Log.w("ABBrowser",line);
+    }
+
+    private void showBrowserDiagnostics(){
+        StringBuilder report=new StringBuilder("A B browser diagnostics\n")
+            .append("Time: ").append(new java.util.Date()).append("\n")
+            .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+            .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\nApp version: ");
+        try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo(getPackageName(),0);report.append(p.versionName).append(" (").append(p.versionCode).append(")");}
+        catch(Exception e){report.append("unknown");}
+        if(Build.VERSION.SDK_INT>=26){try{android.content.pm.PackageInfo wv=android.webkit.WebView.getCurrentWebViewPackage();report.append("\nWebView: ").append(wv==null?"unknown":wv.packageName+" "+wv.versionName);}catch(Throwable e){report.append("\nWebView: unavailable");}}
+        report.append("\nCurrent URL: ").append(web==null?"none":String.valueOf(web.getUrl()))
+            .append("\nVPN status: ").append(lastVpnStatus==null?"":lastVpnStatus)
+            .append("\n\nLast browser events (maximum 200):\n");
+        synchronized(this){if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");else for(String line:browserDiagnostics)report.append(line).append('\n');}
+        final String reportText=report.toString();
+        new android.app.AlertDialog.Builder(this).setTitle("Browser diagnostics").setMessage(reportText)
+            .setPositiveButton("Copy report",(d,w)->{
+                android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("A B browser diagnostics",reportText));
+                toast("Last 200 browser events copied");
+            }).setNegativeButton("Close",null).show();
+    }
+
     private void recordYouTubeNetworkIssue(String issue){
         if(issue==null||issue.isEmpty())return;
         if(youtubeNetworkIssues.size()>=30)youtubeNetworkIssues.remove(0);
@@ -966,7 +1052,9 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message){
-                if(message!=null){Tab tab=findTab(web);if(tab!=null&&isYouTubeUrl(tab.url))android.util.Log.w("ABYouTubeConsole",message.message()+" ["+message.messageLevel()+"]");}
+                if(message!=null){String msg=message.message()==null?"":message.message();if(msg.length()>350)msg=msg.substring(0,350);
+                    recordBrowserEvent("JS_CONSOLE "+message.messageLevel()+" "+msg+" @"+message.sourceId()+":"+message.lineNumber());
+                    Tab tab=findTab(web);if(tab!=null&&isYouTubeUrl(tab.url))android.util.Log.w("ABYouTubeConsole",msg+" ["+message.messageLevel()+"]");}
                 return true;
             }
             @Override public void onCloseWindow(WebView window){
@@ -990,10 +1078,14 @@ public class MainActivity extends Activity {
             if(type==WebView.HitTestResult.IMAGE_TYPE||type==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE){
                 String imageUrl=hit.getExtra(); if(imageUrl!=null&&!imageUrl.isEmpty()){showImageActions(web,imageUrl);return true;}
             }
+            if(type==WebView.HitTestResult.ANCHOR_TYPE||type==WebView.HitTestResult.SRC_ANCHOR_TYPE){
+                String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions(link);return true;}
+            }
             return false;
         });
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
+                recordBrowserEvent("PAGE_START "+url);
                 if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
                 applyUserAgentForUrl(v,url);
                 super.onPageStarted(v,url,favicon);
@@ -1004,6 +1096,7 @@ public class MainActivity extends Activity {
                 return null;
             }
             @Override public void onPageFinished(WebView v,String url){
+                recordBrowserEvent("PAGE_FINISHED "+url);
                 if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
                 if(tab!=null){
@@ -1015,17 +1108,24 @@ public class MainActivity extends Activity {
                 persistState();
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest request,android.webkit.WebResourceResponse response){
+                if(request!=null&&request.getUrl()!=null&&response!=null&&response.getStatusCode()>=400)
+                    recordBrowserEvent("HTTP_ERROR "+response.getStatusCode()+" "+request.getUrl().getHost()+request.getUrl().getPath());
                 if(request!=null&&request.getUrl()!=null&&response!=null&&isYouTubeMediaHost(request.getUrl().getHost())&&response.getStatusCode()>=400)
                     recordYouTubeNetworkIssue("HTTP "+response.getStatusCode()+" "+request.getUrl().getHost()+request.getUrl().getPath());
                 super.onReceivedHttpError(v,request,response);
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest request,android.webkit.WebResourceError error){
+                if(request!=null&&request.getUrl()!=null&&error!=null&&request.isForMainFrame())
+                    recordBrowserEvent("MAIN_FRAME_ERROR "+error.getErrorCode()+" "+error.getDescription()+" "+request.getUrl());
                 if(request!=null&&request.getUrl()!=null&&error!=null&&isYouTubeMediaHost(request.getUrl().getHost()))
                     recordYouTubeNetworkIssue("Network "+error.getErrorCode()+" "+error.getDescription()+" "+request.getUrl().getHost());
                 super.onReceivedError(v,request,error);
             }
+            @Override public void onReceivedSslError(WebView v,android.webkit.SslErrorHandler handler,android.net.http.SslError error){
+                recordBrowserEvent("SSL_ERROR "+(error==null?"unknown":error.toString()));handler.cancel();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
-                Uri uri=r.getUrl();String scheme=uri.getScheme();
+                Uri uri=r.getUrl();String scheme=uri.getScheme();recordBrowserEvent("NAV_REQUEST "+uri);
                 if("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)||"about".equalsIgnoreCase(scheme)||"blob".equalsIgnoreCase(scheme)){
                     applyUserAgentForUrl(v,uri.toString());
                     return false;
@@ -1185,6 +1285,23 @@ public class MainActivity extends Activity {
         }).setNegativeButton("Cancel",null).show();
     }
 
+    private void showLinkActions(String link){
+        String[] actions={"Open in new tab","Open in background tab","Copy link address","Share link"};
+        new android.app.AlertDialog.Builder(this).setTitle("Link").setItems(actions,(d,which)->{
+            if(which==0)createTab(link,true,true);
+            else if(which==1)createTab(link,true,false);
+            else if(which==2){
+                android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("Link address",link));
+                toast("Link copied");
+            }else{
+                android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                share.setType("text/plain");share.putExtra(android.content.Intent.EXTRA_TEXT,link);
+                startActivity(android.content.Intent.createChooser(share,"Share link"));
+            }
+        }).setNegativeButton("Cancel",null).show();
+    }
+
     private String guessImageMime(String url){
         String u=url.toLowerCase(java.util.Locale.ROOT);
         if(u.contains(".png"))return "image/png";
@@ -1293,8 +1410,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Text size","Translate page"};
-        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","Aa","文"};
+        final String[] labels={"History","Downloads","Bookmarks","Bookmark page","Share page","Print / PDF","Find in page","Desktop site","Install PWA","VPN helper","Notifications","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","YouTube playback report","Copy last 200 browser events","Text size","Translate page"};
+        final String[] icons={"◷","⇩","★","☆","↗","▤","⌕","▣","⊕","◉","♢","⇅","⛶","☰","↔","☼","↔","◴","▶","≡","Aa","文"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showBookmarks(),()->addBookmark(),()->shareCurrentPage(),()->printCurrentPage(),
             ()->showFindInPage(),()->toggleDesktopMode(),()->{if(web!=null)PwaInstaller.install(this,web);},
@@ -1302,7 +1419,7 @@ public class MainActivity extends Activity {
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
-            ()->showYoutubePlaybackReport(),
+            ()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),
             ()->showTextZoom(),()->translateCurrentPage()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
