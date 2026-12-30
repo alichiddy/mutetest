@@ -1852,12 +1852,14 @@ public class MainActivity extends Activity {
                 .append("Content-Type").append(quote).append(" CONTENT=").append(quote).append("text/html; charset=UTF-8")
                 .append(quote).append(">\n<TITLE>A B Bookmarks</TITLE><H1>Bookmarks</H1><DL><p>\n");
             for(HistoryEntry e:bookmarks)if(e.folder==null||e.folder.isEmpty())
-                out.append("<DT><A HREF=").append(quote).append(escapeBookmarkHtml(e.url)).append(quote).append(">")
+                out.append("<DT><A HREF=").append(quote).append(escapeBookmarkHtml(e.url)).append(quote)
+                    .append(e.iconUrl.isEmpty()?"":" ICON="+quote+escapeBookmarkHtml(e.iconUrl)+quote).append(">")
                     .append(escapeBookmarkHtml(e.title)).append("</A>\n");
             for(String folder:bookmarkFolders){
                 out.append("<DT><H3>").append(escapeBookmarkHtml(folder)).append("</H3><DL><p>\n");
                 for(HistoryEntry e:bookmarks)if(folder.equals(e.folder))
-                    out.append("<DT><A HREF=").append(quote).append(escapeBookmarkHtml(e.url)).append(quote).append(">")
+                    out.append("<DT><A HREF=").append(quote).append(escapeBookmarkHtml(e.url)).append(quote)
+                        .append(e.iconUrl.isEmpty()?"":" ICON="+quote+escapeBookmarkHtml(e.iconUrl)+quote).append(">")
                         .append(escapeBookmarkHtml(e.title)).append("</A>\n");
                 out.append("</DL><p>\n");
             }
@@ -1900,7 +1902,9 @@ public class MainActivity extends Activity {
                         boolean duplicate=false;
                         for(HistoryEntry e:bookmarks)if(url.equals(e.url)){duplicate=true;break;}
                         if(!duplicate){
-                            bookmarks.add(new HistoryEntry(url,title.isEmpty()?url:title,System.currentTimeMillis(),currentFolder));
+                            java.util.regex.Matcher iconMatch=java.util.regex.Pattern.compile("(?is)\\bICON\\s*=\\s*"+quote+"([^"+quote+"]*)"+quote).matcher(tag);
+                            String iconUrl=iconMatch.find()?normalizeHomeBackgroundUrl(android.text.Html.fromHtml(iconMatch.group(1)).toString().trim()):"";
+                            bookmarks.add(new HistoryEntry(url,title.isEmpty()?url:title,System.currentTimeMillis(),currentFolder,iconUrl));
                             added++;
                         }
                     }
