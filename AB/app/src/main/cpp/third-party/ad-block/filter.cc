@@ -51,6 +51,12 @@ Filter::Filter() :
 }
 
 Filter::~Filter() {
+    fprintf(stderr, "AB_FILTER_DTOR this=%p borrowed=%d data=%p rule=%p domainList=%p tag=%p host=%p domains=%p antiDomains=%p\\n",
+            static_cast<void *>(this), borrowed_data ? 1 : 0,
+            static_cast<void *>(data), static_cast<void *>(ruleDefinition),
+            static_cast<void *>(domainList), static_cast<void *>(tag),
+            static_cast<void *>(host), static_cast<void *>(domains),
+            static_cast<void *>(antiDomains));
     delete domains;
     delete antiDomains;
 
