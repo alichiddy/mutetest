@@ -5,4 +5,5 @@ android { namespace 'a.gm'; compileSdk 35
  defaultConfig { applicationId 'a.gm'; minSdk 23; targetSdk 35; versionCode 10; versionName '1.9' }
  signingConfigs { permanent { storeFile file('../'+signing.storeFile); storePassword signing.storePassword; keyAlias signing.keyAlias; keyPassword signing.keyPassword } }
  buildTypes { release { signingConfig signingConfigs.permanent; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'proguard-rules.pro' } }
+ dependencies { implementation 'androidx.core:core:1.15.0' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }
