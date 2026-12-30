@@ -121,8 +121,9 @@ public class MainActivity extends Activity {
     private void reloadHelperTabIfNeeded(Tab tab) {
         if (isFinishing() || tab == null || !tab.local || tab.view == null || !VpnTabs.isRoutingActive()) return;
         String url = tab.view.getUrl();
+        String host = url == null ? null : Uri.parse(url).getHost();
         if (url == null || url.isEmpty() || url.startsWith("about:") || isHomePageUrl(url)
-            || url.equals(tab.helperReloadedUrl)) return;
+            || host == null || !VpnTabs.isHostRouted(host) || url.equals(tab.helperReloadedUrl)) return;
         tab.helperReloadedUrl = url;
         recordBrowserEvent(tab.view, "HELPER_ROUTE_READY_RELOAD " + url);
         tab.view.postDelayed(() -> {
