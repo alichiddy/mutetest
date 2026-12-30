@@ -2161,6 +2161,18 @@ public class MainActivity extends Activity {
 
     private void showBrowserDiagnostics(){showBrowserDiagnostics(200);}
 
+    private void showBrowserDiagnosticsPicker(){
+        final int[] limits={25,50,100,200};
+        String[] choices={"Last 25 lines","Last 50 lines","Last 100 lines","Last 200 lines"};
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Copy browser report")
+            .setItems(choices,(dialog,which)->{
+                if(which>=0&&which<limits.length)showBrowserDiagnostics(limits[which]);
+            })
+            .setNegativeButton("Cancel",null)
+            .show();
+    }
+
     private void showBrowserDiagnostics(int eventLimit){
         int limit=Math.max(1,Math.min(200,eventLimit));
         StringBuilder report=new StringBuilder("A B browser diagnostics\n")
@@ -3932,8 +3944,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMainMenu(View anchor){
-        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock format 12/24h","YouTube playback report","Copy last 200 browser events","Copy last 100 browser events","Copy last 50 browser events","Text size","Website settings","Translate page","Ad blocking","Customize context menu"};
-        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","◷","▶","≡","≡","≡","Aa","⚙","文","⊘","☷"};
+        final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock format 12/24h","YouTube playback report","Copy report","Text size","Website settings","Translate page","Ad blocking","Customize context menu"};
+        final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","◷","▶","≡","Aa","⚙","文","⊘","☷"};
         Runnable[] actions={
             ()->showHistory(),()->showDownloadManager(),()->showSavedPages(),()->saveCurrentPageOffline(),()->showBookmarks(),()->addBookmark(),
             ()->shareCurrentPage(),()->showPageSource(),()->showReaderMode(),()->showReadAloudForCurrentPage(),()->printCurrentPage(),()->showFindInPage(),()->toggleDesktopMode(),()->toggleImagesForCurrentTab(),
@@ -3942,7 +3954,7 @@ public class MainActivity extends Activity {
             ()->{if(buttonsHidden)showBrowserButtons();else if(fullScreenMode!=0)hideBrowserButtons();else showFullScreenOptions();},
             ()->setCompactToolbar(!compactToolbar),()->showReadingOptions(),()->showNavigationWidth(),
             ()->setFloatingClockVisible(!getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean(KEY_CLOCK_VISIBLE,false)),
-            ()->toggleClockFormat(),()->showYoutubePlaybackReport(),()->showBrowserDiagnostics(),()->showBrowserDiagnostics(100),()->showBrowserDiagnostics(50),
+            ()->toggleClockFormat(),()->showYoutubePlaybackReport(),()->showBrowserDiagnosticsPicker(),
             ()->showTextZoom(),()->showWebsiteSettings(),()->translateCurrentPage(),()->showAdBlockManager(),()->showContextMenuSettings()
         };
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
