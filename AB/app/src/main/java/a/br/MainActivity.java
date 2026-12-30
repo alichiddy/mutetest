@@ -2351,11 +2351,23 @@ public class MainActivity extends Activity {
             if(type==WebView.HitTestResult.ANCHOR_TYPE||type==WebView.HitTestResult.SRC_ANCHOR_TYPE){
                 String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions(source,link);return true;}
             }
-            // Let WebView handle ordinary page text so its native word-selection
-            // handles and selection toolbar appear immediately. The browser's
-            // separate Select text action remains available in the dedicated
-            // link/image actions for content that needs an alternate workflow.
-            if(type==WebView.HitTestResult.UNKNOWN_TYPE)return false;
+            if(type==WebView.HitTestResult.UNKNOWN_TYPE&&lastWebTouchView==source){
+                // Native WebView selection gets first chance. Only show A B's
+                // fallback text actions when the page explicitly disables selection.
+                final float touchX=lastWebTouchX,touchY=lastWebTouchY;
+                String probe="(function(x,y){try{var e=document.elementFromPoint(x,y);if(!e)return JSON.stringify({blocked:false,text:''});var s=getComputedStyle(e),blocked=s.userSelect==='none'||s.webkitUserSelect==='none';var p=e;while(p&&p!==document.body&&!/^(P|LI|PRE|BLOCKQUOTE|H[1-6]|TD|TH|ARTICLE)$/.test(p.tagName))p=p.parentElement;if(!p)p=e;return JSON.stringify({blocked:blocked,text:(p.innerText||p.textContent||'').trim()});}catch(e){return JSON.stringify({blocked:false,text:''});}})("+touchX+","+touchY+")";
+                source.evaluateJavascript(probe,value->{
+                    try{
+                        Object parsed=new org.json.JSONTokener(value).nextValue();
+                        if(parsed instanceof String){
+                            org.json.JSONObject result=new org.json.JSONObject((String)parsed);
+                            if(result.optBoolean("blocked",false)&&!result.optString("text","").trim().isEmpty())
+                                showTextActions(source,touchX,touchY);
+                        }
+                    }catch(Exception ignored){}
+                });
+                return false;
+            }
             return false;
         });
         web.setWebViewClient(new WebViewClient(){
