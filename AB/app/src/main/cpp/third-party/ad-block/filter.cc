@@ -52,17 +52,10 @@ Filter::Filter() :
 }
 
 Filter::~Filter() {
-    __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor",
-            "destroy this=%p borrowed=%d data=%p rule=%p domain=%p tag=%p host=%p domains=%p anti=%p",
-            this, borrowed_data ? 1 : 0, data, ruleDefinition, domainList, tag, host,
-            domains, antiDomains);
     delete domains;
     delete antiDomains;
 
     if (!borrowed_data) {
-        __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor",
-                "free owned pointers data=%p rule=%p domain=%p tag=%p host=%p",
-                data, ruleDefinition, domainList, tag, host);
         delete[] data;
         delete[] ruleDefinition;
         delete[] domainList;
@@ -70,7 +63,6 @@ Filter::~Filter() {
         delete[] host;
     }
 }
-
 Filter::Filter(const char *data, int dataLen,
                char *domainList,
                const char *host, int hostLen,
