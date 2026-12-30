@@ -121,7 +121,7 @@ final class VpnTabs {
             .append("; proxied connections: ").append(helperServed)
             .append("; active connections: ").append(helperActive);
         if (helperError != null && !helperError.isEmpty()) out.append("; last SOCKS error: ").append(helperError);
-        out.append("\\nHelper proxied destinations (host=connections): ").append(helperHosts);
+        out.append("\nHelper proxied destinations (host=connections): ").append(helperHosts);
         if (lastPlan != null) {
             out.append("\nHelper host rules: ").append(lastPlan.rules);
             if (!lastPlan.conflicts.isEmpty()) out.append("\nShared/default-route hosts: ").append(lastPlan.conflicts);
