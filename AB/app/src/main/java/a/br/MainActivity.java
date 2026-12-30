@@ -2250,6 +2250,7 @@ public class MainActivity extends Activity {
             .append("\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
             .append("\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
             .append("\n").append(VpnTabs.diagnosticSummary())
+            .append("\n").append(SubscriptionAdBlocker.diagnosticSummary())
             .append("\n\nBrowser events in last ").append(seconds).append(" seconds:\n");
         int copied=0;
         synchronized(this){
@@ -2293,6 +2294,7 @@ public class MainActivity extends Activity {
             .append("\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
             .append("\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
             .append("\n").append(VpnTabs.diagnosticSummary())
+            .append("\n").append(SubscriptionAdBlocker.diagnosticSummary())
             .append("\n\nLast browser events (maximum ").append(limit).append("):\n");
         synchronized(this){
             if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");
