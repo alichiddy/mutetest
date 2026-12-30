@@ -11,7 +11,7 @@ public final class SiteAdBlockRulePolicy {
         if (host == null || rawRule == null) return null;
         String rule = rawRule.trim();
         if (rule.length() < 4 || rule.length() > 1024) return null;
-        if (rule.indexOf('\\n') >= 0 || rule.indexOf('\\r') >= 0) return null;
+        if (rule.indexOf('\n') >= 0 || rule.indexOf('\r') >= 0) return null;
 
         String cosmeticMarker = rule.contains("#@#") ? "#@#" : "##";
         int cosmeticAt = rule.indexOf(cosmeticMarker);
@@ -30,7 +30,7 @@ public final class SiteAdBlockRulePolicy {
         if (pattern.isEmpty() || pattern.equals("@@") || pattern.equals("||")) return null;
         String options = optionsAt < 0 ? "" : rule.substring(optionsAt + 1).trim();
         if (optionsAt >= 0 && options.isEmpty()) return null;
-        if (options.toLowerCase(Locale.ROOT).matches(".*(^|,)\\\\s*domain\\\\s*=.*")) return null;
+        if (options.toLowerCase(Locale.ROOT).matches(".*(^|,)\\s*domain\\\\s*=.*")) return null;
 
         return optionsAt < 0
             ? rule + "$domain=" + host
