@@ -68,7 +68,7 @@ jobs:
             status=$?
             if [ "$status" -ne 0 ]; then
               echo "===== Instrumentation XML ====="
-              find app/build/outputs/androidTest-results/connected/debug -type f -name '*.xml' -print -exec cat {} + 2>/dev/null || true
+              find AB/app/build/outputs/androidTest-results/connected/debug -type f -name '*.xml' -print -exec cat {} + 2>/dev/null || true
               echo "===== Emulator crash buffer ====="
               adb logcat -d -b crash -v threadtime 2>/dev/null || true
               echo "===== Native test logcat ====="
