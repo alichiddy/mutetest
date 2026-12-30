@@ -57,6 +57,21 @@ public class VpnHostPolicyTest {
         assertFalse(p.conflicts.contains("claude.ai"));
     }
 
+    @Test public void googleAiStudioAndItsApiHostsAlwaysUseHelper() {
+        Map<String, Set<String>> h = hosts(
+            "default", new String[]{"aistudio.google.com", "generativelanguage.googleapis.com", "www.gstatic.com"},
+            "local", new String[]{"aistudio.google.com", "generativelanguage.googleapis.com", "www.gstatic.com"}
+        );
+        VpnHostPolicy.Plan p = VpnHostPolicy.build("local", true,
+            Collections.singleton("local"), Collections.singleton("local"), h);
+        assertTrue(p.rules.contains("aistudio.google.com"));
+        assertTrue(p.rules.contains("*.googleapis.com"));
+        assertTrue(p.rules.contains("*.gstatic.com"));
+        assertTrue(p.rules.contains("*.googleusercontent.com"));
+        assertFalse(p.conflicts.contains("aistudio.google.com"));
+        assertFalse(p.conflicts.contains("generativelanguage.googleapis.com"));
+    }
+
     @Test public void noHelperTabsMeansNoProxy() {
         VpnHostPolicy.Plan p = VpnHostPolicy.build("vpn", false,
             Collections.emptySet(), Collections.emptySet(), Collections.emptyMap());
