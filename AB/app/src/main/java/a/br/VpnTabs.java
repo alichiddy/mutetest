@@ -381,7 +381,6 @@ final class VpnTabs {
             return;
         }
         if (proxyPending && sig.equals(pendingSignature)) return;
-        final boolean firstApply = !applied;
         final long generation = ++proxyGeneration;
         proxyPending = true;
         pendingSignature = sig;
@@ -398,11 +397,9 @@ final class VpnTabs {
                 applied = true;
                 appliedSignature = sig;
                 setStatus(statusFor(plan));
-                if (firstApply) {
-                    Source owner = source;
-                    if (owner != null) {
-                        try { owner.onHelperRouteReady(); } catch (Throwable ignored) { }
-                    }
+                Source owner = source;
+                if (owner != null) {
+                    try { owner.onHelperRouteReady(); } catch (Throwable ignored) { }
                 }
             });
             UI.postDelayed(() -> {
