@@ -2121,8 +2121,14 @@ public class MainActivity extends Activity {
             String url=urlInput.getText().toString().trim(),title=titleInput.getText().toString().trim();
             if(!(url.startsWith("http://")||url.startsWith("https://"))){toast("Enter a valid HTTP or HTTPS address");return;}
             String iconUrl=iconInput.getText().toString().trim();
-            if(!iconUrl.isEmpty()&&normalizeHomeBackgroundUrl(iconUrl).isEmpty()){toast("Custom icon must be an HTTP or HTTPS URL");return;}
-            iconUrl=normalizeHomeBackgroundUrl(iconUrl);
+            if(!iconUrl.isEmpty()){
+                Uri iconUri=Uri.parse(iconUrl);String iconScheme=iconUri.getScheme();
+                if(iconUrl.length()>2048||iconUri.getHost()==null||
+                    !("http".equalsIgnoreCase(iconScheme)||"https".equalsIgnoreCase(iconScheme))){
+                    toast("Custom icon must be a valid HTTP or HTTPS URL");return;
+                }
+                iconUrl=normalizeHomeBackgroundUrl(iconUrl);
+            }
             for(HistoryEntry e:bookmarks)if(e!=editing&&url.equals(e.url)){toast("Already bookmarked");return;}
             String selectedFolder=folder.getSelectedItemPosition()<=0?"":bookmarkFolders.get(folder.getSelectedItemPosition()-1);
             if(editing==null)bookmarks.add(0,new HistoryEntry(url,title.isEmpty()?url:title,System.currentTimeMillis(),selectedFolder,iconUrl));
