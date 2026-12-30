@@ -200,6 +200,7 @@ public class MainActivity extends Activity {
         WebView view;
         String id = java.util.UUID.randomUUID().toString();
         boolean local;
+        String helperReloadedUrl = "";
         boolean sharedSession = true; // old tabs keep the existing Default profile
         String url = "https://www.google.com/";
         String title = "New tab";
@@ -283,6 +284,20 @@ public class MainActivity extends Activity {
                     lastVpnStatus = message;
                     refreshTabs();
                 }
+            }
+            @Override public void onHelperRouteReady() {
+                if (isFinishing()) return;
+                Tab tab=getSelectedTab();
+                if(tab==null||!tab.local||tab.view==null)return;
+                String url=tab.view.getUrl();
+                if(url==null||url.isEmpty()||url.startsWith("about:")||isHomePageUrl(url))return;
+                if(url.equals(tab.helperReloadedUrl))return;
+                tab.helperReloadedUrl=url;
+                recordBrowserEvent(tab.view,"HELPER_ROUTE_READY_RELOAD "+url);
+                tab.view.postDelayed(()->{
+                    if(!isFinishing()&&tab.local&&tab.view!=null&&url.equals(tab.view.getUrl()))
+                        tab.view.reload();
+                },250L);
             }
         };
         VpnTabs.init(this, vpnSource);
@@ -1583,6 +1598,7 @@ public class MainActivity extends Activity {
         menu.getMenu().add(tab.local?"Turn Helper OFF for this tab":"Turn Helper ON for this tab")
             .setOnMenuItemClickListener(item->{
                 tab.local=!tab.local;
+                tab.helperReloadedUrl="";
                 persistState();
                 refreshTabs();
                 VpnTabs.sync();
