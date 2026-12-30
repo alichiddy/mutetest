@@ -2832,6 +2832,7 @@ public class MainActivity extends Activity {
         String tabPrefix=tabId==null?null:"tab:"+tabId+"|";
         java.util.ArrayList<String> keys=new java.util.ArrayList<>();
         java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+        java.util.TreeMap<String,String> sortedPermissions=new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for(java.util.Map.Entry<String,?> entry:p.getAll().entrySet()){
             String key=entry.getKey();
             boolean tabRule=tabPrefix!=null&&key.startsWith(tabPrefix);
@@ -2842,8 +2843,12 @@ public class MainActivity extends Activity {
             String rest=key.substring(prefix.length());int split=rest.lastIndexOf('|');
             if(split<0)continue;
             String origin=rest.substring(0,split),kind=rest.substring(split+1);
-            keys.add(key);
-            labels.add(origin+" — "+kind+" — "+(value>0?"Always allow":"Blocked")+(tabId!=null?(tabRule?" — This tab":" — All tabs"):""));
+            String label=origin+" — "+kind+" — "+(value>0?"Always allow":"Blocked")+(tabId!=null?(tabRule?" — This tab":" — All tabs"):"");
+            sortedPermissions.put(label,key);
+        }
+        for(java.util.Map.Entry<String,String> permission:sortedPermissions.entrySet()){
+            labels.add(permission.getKey());
+            keys.add(permission.getValue());
         }
         String title=tabId==null?"All-tab site permissions":"Site permissions affecting this tab";
         if(labels.isEmpty()){
