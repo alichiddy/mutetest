@@ -147,8 +147,9 @@ jobs:
           set -euo pipefail
           APK="AB/app/build/outputs/apk/release/app-release.apk"
           TAG="a-b-build-${GITHUB_RUN_NUMBER}"
+          cp "$APK" "$RUNNER_TEMP/A-B.apk"
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "A B build #${GITHUB_RUN_NUMBER}" --notes "Signed A B Android APK from successful workflow run #${GITHUB_RUN_NUMBER}."
           fi
-          gh release upload "$TAG" "$APK#A-B.apk" --clobber -R "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "$RUNNER_TEMP/A-B.apk" --clobber -R "$GITHUB_REPOSITORY"
           echo "Direct APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/A-B.apk" >> "$GITHUB_STEP_SUMMARY"
