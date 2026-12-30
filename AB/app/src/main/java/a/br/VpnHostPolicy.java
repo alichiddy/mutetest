@@ -30,6 +30,7 @@ final class VpnHostPolicy {
         // the Helper route even when Google domains were previously seen in Default tabs.
         "aistudio.google.com", "*.aistudio.google.com",
         "alkalimakersuite-pa.clients6.google.com",
+        "apis.google.com", "ogs.google.com", "www.google.com",
         "*.googleapis.com", "*.gstatic.com", "*.googleusercontent.com",
         "accounts.google.com"
     ));
