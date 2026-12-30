@@ -30,7 +30,7 @@ public final class SiteAdBlockRulePolicy {
         if (pattern.isEmpty() || pattern.equals("@@") || pattern.equals("||")) return null;
         String options = optionsAt < 0 ? "" : rule.substring(optionsAt + 1).trim();
         if (optionsAt >= 0 && options.isEmpty()) return null;
-        if (options.toLowerCase(Locale.ROOT).matches(".*(^|,)\\s*domain\\\\s*=.*")) return null;
+        if (options.toLowerCase(Locale.ROOT).matches(".*(^|,)\\s*domain\\s*=.*")) return null;
 
         return optionsAt < 0
             ? rule + "$domain=" + host
