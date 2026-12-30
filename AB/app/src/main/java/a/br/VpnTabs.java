@@ -79,6 +79,7 @@ final class VpnTabs {
     private static long helperServed;
     private static int helperActive;
     private static String helperError = "";
+    private static String helperHosts = "[]";
     private static String lastStatus = "";
     private static VpnHostPolicy.Plan lastPlan =
         new VpnHostPolicy.Plan(VpnHostPolicy.NONE, new ArrayList<>(), new HashSet<>());
@@ -120,6 +121,7 @@ final class VpnTabs {
             .append("; proxied connections: ").append(helperServed)
             .append("; active connections: ").append(helperActive);
         if (helperError != null && !helperError.isEmpty()) out.append("; last SOCKS error: ").append(helperError);
+        out.append("\\nHelper proxied destinations (host=connections): ").append(helperHosts);
         if (lastPlan != null) {
             out.append("\nHelper host rules: ").append(lastPlan.rules);
             if (!lastPlan.conflicts.isEmpty()) out.append("\nShared/default-route hosts: ").append(lastPlan.conflicts);
@@ -334,6 +336,7 @@ final class VpnTabs {
                 helperServed = b == null ? 0 : b.getLong("served", 0);
                 helperActive = b == null ? 0 : b.getInt("active", 0);
                 helperError = b == null ? "" : b.getString("err", "");
+                helperHosts = b == null ? "[]" : b.getString("hosts", "[]");
                 if (helperPort <= 0 || version != HELPER_VERSION) {
                     helperFailed("A B Helper did not start correctly. Traffic remains on the default network route.");
                 } else if (helperVpn != 1) {
