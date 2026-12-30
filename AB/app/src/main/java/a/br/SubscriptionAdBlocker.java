@@ -194,7 +194,7 @@ public final class SubscriptionAdBlocker {
    synchronized(siteRules){
     for(Map.Entry<String,ArrayList<String>> entry:siteRules.entrySet())for(String rule:entry.getValue()){
      String scoped=SiteAdBlockRulePolicy.compile(entry.getKey(),rule);
-     if(scoped!=null){byte[] data=(scoped+"\\n").getBytes(StandardCharsets.UTF_8);if(all.size()+data.length>MAX_TOTAL_BYTES)throw new IOException("Combined filters exceed size limit");all.write(data);}
+     if(scoped!=null){byte[] data=(scoped+"\n").getBytes(StandardCharsets.UTF_8);if(all.size()+data.length>MAX_TOTAL_BYTES)throw new IOException("Combined filters exceed size limit");all.write(data);}
     }
    }
    next=new AdBlockClient();if(all.size()>0)next.loadBasicData(all.toByteArray());
