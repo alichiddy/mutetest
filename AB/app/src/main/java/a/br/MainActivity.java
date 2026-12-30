@@ -2204,9 +2204,11 @@ public class MainActivity extends Activity {
             String raw=amount.getText().toString().trim();
             int value;
             try{value=Integer.parseInt(raw);}catch(Exception e){amount.setError("Enter a number");return;}
-            if(value<1||value>86400){amount.setError("Enter 1 to 86400");return;}
-            if(mode.getCheckedRadioButtonId()==bySeconds.getId())showBrowserDiagnosticsSeconds(value);
-            else showBrowserDiagnostics(Math.min(200,value));
+            boolean seconds=mode.getCheckedRadioButtonId()==bySeconds.getId();
+            int maximum=seconds?86400:200;
+            if(value<1||value>maximum){amount.setError("Enter 1 to "+maximum);return;}
+            if(seconds)showBrowserDiagnosticsSeconds(value);
+            else showBrowserDiagnostics(value);
             dialog.dismiss();
         }));
         dialog.show();
@@ -2245,6 +2247,13 @@ public class MainActivity extends Activity {
         try{
             java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|\\s)epoch=(\\d+)").matcher(line);
             if(m.find())return Long.parseLong(m.group(1));
+        }catch(Exception ignored){}
+        try{
+            String stamp=line.substring(0,Math.min(23,line.length()));
+            java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",java.util.Locale.US);
+            format.setLenient(false);
+            java.util.Date parsed=format.parse(stamp);
+            return parsed==null?-1L:parsed.getTime();
         }catch(Exception ignored){}
         return -1L;
     }
