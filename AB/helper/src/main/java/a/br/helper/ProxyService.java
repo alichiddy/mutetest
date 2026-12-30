@@ -44,6 +44,7 @@ public final class ProxyService extends Service {
                 data.putLong("served", SOCKS.served());
                 data.putInt("active", SOCKS.active());
                 data.putString("err", SOCKS.lastError());
+                data.putString("hosts", SOCKS.hostSummary());
                 reply.setData(data);
                 try { m.replyTo.send(reply); } catch (RemoteException ignored) { }
             }
