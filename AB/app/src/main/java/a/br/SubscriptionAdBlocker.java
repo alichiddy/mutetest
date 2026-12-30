@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** App-wide native ABP filter engine and persistent subscription manager. */
 public final class SubscriptionAdBlocker {
- private static final String TAG="ABAdBlock",PREFS="ab_filter_subscriptions",KEY_LISTS="subscriptions",KEY_ENABLED="enabled",KEY_INITIALIZED="initialized";
+ private static final String TAG="ABAdBlock",PREFS="ab_filter_subscriptions",KEY_LISTS="subscriptions",KEY_ENABLED="enabled",KEY_INITIALIZED="initialized",KEY_SITE_RULES="site_rules";
  private static final long UPDATE_AGE_MS=7L*24L*60L*60L*1000L;
  private static final int MAX_LIST_BYTES=20*1024*1024,MAX_TOTAL_BYTES=40*1024*1024;
  private static volatile SubscriptionAdBlocker instance;
@@ -34,6 +34,7 @@ public final class SubscriptionAdBlocker {
  private final Object engineLock=new Object();
  private final Map<WebView,String> mainDocumentUrls=Collections.synchronizedMap(new WeakHashMap<>());
  private final ArrayList<Subscription> subscriptions=new ArrayList<>();
+ private final LinkedHashMap<String,ArrayList<String>> siteRules=new LinkedHashMap<>();
  private volatile AdBlockClient client;
  private volatile boolean enabled=true;
  private final AtomicLong blockedRequests=new AtomicLong();
@@ -46,7 +47,7 @@ public final class SubscriptionAdBlocker {
  private SubscriptionAdBlocker(Context c){
   app=c;prefs=app.getSharedPreferences(PREFS,Context.MODE_PRIVATE);directory=new File(app.getFilesDir(),"adblock/subscriptions");
   if(!directory.exists()&&!directory.mkdirs())throw new IllegalStateException("Cannot create filter directory");
-  enabled=prefs.getBoolean(KEY_ENABLED,true);loadSubscriptions();
+  enabled=prefs.getBoolean(KEY_ENABLED,true);loadSubscriptions();loadSiteRules();
   if(SubscriptionDefaultsPolicy.shouldInstallDefaults(prefs.getBoolean(KEY_INITIALIZED,false),subscriptions.size())){
    if(subscriptions.isEmpty()){
     subscriptions.add(new Subscription(SubscriptionUrlPolicy.idForUrl("https://easylist-downloads.adblockplus.org/easylist.txt"),"EasyList","https://easylist.to/easylist/easylist.txt",true,0,0,""));
@@ -65,6 +66,26 @@ public final class SubscriptionAdBlocker {
 
  public boolean isEnabled(){return enabled;}
  public void setEnabled(boolean v){enabled=v;prefs.edit().putBoolean(KEY_ENABLED,v).apply();}
+ public List<String> getSiteRules(String hostOrUrl){
+  String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);if(host==null)return Collections.emptyList();
+  synchronized(siteRules){ArrayList<String> rules=siteRules.get(host);return rules==null?Collections.emptyList():Collections.unmodifiableList(new ArrayList<>(rules));}
+ }
+ public boolean addSiteRule(String hostOrUrl,String rawRule){
+  String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);String rule=rawRule==null?"":rawRule.trim();
+  if(host==null||!SiteAdBlockRulePolicy.isValid(host,rule))return false;
+  synchronized(siteRules){ArrayList<String> rules=siteRules.computeIfAbsent(host,k->new ArrayList<>());if(rules.contains(rule))return false;rules.add(rule);saveSiteRulesLocked();}
+  worker.execute(this::rebuildEngine);return true;
+ }
+ public void removeSiteRule(String hostOrUrl,String rawRule){
+  String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);if(host==null||rawRule==null)return;
+  synchronized(siteRules){ArrayList<String> rules=siteRules.get(host);if(rules!=null){rules.remove(rawRule);if(rules.isEmpty())siteRules.remove(host);saveSiteRulesLocked();}}
+  worker.execute(this::rebuildEngine);
+ }
+ public void clearSiteRules(String hostOrUrl){
+  String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);if(host==null)return;
+  synchronized(siteRules){siteRules.remove(host);saveSiteRulesLocked();}
+  worker.execute(this::rebuildEngine);
+ }
  public static String diagnosticSummary(){
   SubscriptionAdBlocker manager=instance;
   if(manager==null)return "Ad filters: unavailable";
@@ -111,6 +132,24 @@ public final class SubscriptionAdBlocker {
    }
   }catch(Exception e){Log.w(TAG,"Could not read subscriptions",e);}
  }
+ private void loadSiteRules(){
+  try{
+   JSONArray a=new JSONArray(prefs.getString(KEY_SITE_RULES,"[]"));
+   synchronized(siteRules){
+    for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null)continue;
+     String host=WebsiteSettingsPolicy.normalizeHost(o.optString("host","")),rule=o.optString("rule","");
+     if(host!=null&&SiteAdBlockRulePolicy.isValid(host,rule))siteRules.computeIfAbsent(host,k->new ArrayList<>()).add(rule);
+    }
+   }
+  }catch(Exception e){Log.w(TAG,"Could not read site-specific filter rules",e);}
+ }
+ private void saveSiteRulesLocked(){
+  JSONArray a=new JSONArray();
+  for(Map.Entry<String,ArrayList<String>> entry:siteRules.entrySet())for(String rule:entry.getValue()){
+   JSONObject o=new JSONObject();try{o.put("host",entry.getKey());o.put("rule",rule);}catch(Exception ignored){}a.put(o);
+  }
+  prefs.edit().putString(KEY_SITE_RULES,a.toString()).apply();
+ }
  private void saveSubscriptions(){synchronized(subscriptions){saveSubscriptionsLocked();}}
  private void saveSubscriptionsLocked(){
   JSONArray a=new JSONArray();
@@ -151,6 +190,12 @@ public final class SubscriptionAdBlocker {
    for(Subscription s:getSubscriptions()){
     if(!s.enabled)continue;File f=fileFor(s.id);if(!f.isFile())continue;
     try(InputStream in=new FileInputStream(f)){byte[] data=readLimited(in,MAX_LIST_BYTES);if(all.size()+data.length+2>MAX_TOTAL_BYTES)throw new IOException("Combined filters exceed size limit");all.write(data);all.write(10);all.write(10);}
+   }
+   synchronized(siteRules){
+    for(Map.Entry<String,ArrayList<String>> entry:siteRules.entrySet())for(String rule:entry.getValue()){
+     String scoped=SiteAdBlockRulePolicy.compile(entry.getKey(),rule);
+     if(scoped!=null){byte[] data=(scoped+"\\n").getBytes(StandardCharsets.UTF_8);if(all.size()+data.length>MAX_TOTAL_BYTES)throw new IOException("Combined filters exceed size limit");all.write(data);}
+    }
    }
    next=new AdBlockClient();if(all.size()>0)next.loadBasicData(all.toByteArray());
    synchronized(engineLock){AdBlockClient old=client;client=next;next=null;if(old!=null)old.close();}
