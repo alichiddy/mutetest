@@ -881,7 +881,7 @@ public class MainActivity extends Activity {
         if(rules.isEmpty()){
             new android.app.AlertDialog.Builder(this).setTitle("Ad-block rules · "+site)
                 .setMessage("No custom rules are saved for this site.")
-                .setPositiveButton("Add block rule",(d,w)->showSiteAdBlockRuleEditor(site,target,false,false))
+                .setPositiveButton("Add rule",(d,w)->showSiteAdBlockRules(site,target))
                 .setNegativeButton("Close",null).show();return;
         }
         String[] labels=new String[rules.size()];
@@ -900,7 +900,7 @@ public class MainActivity extends Activity {
                     });
                     toast("Site rule removed");
                 }).setNegativeButton("Cancel",null).show())
-            .setPositiveButton("Add",(d,w)->showSiteAdBlockRuleEditor(site,target,false))
+            .setPositiveButton("Add",(d,w)->showSiteAdBlockRules(site,target))
             .setNegativeButton("Close",null).show();
     }
 
