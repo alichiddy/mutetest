@@ -25,7 +25,13 @@ final class VpnHostPolicy {
     static final List<String> HELPER_SEEDS = Collections.unmodifiableList(Arrays.asList(
         "claude.ai", "*.claude.ai",
         "anthropic.com", "*.anthropic.com",
-        "claude.com", "*.claude.com"
+        "claude.com", "*.claude.com",
+        // Google AI Studio and its API / static-resource endpoints must follow
+        // the Helper route even when Google domains were previously seen in Default tabs.
+        "aistudio.google.com", "*.aistudio.google.com",
+        "alkalimakersuite-pa.clients6.google.com",
+        "*.googleapis.com", "*.gstatic.com", "*.googleusercontent.com",
+        "accounts.google.com"
     ));
 
     static final class Plan {
