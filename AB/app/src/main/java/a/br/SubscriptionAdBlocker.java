@@ -28,6 +28,7 @@ public final class SubscriptionAdBlocker {
  private static final String TAG="ABAdBlock",PREFS="ab_filter_subscriptions",KEY_LISTS="subscriptions",KEY_ENABLED="enabled",KEY_INITIALIZED="initialized",KEY_SITE_RULES="site_rules";
  private static final long UPDATE_AGE_MS=7L*24L*60L*60L*1000L;
  private static final int MAX_LIST_BYTES=20*1024*1024,MAX_TOTAL_BYTES=40*1024*1024;
+ private static final int MAX_SITE_RULES_PER_HOST=200,MAX_SITE_RULES_TOTAL=1000;
  private static volatile SubscriptionAdBlocker instance;
  private final Context app;
  private final SharedPreferences prefs;
@@ -76,7 +77,13 @@ public final class SubscriptionAdBlocker {
  public boolean addSiteRule(String hostOrUrl,String rawRule,Runnable onApplied){
   String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);String rule=rawRule==null?"":rawRule.trim();
   if(host==null||!SiteAdBlockRulePolicy.isValid(host,rule))return false;
-  synchronized(siteRules){ArrayList<String> rules=siteRules.computeIfAbsent(host,k->new ArrayList<>());if(rules.contains(rule))return false;rules.add(rule);saveSiteRulesLocked();}
+  synchronized(siteRules){
+   ArrayList<String> rules=siteRules.get(host);
+   if(rules!=null&&rules.contains(rule))return false;
+   if((rules!=null&&rules.size()>=MAX_SITE_RULES_PER_HOST)||getSiteRuleCountLocked()>=MAX_SITE_RULES_TOTAL)return false;
+   if(rules==null){rules=new ArrayList<>();siteRules.put(host,rules);}
+   rules.add(rule);saveSiteRulesLocked();
+  }
   worker.execute(()->{if(rebuildEngine()&&onApplied!=null)new Handler(Looper.getMainLooper()).post(onApplied);});return true;
  }
  public void removeSiteRule(String hostOrUrl,String rawRule){removeSiteRule(hostOrUrl,rawRule,null);}
@@ -103,7 +110,8 @@ public final class SubscriptionAdBlocker {
    "; last blocked resource: "+(manager.lastBlockedResource.isEmpty()?"none":manager.lastBlockedResource)+
    "; last blocked page: "+(manager.lastBlockedPage.isEmpty()?"none":manager.lastBlockedPage);
  }
- private int getSiteRuleCount(){synchronized(siteRules){int count=0;for(ArrayList<String> rules:siteRules.values())count+=rules.size();return count;}}
+ private int getSiteRuleCount(){synchronized(siteRules){return getSiteRuleCountLocked();}}
+ private int getSiteRuleCountLocked(){int count=0;for(ArrayList<String> rules:siteRules.values())count+=rules.size();return count;}
  public int getFilterCount(){synchronized(engineLock){return client==null?0:client.getFiltersCount();}}
  public List<Subscription> getSubscriptions(){synchronized(subscriptions){return Collections.unmodifiableList(new ArrayList<>(subscriptions));}}
 
