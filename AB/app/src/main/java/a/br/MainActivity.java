@@ -2148,6 +2148,7 @@ public class MainActivity extends Activity {
         }catch(Exception ignored){}
         if(host==null||host.isEmpty())try{host=Uri.parse(url).getHost();}catch(Exception ignored){}
         String line=new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",java.util.Locale.US).format(new java.util.Date())
+            +" epoch="+System.currentTimeMillis()
             +" tab="+(tabIndex+1)+"/"+tabs.size()+" host="+(host==null?"":host)+" "+event;
         if(line.length()>900)line=line.substring(0,900);
         if(browserDiagnostics.size()>=200)browserDiagnostics.removeFirst();
@@ -2162,15 +2163,90 @@ public class MainActivity extends Activity {
     private void showBrowserDiagnostics(){showBrowserDiagnostics(200);}
 
     private void showBrowserDiagnosticsPicker(){
-        final int[] limits={25,50,100,200};
-        String[] choices={"Last 25 lines","Last 50 lines","Last 100 lines","Last 200 lines"};
-        new android.app.AlertDialog.Builder(this)
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setPadding(dp(20),dp(12),dp(20),dp(4));
+        android.widget.RadioGroup mode=new android.widget.RadioGroup(this);
+        mode.setOrientation(android.widget.RadioGroup.HORIZONTAL);
+        android.widget.RadioButton byLines=new android.widget.RadioButton(this);
+        byLines.setText("Lines");
+        byLines.setId(android.view.View.generateViewId());
+        android.widget.RadioButton bySeconds=new android.widget.RadioButton(this);
+        bySeconds.setText("Seconds");
+        bySeconds.setId(android.view.View.generateViewId());
+        mode.addView(byLines);mode.addView(bySeconds);mode.check(byLines.getId());
+        android.widget.EditText amount=new android.widget.EditText(this);
+        amount.setSingleLine(true);
+        amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        amount.setText("50");
+        amount.setSelectAllOnFocus(true);
+        android.widget.TextView note=new android.widget.TextView(this);
+        note.setText("Copy the most recent number of event lines.");
+        note.setTextSize(13);
+        panel.addView(mode);
+        panel.addView(amount,new android.widget.LinearLayout.LayoutParams(-1,dp(52)));
+        panel.addView(note);
+        mode.setOnCheckedChangeListener((group,checkedId)->{
+            boolean seconds=checkedId==bySeconds.getId();
+            amount.setText(seconds?"10":"50");
+            amount.setHint(seconds?"Seconds":"Lines");
+            note.setText(seconds
+                ?"Copy every recorded event from the last N seconds."
+                :"Copy the most recent N event lines.");
+        });
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("Copy browser report")
-            .setItems(choices,(dialog,which)->{
-                if(which>=0&&which<limits.length)showBrowserDiagnostics(limits[which]);
-            })
+            .setView(panel)
             .setNegativeButton("Cancel",null)
-            .show();
+            .setPositiveButton("Copy",null)
+            .create();
+        dialog.setOnShowListener(v->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+            String raw=amount.getText().toString().trim();
+            int value;
+            try{value=Integer.parseInt(raw);}catch(Exception e){amount.setError("Enter a number");return;}
+            if(value<1||value>86400){amount.setError("Enter 1 to 86400");return;}
+            if(mode.getCheckedRadioButtonId()==bySeconds.getId())showBrowserDiagnosticsSeconds(value);
+            else showBrowserDiagnostics(Math.min(200,value));
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    private void showBrowserDiagnosticsSeconds(int seconds){
+        long cutoff=System.currentTimeMillis()-seconds*1000L;
+        StringBuilder report=new StringBuilder("A B browser diagnostics\\n")
+            .append("Time: ").append(new java.util.Date()).append("\\n")
+            .append("Time window: last ").append(seconds).append(" seconds\\n")
+            .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n")
+            .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\\nApp version: ");
+        try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo(getPackageName(),0);report.append(p.versionName).append(" (").append(p.versionCode).append(")");}
+        catch(Exception e){report.append("unknown");}
+        if(Build.VERSION.SDK_INT>=26){try{android.content.pm.PackageInfo wv=android.webkit.WebView.getCurrentWebViewPackage();report.append("\\nWebView: ").append(wv==null?"unknown":wv.packageName+" "+wv.versionName);}catch(Throwable e){report.append("\\nWebView: unavailable");}}
+        Tab selected=getSelectedTab();
+        report.append("\\nCurrent URL: ").append(web==null?"none":String.valueOf(web.getUrl()))
+            .append("\\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
+            .append("\\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
+            .append("\\n").append(VpnTabs.diagnosticSummary())
+            .append("\\n\\nBrowser events in last ").append(seconds).append(" seconds:\\n");
+        int copied=0;
+        synchronized(this){
+            for(String line:browserDiagnostics){
+                long eventTime=browserEventTimestamp(line);
+                if(eventTime>=cutoff){report.append(line).append('\\n');copied++;}
+            }
+        }
+        if(copied==0)report.append("No recorded events in this time window.");
+        copyReportToClipboard("A B browser diagnostics (last "+seconds+" seconds)",report.toString(),
+            "Copied "+copied+" browser events from last "+seconds+" seconds");
+    }
+
+    private long browserEventTimestamp(String line){
+        if(line==null)return -1L;
+        try{
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|\\\\s)epoch=(\\\\d+)").matcher(line);
+            if(m.find())return Long.parseLong(m.group(1));
+        }catch(Exception ignored){}
+        return -1L;
     }
 
     private void showBrowserDiagnostics(int eventLimit){
