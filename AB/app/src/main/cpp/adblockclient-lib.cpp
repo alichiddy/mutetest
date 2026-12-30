@@ -138,8 +138,8 @@ Java_io_github_edsuns_adblockclient_AdBlockClient_matches(JNIEnv *env, jobject /
 
     auto *client = (AdBlockClient *) clientPointer;
 
-    Filter *matchedFilter;
-    Filter *matchedExceptionFilter;
+    Filter *matchedFilter = nullptr;
+    Filter *matchedExceptionFilter = nullptr;
     bool shouldBlock = client->matches(urlChars, (FilterOption) filterOption, firstPartyDomainChars,
                                        &matchedFilter, &matchedExceptionFilter);
 
