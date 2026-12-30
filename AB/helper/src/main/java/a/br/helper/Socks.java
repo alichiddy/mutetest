@@ -23,6 +23,7 @@ final class Socks {
     private final Set<Socket> live = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
     private final AtomicLong served = new AtomicLong();
     private final AtomicInteger active = new AtomicInteger();
+    private final ConcurrentHashMap<String, AtomicLong> hostCounts = new ConcurrentHashMap<>();
     private volatile String error = "";
 
     synchronized int start(int wantedPort) {
@@ -67,6 +68,14 @@ final class Socks {
     long served() { return served.get(); }
     int active() { return active.get(); }
     String lastError() { return error; }
+    String hostSummary() {
+        java.util.ArrayList<String> rows = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<String, AtomicLong> e : hostCounts.entrySet())
+            rows.add(e.getKey() + "=" + e.getValue().get());
+        java.util.Collections.sort(rows);
+        if (rows.size() > 40) rows = new java.util.ArrayList<>(rows.subList(0, 40));
+        return rows.toString();
+    }
 
     private void acceptLoop(ServerSocket s) {
         while (!s.isClosed()) {
@@ -108,6 +117,9 @@ final class Socks {
             else { reply(out,8); return; }
             int port = (read(in) << 8) | read(in);
             if (command != 1 || port <= 0) { reply(out,7); return; }
+            if (host != null && host.length() <= 253) {
+                hostCounts.computeIfAbsent(host.toLowerCase(java.util.Locale.ROOT), k -> new AtomicLong()).incrementAndGet();
+            }
             InetAddress[] addresses;
             try { addresses = InetAddress.getAllByName(host); }
             catch (UnknownHostException e) { reply(out,4); return; }
