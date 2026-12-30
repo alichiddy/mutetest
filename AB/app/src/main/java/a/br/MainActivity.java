@@ -735,7 +735,7 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Ad blocking","Clear this site's cookies","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Ad blocking","Site-specific ad-block rules","Clear this site's cookies","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
             if(which==16){
                 boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.AD_BLOCKING,"true"));
@@ -745,10 +745,14 @@ public class MainActivity extends Activity {
                 return;
             }
             if(which==17){
-                clearCookiesForSite(tab.view,tab.view.getUrl());
+                showSiteAdBlockRules(site,tab.view);
                 return;
             }
             if(which==18){
+                clearCookiesForSite(tab.view,tab.view.getUrl());
+                return;
+            }
+            if(which==19){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -760,6 +764,8 @@ public class MainActivity extends Activity {
                 for(String key:permissionPrefs.getAll().keySet())
                     if(SitePermissionKeyPolicy.belongsToHost(key,site))permissionEdit.remove(key);
                 permissionEdit.apply();
+                SubscriptionAdBlocker adBlocker=SubscriptionAdBlocker.get();
+                if(adBlocker!=null)adBlocker.clearSiteRules(site);
                 android.content.SharedPreferences sslPrefs=getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE);
                 android.content.SharedPreferences.Editor sslEdit=sslPrefs.edit();
                 for(String key:sslPrefs.getAll().keySet())
@@ -827,6 +833,65 @@ public class MainActivity extends Activity {
             applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();
             toast(choices[which]+(!enabled?" enabled for ":" blocked for ")+site);
         }).setNegativeButton("Close",null).show();
+    }
+
+    private void showSiteAdBlockRules(String site,WebView target){
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();
+        if(manager==null){toast("Ad-block engine is unavailable");return;}
+        String[] actions={"Add block rule","Add allow exception","Manage rules"};
+        new android.app.AlertDialog.Builder(this).setTitle("Ad-block rules · "+site)
+            .setItems(actions,(dialog,which)->{
+                if(which==0)showSiteAdBlockRuleEditor(site,target,false);
+                else if(which==1)showSiteAdBlockRuleEditor(site,target,true);
+                else showSiteAdBlockRuleList(site,target);
+            }).setNegativeButton("Close",null).show();
+    }
+
+    private void showSiteAdBlockRuleEditor(String site,WebView target,boolean allow){
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
+        EditText input=new EditText(this);input.setSingleLine(true);
+        input.setHint(allow?"@@||cdn.example^":"||ads.example^");
+        TextView help=new TextView(this);
+        help.setText("ABP URL filter syntax. This rule is automatically limited to "+site+" and its subdomains.");
+        help.setTextSize(13);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20),dp(8),dp(20),dp(4));panel.addView(input);panel.addView(help);
+        new android.app.AlertDialog.Builder(this)
+            .setTitle((allow?"Add allow exception":"Add block rule")+" · "+site)
+            .setView(panel)
+            .setPositiveButton("Add",(d,w)->{
+                String rule=input.getText().toString().trim();
+                if(allow&&!rule.startsWith("@@"))rule="@@"+rule;
+                if(!allow&&rule.startsWith("@@")){toast("Use Add allow exception for @@ rules");return;}
+                if(manager.addSiteRule(site,rule)){
+                    if(target!=null)target.reload();
+                    toast((allow?"Allow exception":"Block rule")+" added for "+site);
+                }else toast("Invalid, duplicate, or unsupported rule");
+            }).setNegativeButton("Cancel",null).show();
+    }
+
+    private void showSiteAdBlockRuleList(String site,WebView target){
+        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
+        java.util.List<String> rules=manager.getSiteRules(site);
+        if(rules.isEmpty()){
+            new android.app.AlertDialog.Builder(this).setTitle("Ad-block rules · "+site)
+                .setMessage("No custom rules are saved for this site.")
+                .setPositiveButton("Add block rule",(d,w)->showSiteAdBlockRuleEditor(site,target,false))
+                .setNegativeButton("Close",null).show();return;
+        }
+        String[] labels=new String[rules.size()];
+        for(int i=0;i<rules.size();i++)labels[i]=(rules.get(i).startsWith("@@")?"Allow · ":"Block · ")+rules.get(i);
+        new android.app.AlertDialog.Builder(this).setTitle("Site rules · "+site)
+            .setItems(labels,(d,which)->new android.app.AlertDialog.Builder(this)
+                .setTitle("Remove site rule?")
+                .setMessage(rules.get(which))
+                .setPositiveButton("Remove",(confirm,w)->{
+                    manager.removeSiteRule(site,rules.get(which));
+                    if(target!=null)target.reload();
+                    toast("Site rule removed");
+                }).setNegativeButton("Cancel",null).show())
+            .setPositiveButton("Add",(d,w)->showSiteAdBlockRuleEditor(site,target,false))
+            .setNegativeButton("Close",null).show();
     }
 
     private void showWebsitePermissionMode(String site,WebsiteSettingsPolicy.Key key,String title){
