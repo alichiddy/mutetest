@@ -147,3 +147,41 @@ jobs:
           name: A-B-Source
           path: ${{ runner.temp }}/AB-source.zip
           if-no-files-found: error
+      - name: Report APK size breakdown
+        run: |
+          set -euo pipefail
+          python3 - "AB/app/build/outputs/apk/release/app-release.apk" <<'PY'
+          import collections, pathlib, sys, zipfile
+          apk = pathlib.Path(sys.argv[1])
+          print(f"FINAL APK: {apk.stat().st_size:,} bytes ({apk.stat().st_size/1048576:.2f} MiB)")
+          with zipfile.ZipFile(apk) as z:
+              files = [i for i in z.infolist() if not i.is_dir()]
+              groups = collections.defaultdict(int)
+              for item in files:
+                  name = item.filename
+                  if name == "assets/helper.apk":
+                      groups["Embedded A B Helper APK"] += item.file_size
+                  elif name.startswith("lib/"):
+                      groups["Native libraries"] += item.file_size
+                      abi = name.split("/")[1] if len(name.split("/")) > 2 else "unknown"
+                      groups[f"  ABI {abi}"] += item.file_size
+                  elif name.endswith(".dex"):
+                      groups["DEX bytecode"] += item.file_size
+                  else:
+                      groups["Other APK contents"] += item.file_size
+              for name, size in groups.items():
+                  print(f"{name}: {size:,} bytes ({size/1048576:.2f} MiB)")
+          PY
+      - name: Publish direct A B APK release asset
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="AB/app/build/outputs/apk/release/app-release.apk"
+          TAG="a-b-build-${GITHUB_RUN_NUMBER}"
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "A B build #${GITHUB_RUN_NUMBER}" --notes "Signed A B Android APK from successful workflow run #${GITHUB_RUN_NUMBER}."
+          fi
+          gh release upload "$TAG" "$APK#A-B.apk" --clobber -R "$GITHUB_REPOSITORY"
+          echo "Direct APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/A-B.apk" >> "$GITHUB_STEP_SUMMARY"
