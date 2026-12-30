@@ -119,13 +119,13 @@ public final class SubscriptionAdBlocker {
   updateRecord(id,s->new Subscription(s.id,name.trim(),s.url,s.enabled,s.updatedAt,s.ruleCount,s.lastError));
  }
  public void setSubscriptionEnabled(String id,boolean v){
-  updateRecord(id,s->new Subscription(s.id,s.name,s.url,v,s.updatedAt,s.ruleCount,s.lastError));worker.execute(this::rebuildEngine);
+  updateRecord(id,s->new Subscription(s.id,s.name,s.url,v,s.updatedAt,s.ruleCount,s.lastError));worker.execute(()->rebuildEngine());
  }
  public void updateSubscription(String id){worker.execute(()->{downloadOne(id);rebuildEngine();});}
  public void updateAll(){worker.execute(()->{for(Subscription s:getSubscriptions())downloadOne(s.id);rebuildEngine();});}
  public void removeSubscription(String id){
   synchronized(subscriptions){for(int i=subscriptions.size()-1;i>=0;i--)if(subscriptions.get(i).id.equals(id))subscriptions.remove(i);saveSubscriptionsLocked();}
-  File f=fileFor(id);if(f.exists())f.delete();worker.execute(this::rebuildEngine);
+  File f=fileFor(id);if(f.exists())f.delete();worker.execute(()->rebuildEngine());
  }
 
  private interface Transform{Subscription apply(Subscription s);}
