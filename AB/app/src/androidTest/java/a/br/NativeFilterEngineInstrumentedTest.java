@@ -81,10 +81,26 @@ public class NativeFilterEngineInstrumentedTest {
         } finally { client.close(); }
     }
 
-    @Test public void test05SiteSpecificCosmeticSelectors() {
+    @Test public void test05SiteScopedNetworkRules() {
         AdBlockClient client = new AdBlockClient();
         try {
-            String rules = HEADER + "example.com##.ad-banner\nother.example##.sponsor\n";
+            String block = SiteAdBlockRulePolicy.compile("publisher.example", "||ads.example^");
+            String allow = SiteAdBlockRulePolicy.compile("publisher.example", "@@||trusted.ads.example^");
+            client.loadBasicData((HEADER + block + "\n" + allow + "\n").getBytes(StandardCharsets.UTF_8));
+            assertTrue(client.matches("https://ads.example/banner.js",
+                    "https://publisher.example", ResourceType.SCRIPT).shouldBlock);
+            assertFalse(client.matches("https://ads.example/banner.js",
+                    "https://other.example", ResourceType.SCRIPT).shouldBlock);
+            assertFalse(client.matches("https://trusted.ads.example/banner.js",
+                    "https://publisher.example", ResourceType.SCRIPT).shouldBlock);
+        } finally { client.close(); }
+    }
+
+    @Test public void test06SiteSpecificCosmeticSelectors() {
+        AdBlockClient client = new AdBlockClient();
+        try {
+            String rules = HEADER + SiteAdBlockRulePolicy.compile("example.com", "##.ad-banner") + "\n"
+                    + "other.example##.sponsor\n";
             client.loadBasicData(rules.getBytes(StandardCharsets.UTF_8));
             String selectors = client.getElementHidingSelectors("https://example.com/article");
             assertNotNull(selectors);
@@ -92,4 +108,4 @@ public class NativeFilterEngineInstrumentedTest {
             assertFalse(selectors.contains(".sponsor"));
         } finally { client.close(); }
     }
-}
+}}
