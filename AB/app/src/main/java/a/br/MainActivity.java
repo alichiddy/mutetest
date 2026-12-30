@@ -2351,9 +2351,11 @@ public class MainActivity extends Activity {
             if(type==WebView.HitTestResult.ANCHOR_TYPE||type==WebView.HitTestResult.SRC_ANCHOR_TYPE){
                 String link=hit.getExtra();if(link!=null&&!link.isEmpty()){showLinkActions(source,link);return true;}
             }
-            if(type==WebView.HitTestResult.UNKNOWN_TYPE&&lastWebTouchView==source){
-                showTextActions(source,lastWebTouchX,lastWebTouchY);return true;
-            }
+            // Let WebView handle ordinary page text so its native word-selection
+            // handles and selection toolbar appear immediately. The browser's
+            // separate Select text action remains available in the dedicated
+            // link/image actions for content that needs an alternate workflow.
+            if(type==WebView.HitTestResult.UNKNOWN_TYPE)return false;
             return false;
         });
         web.setWebViewClient(new WebViewClient(){
