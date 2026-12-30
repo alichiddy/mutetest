@@ -2752,7 +2752,9 @@ public class MainActivity extends Activity {
     private void beginWebLocationGrant(String origin,android.webkit.GeolocationPermissions.Callback callback,Tab tab,String scope){
         pendingGeoOrigin=origin;pendingGeoCallback=callback;pendingGeoTabId=tab==null?null:tab.id;pendingGeoScope=scope;
         String[] needed={android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION};
-        if(hasAndroidRuntimePermissions(needed))completePendingWebLocation(true);
+        boolean coarse=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean fine=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(LocationPermissionPolicy.hasLocationAccess(coarse,fine))completePendingWebLocation(true);
         else requestPermissions(needed,REQUEST_WEB_LOCATION_PERMISSION);
     }
 
