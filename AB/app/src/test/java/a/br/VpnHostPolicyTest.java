@@ -68,6 +68,9 @@ public class VpnHostPolicyTest {
         assertTrue(p.rules.contains("*.googleapis.com"));
         assertTrue(p.rules.contains("*.gstatic.com"));
         assertTrue(p.rules.contains("*.googleusercontent.com"));
+        assertTrue(p.rules.contains("apis.google.com"));
+        assertTrue(p.rules.contains("ogs.google.com"));
+        assertTrue(p.rules.contains("www.google.com"));
         assertFalse(p.conflicts.contains("aistudio.google.com"));
         assertFalse(p.conflicts.contains("generativelanguage.googleapis.com"));
     }
