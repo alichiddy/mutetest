@@ -43,35 +43,44 @@ public class NativeFilterEngineInstrumentedTest {
         }
     }
 
-    @Test public void test03NetworkExceptionAndThirdPartyRules() {
+    @Test public void test03NetworkBlocking() {
         AdBlockClient client = new AdBlockClient();
         try {
-            String rules = HEADER + "||ads.example^\n"
-                    + "@@||trusted.ads.example^\n"
-                    + "||tracker.example^$third-party\n";
-            Log.i(TAG, "03 before loadBasicData");
-            client.loadBasicData(rules.getBytes(StandardCharsets.UTF_8));
-            Log.i(TAG, "03 after loadBasicData");
-            MatchResult blocked = client.matches("https://ads.example/banner.js",
-                    "https://publisher.example", ResourceType.SCRIPT);
-            Log.i(TAG, "03 simple match=" + blocked.shouldBlock);
-            assertTrue(blocked.shouldBlock);
-            MatchResult exception = client.matches("https://trusted.ads.example/banner.js",
-                    "https://publisher.example", ResourceType.SCRIPT);
-            Log.i(TAG, "03 exception match=" + exception.shouldBlock);
-            assertFalse(exception.shouldBlock);
-            boolean thirdParty = client.matches("https://tracker.example/pixel.png",
-                    "https://publisher.example", ResourceType.IMAGE).shouldBlock;
-            Log.i(TAG, "03 third-party match=" + thirdParty);
-            assertTrue(thirdParty);
-            boolean firstParty = client.matches("https://tracker.example/pixel.png",
-                    "https://tracker.example", ResourceType.IMAGE).shouldBlock;
-            Log.i(TAG, "03 first-party match=" + firstParty);
-            assertFalse(firstParty);
+            client.loadBasicData((HEADER + "||ads.example^\n").getBytes(StandardCharsets.UTF_8));
+            assertTrue(client.matches("https://ads.example/banner.js",
+                    "https://publisher.example", ResourceType.SCRIPT).shouldBlock);
         } finally { client.close(); }
     }
 
-    @Test public void test04RegexRules() {
+    @Test public void test04NetworkException() {
+        AdBlockClient client = new AdBlockClient();
+        try {
+            client.loadBasicData((HEADER + "||ads.example^\n"
+                    + "@@||trusted.ads.example^\n").getBytes(StandardCharsets.UTF_8));
+            assertFalse(client.matches("https://trusted.ads.example/banner.js",
+                    "https://publisher.example", ResourceType.SCRIPT).shouldBlock);
+        } finally { client.close(); }
+    }
+
+    @Test public void test05ThirdPartyRule() {
+        AdBlockClient client = new AdBlockClient();
+        try {
+            client.loadBasicData((HEADER + "||tracker.example^$third-party\n").getBytes(StandardCharsets.UTF_8));
+            assertTrue(client.matches("https://tracker.example/pixel.png",
+                    "https://publisher.example", ResourceType.IMAGE).shouldBlock);
+        } finally { client.close(); }
+    }
+
+    @Test public void test06FirstPartyExclusion() {
+        AdBlockClient client = new AdBlockClient();
+        try {
+            client.loadBasicData((HEADER + "||tracker.example^$third-party\n").getBytes(StandardCharsets.UTF_8));
+            assertFalse(client.matches("https://tracker.example/pixel.png",
+                    "https://tracker.example", ResourceType.IMAGE).shouldBlock);
+        } finally { client.close(); }
+    }
+
+    @Test public void test07RegexRules() {
         AdBlockClient client = new AdBlockClient();
         try {
             String rules = HEADER + "/track[0-9]+\\.example/$script\n";
@@ -81,7 +90,7 @@ public class NativeFilterEngineInstrumentedTest {
         } finally { client.close(); }
     }
 
-    @Test public void test05SiteScopedNetworkRules() {
+    @Test public void test08SiteScopedNetworkRules() {
         AdBlockClient client = new AdBlockClient();
         try {
             String block = SiteAdBlockRulePolicy.compile("publisher.example", "||ads.example^");
@@ -96,7 +105,7 @@ public class NativeFilterEngineInstrumentedTest {
         } finally { client.close(); }
     }
 
-    @Test public void test06SiteSpecificCosmeticSelectors() {
+    @Test public void test09SiteSpecificCosmeticSelectors() {
         AdBlockClient client = new AdBlockClient();
         try {
             String rules = HEADER + SiteAdBlockRulePolicy.compile("example.com", "##.ad-banner") + "\n"
