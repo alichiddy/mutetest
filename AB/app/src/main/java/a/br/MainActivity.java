@@ -765,7 +765,9 @@ public class MainActivity extends Activity {
                     if(SitePermissionKeyPolicy.belongsToHost(key,site))permissionEdit.remove(key);
                 permissionEdit.apply();
                 SubscriptionAdBlocker adBlocker=SubscriptionAdBlocker.get();
-                if(adBlocker!=null)adBlocker.clearSiteRules(site);
+                if(adBlocker!=null)adBlocker.clearSiteRules(site,()->{
+                    if(tab.view!=null&&site.equals(WebsiteSettingsPolicy.normalizeHost(tab.view.getUrl())))tab.view.reload();
+                });
                 android.content.SharedPreferences sslPrefs=getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE);
                 android.content.SharedPreferences.Editor sslEdit=sslPrefs.edit();
                 for(String key:sslPrefs.getAll().keySet())
@@ -865,9 +867,10 @@ public class MainActivity extends Activity {
                 if(cosmetic&&!rule.contains("##")&&!rule.contains("#@#"))rule="##"+rule;
                 if(allow&&!rule.startsWith("@@"))rule="@@"+rule;
                 if(!allow&&rule.startsWith("@@")){toast("Use Add allow exception for @@ rules");return;}
-                if(manager.addSiteRule(site,rule)){
-                    if(target!=null)target.reload();
-                    toast((allow?"Allow exception":"Block rule")+" added for "+site);
+                if(manager.addSiteRule(site,rule,()->{
+                    if(target!=null&&site.equals(WebsiteSettingsPolicy.normalizeHost(target.getUrl())))target.reload();
+                })){
+                    toast((allow?"Allow exception":"Site rule")+" saved; applying to "+site);
                 }else toast("Invalid, duplicate, or unsupported rule");
             }).setNegativeButton("Cancel",null).show();
     }
@@ -892,8 +895,9 @@ public class MainActivity extends Activity {
                 .setTitle("Remove site rule?")
                 .setMessage(rules.get(which))
                 .setPositiveButton("Remove",(confirm,w)->{
-                    manager.removeSiteRule(site,rules.get(which));
-                    if(target!=null)target.reload();
+                    manager.removeSiteRule(site,rules.get(which),()->{
+                        if(target!=null&&site.equals(WebsiteSettingsPolicy.normalizeHost(target.getUrl())))target.reload();
+                    });
                     toast("Site rule removed");
                 }).setNegativeButton("Cancel",null).show())
             .setPositiveButton("Add",(d,w)->showSiteAdBlockRuleEditor(site,target,false))
