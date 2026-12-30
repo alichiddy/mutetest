@@ -2214,25 +2214,25 @@ public class MainActivity extends Activity {
 
     private void showBrowserDiagnosticsSeconds(int seconds){
         long cutoff=System.currentTimeMillis()-seconds*1000L;
-        StringBuilder report=new StringBuilder("A B browser diagnostics\\n")
-            .append("Time: ").append(new java.util.Date()).append("\\n")
-            .append("Time window: last ").append(seconds).append(" seconds\\n")
-            .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n")
-            .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\\nApp version: ");
+        StringBuilder report=new StringBuilder("A B browser diagnostics\n")
+            .append("Time: ").append(new java.util.Date()).append("\n")
+            .append("Time window: last ").append(seconds).append(" seconds\n")
+            .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+            .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\nApp version: ");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo(getPackageName(),0);report.append(p.versionName).append(" (").append(p.versionCode).append(")");}
         catch(Exception e){report.append("unknown");}
-        if(Build.VERSION.SDK_INT>=26){try{android.content.pm.PackageInfo wv=android.webkit.WebView.getCurrentWebViewPackage();report.append("\\nWebView: ").append(wv==null?"unknown":wv.packageName+" "+wv.versionName);}catch(Throwable e){report.append("\\nWebView: unavailable");}}
+        if(Build.VERSION.SDK_INT>=26){try{android.content.pm.PackageInfo wv=android.webkit.WebView.getCurrentWebViewPackage();report.append("\nWebView: ").append(wv==null?"unknown":wv.packageName+" "+wv.versionName);}catch(Throwable e){report.append("\nWebView: unavailable");}}
         Tab selected=getSelectedTab();
-        report.append("\\nCurrent URL: ").append(web==null?"none":String.valueOf(web.getUrl()))
-            .append("\\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
-            .append("\\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
-            .append("\\n").append(VpnTabs.diagnosticSummary())
-            .append("\\n\\nBrowser events in last ").append(seconds).append(" seconds:\\n");
+        report.append("\nCurrent URL: ").append(web==null?"none":String.valueOf(web.getUrl()))
+            .append("\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
+            .append("\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
+            .append("\n").append(VpnTabs.diagnosticSummary())
+            .append("\n\nBrowser events in last ").append(seconds).append(" seconds:\n");
         int copied=0;
         synchronized(this){
             for(String line:browserDiagnostics){
                 long eventTime=browserEventTimestamp(line);
-                if(eventTime>=cutoff){report.append(line).append('\\n');copied++;}
+                if(eventTime>=cutoff){report.append(line).append('\n');copied++;}
             }
         }
         if(copied==0)report.append("No recorded events in this time window.");
@@ -2243,7 +2243,7 @@ public class MainActivity extends Activity {
     private long browserEventTimestamp(String line){
         if(line==null)return -1L;
         try{
-            java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|\\\\s)epoch=(\\\\d+)").matcher(line);
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^|\\s)epoch=(\\d+)").matcher(line);
             if(m.find())return Long.parseLong(m.group(1));
         }catch(Exception ignored){}
         return -1L;
