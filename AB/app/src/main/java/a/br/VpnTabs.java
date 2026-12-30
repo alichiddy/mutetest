@@ -76,6 +76,9 @@ final class VpnTabs {
     private static long proxyGeneration;
     private static String pendingSignature = "";
     private static String appliedSignature = "";
+    private static long helperServed;
+    private static int helperActive;
+    private static String helperError = "";
     private static String lastStatus = "";
     private static VpnHostPolicy.Plan lastPlan =
         new VpnHostPolicy.Plan(VpnHostPolicy.NONE, new ArrayList<>(), new HashSet<>());
@@ -108,6 +111,21 @@ final class VpnTabs {
 
     static boolean isRoutingActive() { return applied && helperPort > 0 && helperVpn == 1; }
     static boolean isVpnActive() { return helperPort > 0 && helperVpn == 1; }
+
+    static String diagnosticSummary() {
+        StringBuilder out = new StringBuilder();
+        out.append("Helper proxy: ").append(applied ? "applied" : (proxyPending ? "pending" : "not applied"))
+            .append("; Helper tunnel: ").append(helperVpn == 1 ? "detected" : "not detected")
+            .append("; SOCKS port: ").append(helperPort)
+            .append("; proxied connections: ").append(helperServed)
+            .append("; active connections: ").append(helperActive);
+        if (helperError != null && !helperError.isEmpty()) out.append("; last SOCKS error: ").append(helperError);
+        if (lastPlan != null) {
+            out.append("\nHelper host rules: ").append(lastPlan.rules);
+            if (!lastPlan.conflicts.isEmpty()) out.append("\nShared/default-route hosts: ").append(lastPlan.conflicts);
+        }
+        return out.toString();
+    }
 
     static boolean helperInstalled(Context context) {
         try {
@@ -313,6 +331,9 @@ final class VpnTabs {
                 helperVpn = msg.arg2;
                 android.os.Bundle b = msg.getData();
                 int version = b == null ? 0 : b.getInt("ver", 0);
+                helperServed = b == null ? 0 : b.getLong("served", 0);
+                helperActive = b == null ? 0 : b.getInt("active", 0);
+                helperError = b == null ? "" : b.getString("err", "");
                 if (helperPort <= 0 || version != HELPER_VERSION) {
                     helperFailed("A B Helper did not start correctly. Traffic remains on the default network route.");
                 } else if (helperVpn != 1) {
