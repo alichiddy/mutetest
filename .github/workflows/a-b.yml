@@ -64,19 +64,31 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             set +e
+            mkdir -p "$RUNNER_TEMP/ab-native-diagnostics"
+            adb logcat -c
+            adb logcat -v threadtime > "$RUNNER_TEMP/ab-native-diagnostics/logcat.txt" 2>&1 &
+            LOGCAT_PID=$!
             gradle -p AB --no-daemon connectedDebugAndroidTest --stacktrace
             status=$?
+            kill "$LOGCAT_PID" 2>/dev/null || true
+            wait "$LOGCAT_PID" 2>/dev/null || true
+            find AB/app/build/outputs/androidTest-results/connected/debug -type f -name '*.xml' -exec cp --parents {} "$RUNNER_TEMP/ab-native-diagnostics/" \; 2>/dev/null || true
+            adb logcat -d -b crash -v threadtime > "$RUNNER_TEMP/ab-native-diagnostics/crash-buffer.txt" 2>&1 || true
             if [ "$status" -ne 0 ]; then
-              echo "===== Instrumentation XML ====="
-              find AB/app/build/outputs/androidTest-results/connected/debug -type f -name '*.xml' -print -exec cat {} + 2>/dev/null || true
-              echo "===== Emulator crash buffer ====="
-              adb logcat -d -b crash -v threadtime 2>/dev/null || true
-              echo "===== Native test logcat ====="
-              adb logcat -d -v threadtime 2>/dev/null | grep -E 'ABNativeTest|Fatal signal|SIGSEGV|FATAL EXCEPTION|AndroidRuntime|DEBUG|libc|adblock' | tail -n 300 || true
+              echo "===== Native test diagnostics captured ====="
+              ls -lR "$RUNNER_TEMP/ab-native-diagnostics" || true
               exit "$status"
             fi
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+      - name: Upload native test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: A-B-Native-Test-Diagnostics
+          path: ${{ runner.temp }}/ab-native-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Verify APK signature, package and release mode
         run: |
           set -euo pipefail
