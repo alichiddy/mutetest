@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
         recordBrowserEvent(tab.view, "HELPER_ROUTE_READY_RELOAD " + url);
         tab.view.postDelayed(() -> {
             if (!isFinishing() && tab.local && tab.view != null && url.equals(tab.view.getUrl())
-                && VpnTabs.isRoutingActive()) tab.view.reload();
+                && VpnTabs.isHostRouted(host)) tab.view.reload();
         }, 250L);
     }
     private void updateAutoScrollScheduler(){
