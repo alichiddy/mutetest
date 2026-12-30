@@ -18,6 +18,7 @@
 #include "./filter.h"
 #include <string.h>
 #include <stdio.h>
+#include <android/log.h>
 #include <math.h>
 #include <iostream>
 #include <set>
@@ -51,20 +52,28 @@ Filter::Filter() :
 }
 
 Filter::~Filter() {
-    fprintf(stderr, "AB_FILTER_DTOR this=%p borrowed=%d data=%p rule=%p domainList=%p tag=%p host=%p domains=%p antiDomains=%p\\n",
+    __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor",
+            "begin this=%p borrowed=%d data=%p rule=%p domain=%p tag=%p host=%p domains=%p anti=%p",
             static_cast<void *>(this), borrowed_data ? 1 : 0,
             static_cast<void *>(data), static_cast<void *>(ruleDefinition),
             static_cast<void *>(domainList), static_cast<void *>(tag),
             static_cast<void *>(host), static_cast<void *>(domains),
             static_cast<void *>(antiDomains));
+    __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor", "delete domains %p", static_cast<void *>(domains));
     delete domains;
+    __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor", "delete antiDomains %p", static_cast<void *>(antiDomains));
     delete antiDomains;
 
     if (!borrowed_data) {
+        __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor", "delete data %p", static_cast<void *>(data));
         delete[] data;
+        __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor", "delete rule %p", static_cast<void *>(ruleDefinition));
         delete[] ruleDefinition;
+        __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor", "delete domain %p", static_cast<void *>(domainList));
         delete[] domainList;
+        __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor", "delete tag %p", static_cast<void *>(tag));
         delete[] tag;
+        __android_log_print(ANDROID_LOG_ERROR, "ABFilterDtor", "delete host %p", static_cast<void *>(host));
         delete[] host;
     }
 }
