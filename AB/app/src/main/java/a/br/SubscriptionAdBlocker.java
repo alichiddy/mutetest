@@ -177,7 +177,6 @@ public final class SubscriptionAdBlocker {
     blockedRequests.incrementAndGet();
     lastBlockedResource=request.getUrl().getHost()+request.getUrl().getPath();
     lastBlockedPage=Uri.parse(page).getHost();
-    Log.w(TAG,"Blocked "+lastBlockedResource+" on "+lastBlockedPage);
     return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
    }
   }catch(Throwable e){Log.w(TAG,"Filter match failed",e);}
