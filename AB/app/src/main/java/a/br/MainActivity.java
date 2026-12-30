@@ -2186,6 +2186,7 @@ public class MainActivity extends Activity {
         report.append("\nCurrent URL: ").append(web==null?"none":String.valueOf(web.getUrl()))
             .append("\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
             .append("\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
+            .append("\n").append(VpnTabs.diagnosticSummary())
             .append("\n\nLast browser events (maximum ").append(limit).append("):\n");
         synchronized(this){
             if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");
