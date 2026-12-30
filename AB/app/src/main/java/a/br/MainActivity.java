@@ -179,6 +179,7 @@ public class MainActivity extends Activity {
     private static final String KEY_ORIENTATION = "orientation_mode";
     private final java.util.Set<String> blockedResources=java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private volatile boolean blockedResourcesLoaded;
+    private final ConcurrentHashMap<String, java.util.List<String>> siteAdBlockRulesCache = new ConcurrentHashMap<>();
     private static final String KEY_BOOKMARK_FOLDERS = "bookmark_folders";
     private static final String KEY_HOME_COLUMNS = "home_columns";
     private static final String KEY_HOME_ICON_SIZE = "home_icon_size";
@@ -761,6 +762,7 @@ public class MainActivity extends Activity {
                 android.content.SharedPreferences.Editor edit=prefs.edit();
                 for(String key:keys)if(key.startsWith(sitePrefix))edit.remove(key);
                 edit.remove(KEY_SITE_AD_RULES_PREFIX+WebsiteSettingsPolicy.normalizeHost(site));
+                siteAdBlockRulesCache.remove(WebsiteSettingsPolicy.normalizeHost(site));
                 edit.apply();
                 android.content.SharedPreferences permissionPrefs=getSharedPreferences(SITE_PERMISSION_PREFS,MODE_PRIVATE);
                 android.content.SharedPreferences.Editor permissionEdit=permissionPrefs.edit();
@@ -3143,14 +3145,17 @@ public class MainActivity extends Activity {
         java.util.ArrayList<String> rules=new java.util.ArrayList<>();
         String host=WebsiteSettingsPolicy.normalizeHost(site);
         if(host==null)return rules;
+        java.util.List<String> cached=siteAdBlockRulesCache.get(host);
+        if(cached!=null)return new java.util.ArrayList<>(cached);
         try{
             String json=getSharedPreferences(PREFS,MODE_PRIVATE).getString(KEY_SITE_AD_RULES_PREFIX+host,"[]");
             org.json.JSONArray array=new org.json.JSONArray(json);
-            for(int i=0;i<array.length();i++){
+            for(int i=0;i<array.length()&&rules.size()<100;i++){
                 String pattern=SiteAdBlockRulesPolicy.normalizePattern(array.optString(i,""));
-                if(!pattern.isEmpty()&&!rules.contains(pattern))rules.add(pattern);
+                if(SiteAdBlockRulesPolicy.isValidPattern(pattern)&&!rules.contains(pattern))rules.add(pattern);
             }
         }catch(Exception ignored){}
+        siteAdBlockRulesCache.put(host,java.util.Collections.unmodifiableList(new java.util.ArrayList<>(rules)));
         return rules;
     }
 
@@ -3158,7 +3163,14 @@ public class MainActivity extends Activity {
         String host=WebsiteSettingsPolicy.normalizeHost(site);
         if(host==null)return;
         org.json.JSONArray array=new org.json.JSONArray();
-        for(String rule:rules)array.put(rule);
+        java.util.ArrayList<String> safeRules=new java.util.ArrayList<>();
+        for(String rule:rules){
+            String pattern=SiteAdBlockRulesPolicy.normalizePattern(rule);
+            if(SiteAdBlockRulesPolicy.isValidPattern(pattern)&&!safeRules.contains(pattern)&&safeRules.size()<100){
+                safeRules.add(pattern);array.put(pattern);
+            }
+        }
+        siteAdBlockRulesCache.put(host,java.util.Collections.unmodifiableList(safeRules));
         getSharedPreferences(PREFS,MODE_PRIVATE).edit()
             .putString(KEY_SITE_AD_RULES_PREFIX+host,array.toString()).apply();
     }
