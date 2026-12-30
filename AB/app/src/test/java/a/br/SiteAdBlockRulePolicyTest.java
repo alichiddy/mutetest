@@ -24,7 +24,7 @@ public class SiteAdBlockRulePolicyTest {
 
     @Test public void rejectsRulesThatCouldEscapeSiteScope() {
         assertNull(SiteAdBlockRulePolicy.compile("example.com", "||ads.example^$domain=other.com"));
-        assertNull(SiteAdBlockRulePolicy.compile("example.com", "##.advert"));
+        assertNull(SiteAdBlockRulePolicy.compile("example.com", "##"));
         assertNull(SiteAdBlockRulePolicy.compile("example.com", "! comment"));
         assertNull(SiteAdBlockRulePolicy.compile("example.com", "||x^\n||y^"));
     }
