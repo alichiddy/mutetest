@@ -48,7 +48,6 @@ const int AdBlockClient::kFingerprintSize = 6;
 
 static HashFn2Byte hashFn2Byte;
 
-static char *rule_definition_fallback = "-";
 
 /**
  * Finds the host within the passed in URL and returns its length
@@ -1292,14 +1291,6 @@ bool AdBlockClient::matches(const char *input, FilterOption contextOption,
                          contextOption,
                          contextDomain, &inputBloomFilter, inputHost, inputHostLen,
                          matchedExceptionFilter);
-
-  // If rule definitions have not been saved, use fallback.
-  if (*matchedFilter && !(*matchedFilter)->ruleDefinition) {
-    (*matchedFilter)->ruleDefinition = rule_definition_fallback;
-  }
-  if (*matchedExceptionFilter && !(*matchedExceptionFilter)->ruleDefinition) {
-    (*matchedExceptionFilter)->ruleDefinition = rule_definition_fallback;
-  }
 
   return hasMatch && !hasExceptionMatch;
 }
