@@ -113,6 +113,17 @@ final class VpnTabs {
 
     static boolean isRoutingActive() { return applied && helperPort > 0 && helperVpn == 1; }
     static boolean isVpnActive() { return helperPort > 0 && helperVpn == 1; }
+    static boolean isHostRouted(String rawHost) {
+        String host = VpnHostPolicy.normalize(rawHost);
+        if (host.isEmpty() || lastPlan == null || !isRoutingActive()) return false;
+        for (String rule : lastPlan.rules) {
+            if (rule.startsWith("*.")) {
+                String suffix = rule.substring(1);
+                if (host.endsWith(suffix) && host.length() > suffix.length()) return true;
+            } else if (host.equals(rule)) return true;
+        }
+        return false;
+    }
 
     static String diagnosticSummary() {
         StringBuilder out = new StringBuilder();
