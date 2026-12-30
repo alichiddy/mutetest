@@ -514,7 +514,7 @@ int indexOfFilter(const char *input, int inputLen,
         return -1;
     }
 
-    for (int i = 0; i < inputLen; ++i) {
+    for (int i = 0; i + filterLen <= inputLen; ++i) {
         bool match = true;
         for (int j = 0; j < filterLen; ++j) {
             const char inputChar = input[i + j];
