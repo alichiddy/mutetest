@@ -3286,7 +3286,8 @@ public class MainActivity extends Activity {
                 new android.app.AlertDialog.Builder(this).setTitle("Text").setItems(labels.toArray(new String[0]),(d,which)->{
                     String action=ids.get(which);
                     if("customize".equals(action))showContextMenuSettings();
-                    else if("text_select".equals(action))showSelectableTextDialog(copyValue);
+                    else if("text_select".equals(action))
+                        FreeSelectController.start(source,x,y,()->showSelectableTextDialog(copyValue));
                     else if("text_copy".equals(action))copyToClipboard("Page text",copyValue,"Text copied");
                 }).setNegativeButton("Cancel",null).show();
             }catch(Exception ignored){}
