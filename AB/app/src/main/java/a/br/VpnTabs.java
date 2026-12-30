@@ -41,6 +41,7 @@ final class VpnTabs {
     interface Source {
         Snapshot snapshot();
         void onHelperStatus(String status);
+        void onHelperRouteReady();
     }
 
     static final class Snapshot {
@@ -380,6 +381,7 @@ final class VpnTabs {
             return;
         }
         if (proxyPending && sig.equals(pendingSignature)) return;
+        final boolean firstApply = !applied;
         final long generation = ++proxyGeneration;
         proxyPending = true;
         pendingSignature = sig;
@@ -396,6 +398,12 @@ final class VpnTabs {
                 applied = true;
                 appliedSignature = sig;
                 setStatus(statusFor(plan));
+                if (firstApply) {
+                    Source owner = source;
+                    if (owner != null) {
+                        try { owner.onHelperRouteReady(); } catch (Throwable ignored) { }
+                    }
+                }
             });
             UI.postDelayed(() -> {
                 if (generation == proxyGeneration && proxyPending) {
