@@ -66,6 +66,10 @@ final class FreeSelectController {
         MAIN.postDelayed(() -> {
             if (view.getWindowToken() == null ||
                 (pageUrl != null && !pageUrl.equals(view.getUrl()))) {
+                MotionEvent cancelEvent = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(),
+                    MotionEvent.ACTION_CANCEL, x, y, 0);
+                view.dispatchTouchEvent(cancelEvent);
+                cancelEvent.recycle();
                 cancel(view);
                 return;
             }
