@@ -107,5 +107,4 @@ public class NativeFilterEngineInstrumentedTest {
             assertTrue(selectors.contains(".ad-banner"));
             assertFalse(selectors.contains(".sponsor"));
         } finally { client.close(); }
-    }
-}}
+    }}
