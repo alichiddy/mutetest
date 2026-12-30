@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** App-wide native ABP filter engine and persistent subscription manager. */
 public final class SubscriptionAdBlocker {
@@ -35,6 +36,9 @@ public final class SubscriptionAdBlocker {
  private final ArrayList<Subscription> subscriptions=new ArrayList<>();
  private volatile AdBlockClient client;
  private volatile boolean enabled=true;
+ private final AtomicLong blockedRequests=new AtomicLong();
+ private volatile String lastBlockedResource="";
+ private volatile String lastBlockedPage="";
 
  public static synchronized void initialize(Context c){if(instance==null)instance=new SubscriptionAdBlocker(c.getApplicationContext());}
  public static SubscriptionAdBlocker get(){return instance;}
@@ -61,6 +65,15 @@ public final class SubscriptionAdBlocker {
 
  public boolean isEnabled(){return enabled;}
  public void setEnabled(boolean v){enabled=v;prefs.edit().putBoolean(KEY_ENABLED,v).apply();}
+ public static String diagnosticSummary(){
+  SubscriptionAdBlocker manager=instance;
+  if(manager==null)return "Ad filters: unavailable";
+  return "Ad filters: "+(manager.enabled?"on":"off")+
+   "; loaded rules: "+manager.getFilterCount()+
+   "; blocked requests: "+manager.blockedRequests.get()+
+   "; last blocked resource: "+(manager.lastBlockedResource.isEmpty()?"none":manager.lastBlockedResource)+
+   "; last blocked page: "+(manager.lastBlockedPage.isEmpty()?"none":manager.lastBlockedPage);
+ }
  public int getFilterCount(){synchronized(engineLock){return client==null?0:client.getFiltersCount();}}
  public List<Subscription> getSubscriptions(){synchronized(subscriptions){return Collections.unmodifiableList(new ArrayList<>(subscriptions));}}
 
@@ -160,7 +173,13 @@ public final class SubscriptionAdBlocker {
   if(page==null||!isWebUrl(page))return null;
   try{
    MatchResult result;synchronized(engineLock){if(client==null)return null;result=client.matches(request.getUrl().toString(),page,ResourceType.from(request));}
-   if(result!=null&&result.shouldBlock)return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
+   if(result!=null&&result.shouldBlock){
+    blockedRequests.incrementAndGet();
+    lastBlockedResource=request.getUrl().getHost()+request.getUrl().getPath();
+    lastBlockedPage=Uri.parse(page).getHost();
+    Log.w(TAG,"Blocked "+lastBlockedResource+" on "+lastBlockedPage);
+    return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
+   }
   }catch(Throwable e){Log.w(TAG,"Filter match failed",e);}
   return null;
  }
