@@ -240,8 +240,6 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         loadBlockedResources();
         loadBrowserDiagnostics();
-        try{SubscriptionAdBlocker.initialize(getApplicationContext());recordBrowserEvent("AD_FILTER_ENGINE_INITIALIZED");}
-        catch(Throwable e){recordBrowserEvent("AD_FILTER_ENGINE_UNAVAILABLE "+e.getClass().getSimpleName());}
         multiProfileSupported = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
         standaloneMode = getIntent().getBooleanExtra("ab_pwa_standalone", false);
         toolbarBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TOOLBAR_BOTTOM, false);
@@ -738,7 +736,7 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Ad blocking","Site-specific ad-block rules","Clear this site's cookies","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Ad blocking","Clear this site's cookies","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
             if(which==16){
                 boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.AD_BLOCKING,"true"));
@@ -748,14 +746,10 @@ public class MainActivity extends Activity {
                 return;
             }
             if(which==17){
-                showSiteAdBlockRules(site,tab.view);
-                return;
-            }
-            if(which==18){
                 clearCookiesForSite(tab.view,tab.view.getUrl());
                 return;
             }
-            if(which==19){
+            if(which==18){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
@@ -767,10 +761,6 @@ public class MainActivity extends Activity {
                 for(String key:permissionPrefs.getAll().keySet())
                     if(SitePermissionKeyPolicy.belongsToHost(key,site))permissionEdit.remove(key);
                 permissionEdit.apply();
-                SubscriptionAdBlocker adBlocker=SubscriptionAdBlocker.get();
-                if(adBlocker!=null)adBlocker.clearSiteRules(site,()->{
-                    if(tab.view!=null&&site.equals(WebsiteSettingsPolicy.normalizeHost(tab.view.getUrl())))tab.view.reload();
-                });
                 android.content.SharedPreferences sslPrefs=getSharedPreferences(SSL_EXCEPTION_PREFS,MODE_PRIVATE);
                 android.content.SharedPreferences.Editor sslEdit=sslPrefs.edit();
                 for(String key:sslPrefs.getAll().keySet())
@@ -838,73 +828,6 @@ public class MainActivity extends Activity {
             applyWebsiteSettings(tab.view,tab.view.getUrl());tab.view.reload();
             toast(choices[which]+(!enabled?" enabled for ":" blocked for ")+site);
         }).setNegativeButton("Close",null).show();
-    }
-
-    private void showSiteAdBlockRules(String site,WebView target){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();
-        if(manager==null){toast("Ad-block engine is unavailable");return;}
-        String[] actions={"Add block rule","Add allow exception","Add cosmetic hide rule","Manage rules"};
-        new android.app.AlertDialog.Builder(this).setTitle("Ad-block rules · "+site)
-            .setItems(actions,(dialog,which)->{
-                if(which==0)showSiteAdBlockRuleEditor(site,target,false,false);
-                else if(which==1)showSiteAdBlockRuleEditor(site,target,true,false);
-                else if(which==2)showSiteAdBlockRuleEditor(site,target,false,true);
-                else showSiteAdBlockRuleList(site,target);
-            }).setNegativeButton("Close",null).show();
-    }
-
-    private void showSiteAdBlockRuleEditor(String site,WebView target,boolean allow,boolean cosmetic){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
-        EditText input=new EditText(this);input.setSingleLine(true);
-        input.setHint(cosmetic?"##.ad-banner":allow?"@@||cdn.example^":"||ads.example^");
-        TextView help=new TextView(this);
-        help.setText("ABP network rules and cosmetic CSS rules are supported. Every rule is limited to "+site+" and its subdomains.");
-        help.setTextSize(13);
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(20),dp(8),dp(20),dp(4));panel.addView(input);panel.addView(help);
-        new android.app.AlertDialog.Builder(this)
-            .setTitle((allow?"Add allow exception":"Add block rule")+" · "+site)
-            .setView(panel)
-            .setPositiveButton("Add",(d,w)->{
-                String rule=input.getText().toString().trim();
-                if(cosmetic&&!rule.contains("##")&&!rule.contains("#@#"))rule="##"+rule;
-                if(allow&&!rule.startsWith("@@"))rule="@@"+rule;
-                if(!allow&&rule.startsWith("@@")){toast("Use Add allow exception for @@ rules");return;}
-                if(manager.addSiteRule(site,rule,()->{
-                    if(target!=null&&site.equals(WebsiteSettingsPolicy.normalizeHost(target.getUrl())))target.reload();
-                })){
-                    toast((allow?"Allow exception":"Site rule")+" saved; applying to "+site);
-                }else toast("Invalid, duplicate, or unsupported rule");
-            }).setNegativeButton("Cancel",null).show();
-    }
-
-    private void showSiteAdBlockRuleList(String site,WebView target){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
-        java.util.List<String> rules=manager.getSiteRules(site);
-        if(rules.isEmpty()){
-            new android.app.AlertDialog.Builder(this).setTitle("Ad-block rules · "+site)
-                .setMessage("No custom rules are saved for this site.")
-                .setPositiveButton("Add rule",(d,w)->showSiteAdBlockRules(site,target))
-                .setNegativeButton("Close",null).show();return;
-        }
-        String[] labels=new String[rules.size()];
-        for(int i=0;i<rules.size();i++){
-            String rule=rules.get(i);
-            String kind=rule.contains("#@#")?"Show · ":rule.contains("##")?"Hide · ":rule.startsWith("@@")?"Allow · ":"Block · ";
-            labels[i]=kind+rule;
-        }
-        new android.app.AlertDialog.Builder(this).setTitle("Site rules · "+site)
-            .setItems(labels,(d,which)->new android.app.AlertDialog.Builder(this)
-                .setTitle("Remove site rule?")
-                .setMessage(rules.get(which))
-                .setPositiveButton("Remove",(confirm,w)->{
-                    manager.removeSiteRule(site,rules.get(which),()->{
-                        if(target!=null&&site.equals(WebsiteSettingsPolicy.normalizeHost(target.getUrl())))target.reload();
-                    });
-                    toast("Site rule removed");
-                }).setNegativeButton("Cancel",null).show())
-            .setPositiveButton("Add",(d,w)->showSiteAdBlockRules(site,target))
-            .setNegativeButton("Close",null).show();
     }
 
     private void showWebsitePermissionMode(String site,WebsiteSettingsPolicy.Key key,String title){
@@ -2344,7 +2267,7 @@ public class MainActivity extends Activity {
             .append("\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
             .append("\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
             .append("\n").append(VpnTabs.diagnosticSummary())
-            .append("\n").append(SubscriptionAdBlocker.diagnosticSummary())
+            .append("\n").append("Manual ad filters: marked resources are stored locally")
             .append("\n\nBrowser events in last ").append(seconds).append(" seconds:\n");
         int copied=0;
         synchronized(this){
@@ -2388,7 +2311,7 @@ public class MainActivity extends Activity {
             .append("\nSelected tab route: ").append(selected==null?"unknown":(selected.local?"Helper":"Default"))
             .append("\nHelper status: ").append(lastVpnStatus==null?"":lastVpnStatus)
             .append("\n").append(VpnTabs.diagnosticSummary())
-            .append("\n").append(SubscriptionAdBlocker.diagnosticSummary())
+            .append("\n").append("Manual ad filters: marked resources are stored locally")
             .append("\n\nLast browser events (maximum ").append(limit).append("):\n");
         synchronized(this){
             if(browserDiagnostics.isEmpty())report.append("No events recorded yet.");
@@ -2483,7 +2406,6 @@ public class MainActivity extends Activity {
             applyWebsiteSettings(web,ownerTab.url);
             applyBackForwardCacheForSite(web,ownerTab.url);
         }
-        SubscriptionAdBlocker.setupWebView(web);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(textZoom); s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -2590,7 +2512,6 @@ public class MainActivity extends Activity {
                 if(v==web){progress.setProgress(0);progressContainer.setVisibility(View.VISIBLE);cancelLoadingButton.setVisibility(View.VISIBLE);}
                 recordBrowserEvent(v,"PAGE_START "+url);
                 if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
-                if(isSiteAdBlockingEnabled(url))SubscriptionAdBlocker.onPageStarted(v,url);
                 applyUserAgentForUrl(v,url);
                 applyWebsiteSettings(v,url);
                 applyBackForwardCacheForSite(v,url);
@@ -2598,8 +2519,6 @@ public class MainActivity extends Activity {
             }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
                 if(isSiteAdBlockingEnabled(v==null?null:v.getUrl())){
-                    android.webkit.WebResourceResponse subscriptionBlock=SubscriptionAdBlocker.shouldIntercept(v,request);
-                    if(subscriptionBlock!=null)return subscriptionBlock;
                     if(request!=null&&request.getUrl()!=null&&isBlockedResource(request.getUrl().toString())){
                         return new android.webkit.WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
                     }
@@ -2612,7 +2531,6 @@ public class MainActivity extends Activity {
                 if(v==web){progressContainer.setVisibility(View.GONE);cancelLoadingButton.setVisibility(View.GONE);}
                 recordBrowserEvent(v,"PAGE_FINISHED "+url);
                 applyBlockedResourcesToPage(v);
-                if(isSiteAdBlockingEnabled(url))SubscriptionAdBlocker.applyCosmeticFilters(v,url);
                 Tab pageTab=findTab(v);if(pageTab!=null)applyNightModeToPage(v,pageTab);
                 if(isYouTubeUrl(url))v.evaluateJavascript("(function(){if(window.__abMediaWatch)return;window.__abMediaWatch=true;function watch(){document.querySelectorAll(\u0027video\u0027).forEach(function(v){if(v.__abWatched)return;v.__abWatched=true;[\u0027play\u0027,\u0027playing\u0027,\u0027waiting\u0027,\u0027stalled\u0027,\u0027error\u0027,\u0027loadedmetadata\u0027,\u0027canplay\u0027].forEach(function(e){v.addEventListener(e,function(){console.log(\u0027[AB video] \u0027+e+\u0027 ready=\u0027+v.readyState+\u0027 network=\u0027+v.networkState+\u0027 paused=\u0027+v.paused+\u0027 muted=\u0027+v.muted);});});});}new MutationObserver(watch).observe(document.documentElement,{childList:true,subtree:true});watch();})()",null);
                 Tab tab=findTab(v);
@@ -3193,94 +3111,8 @@ public class MainActivity extends Activity {
     }
 
     private void showAdBlockManager(){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();
-        if(manager==null){
-            new android.app.AlertDialog.Builder(this).setTitle("Ad blocking")
-                .setMessage("Subscription filtering is unavailable. Manually marked ads remain active.")
-                .setPositiveButton("Marked ads",(d,w)->showBlockedResourcesManager())
-                .setNegativeButton("Close",null).show();return;
-        }
-        boolean enabled=manager.isEnabled();
-        int count=manager.getSubscriptions().size();
-        String[] actions={"Subscription filters: "+(enabled?"On":"Off"),"Manage filter subscriptions","Browse built-in filter lists","Add custom filter subscription","Update all subscriptions","Marked ads"};
-        new android.app.AlertDialog.Builder(this).setTitle("Ad blocking · "+count+" subscriptions · "+manager.getFilterCount()+" rules")
-            .setItems(actions,(d,which)->{
-                if(which==0){manager.setEnabled(!enabled);toast(!enabled?"Subscription ad blocking enabled":"Subscription ad blocking disabled; manually marked ads remain active");}
-                else if(which==1)showFilterSubscriptions();
-                else if(which==2)showBuiltInFilterPresets();
-                else if(which==3)showAddFilterSubscription();
-                else if(which==4){manager.updateAll();toast("Filter updates queued");}
-                else showBlockedResourcesManager();
-            }).setNegativeButton("Close",null).show();
+        showBlockedResourcesManager();
     }
-
-    private void showBuiltInFilterPresets(){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
-        java.util.List<FilterPresetCatalog.Preset> presets=FilterPresetCatalog.getAll();
-        String[] labels=new String[presets.size()];
-        for(int i=0;i<presets.size();i++)labels[i]=presets.get(i).name+" · "+presets.get(i).category;
-        new android.app.AlertDialog.Builder(this).setTitle("Built-in filter lists")
-            .setItems(labels,(d,which)->{
-                FilterPresetCatalog.Preset preset=presets.get(which);
-                if(manager.addSubscription(preset.name,preset.url))toast(preset.name+" added; download queued");
-                else toast(preset.name+" is already subscribed");
-            }).setNegativeButton("Close",null).show();
-    }
-
-    private void showFilterSubscriptions(){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
-        java.util.ArrayList<SubscriptionAdBlocker.Subscription> items=new java.util.ArrayList<>(manager.getSubscriptions());
-        if(items.isEmpty()){
-            new android.app.AlertDialog.Builder(this).setTitle("Filter subscriptions").setMessage("No filter subscriptions have been added.")
-                .setPositiveButton("Add",(d,w)->showAddFilterSubscription()).setNegativeButton("Close",null).show();return;
-        }
-        String[] labels=new String[items.size()];
-        for(int i=0;i<items.size();i++){
-            SubscriptionAdBlocker.Subscription f=items.get(i);
-            String state=!f.lastError.isEmpty()?"Update failed":(f.updatedAt==0?"Pending":"Updated");
-            labels[i]=f.name+" · "+(f.enabled?"On":"Off")+" · "+f.ruleCount+" rules · "+state;
-        }
-        new android.app.AlertDialog.Builder(this).setTitle("Filter subscriptions").setItems(labels,(d,which)->showFilterSubscriptionOptions(items.get(which)))
-            .setPositiveButton("Add",(d,w)->showAddFilterSubscription()).setNegativeButton("Close",null).show();
-    }
-
-    private void showFilterSubscriptionOptions(SubscriptionAdBlocker.Subscription filter){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null||filter==null)return;
-        String[] actions={filter.enabled?"Disable":"Enable","Update","Rename","Remove"};
-        String detail=filter.url;
-        if(!filter.lastError.isEmpty())detail+="\nLast update error: "+filter.lastError;
-        else if(filter.updatedAt>0)detail+="\nLast updated: "+android.text.format.DateFormat.getMediumDateFormat(this).format(new java.util.Date(filter.updatedAt))+" "+android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(filter.updatedAt));
-        else detail+="\nDownload pending";
-        new android.app.AlertDialog.Builder(this).setTitle(filter.name).setMessage(detail).setItems(actions,(d,which)->{
-            if(which==0){manager.setSubscriptionEnabled(filter.id,!filter.enabled);toast(filter.enabled?"Filter disabled":"Filter enabled");}
-            else if(which==1){manager.updateSubscription(filter.id);toast("Filter update queued");}
-            else if(which==2){
-                EditText name=new EditText(this);name.setSingleLine(true);name.setText(filter.name);
-                new android.app.AlertDialog.Builder(this).setTitle("Rename filter").setView(name)
-                    .setPositiveButton("Save",(d2,w)->{String value=name.getText().toString().trim();if(!value.isEmpty())manager.renameSubscription(filter.id,value);})
-                    .setNegativeButton("Cancel",null).show();
-            }else{
-                new android.app.AlertDialog.Builder(this).setTitle("Remove filter subscription?")
-                    .setMessage(filter.name).setPositiveButton("Remove",(d2,w)->{manager.removeSubscription(filter.id);toast("Filter removed");})
-                    .setNegativeButton("Cancel",null).show();
-            }
-        }).setNegativeButton("Close",null).show();
-    }
-
-    private void showAddFilterSubscription(){
-        SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
-        EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Filter name");
-        EditText url=new EditText(this);url.setSingleLine(true);url.setHint("https://example.com/filters.txt");
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),dp(8),dp(20),dp(4));panel.addView(name);panel.addView(url);
-        new android.app.AlertDialog.Builder(this).setTitle("Add filter subscription").setView(panel)
-            .setPositiveButton("Add",(d,w)->{
-                String label=name.getText().toString().trim(),address=url.getText().toString().trim();
-                if(label.isEmpty()||!SubscriptionUrlPolicy.isValidUrl(address)){toast("Enter a name and a valid HTTP or HTTPS filter URL");return;}
-                if(manager.addSubscription(label,address))toast("Filter subscription added; download queued");
-                else toast("This filter URL is already subscribed or invalid");
-            }).setNegativeButton("Cancel",null).show();
-    }
-
     private void showBlockedResourcesManager(){
         loadBlockedResources();
         java.util.ArrayList<String> items=new java.util.ArrayList<>(blockedResources);
