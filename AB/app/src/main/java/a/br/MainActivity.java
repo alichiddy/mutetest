@@ -117,6 +117,19 @@ public class MainActivity extends Activity {
         }
     }};
     private Tab getSelectedTab(){return tabs.isEmpty()||selectedTab<0||selectedTab>=tabs.size()?null:tabs.get(selectedTab);}
+
+    private void reloadHelperTabIfNeeded(Tab tab) {
+        if (isFinishing() || tab == null || !tab.local || tab.view == null || !VpnTabs.isRoutingActive()) return;
+        String url = tab.view.getUrl();
+        if (url == null || url.isEmpty() || url.startsWith("about:") || isHomePageUrl(url)
+            || url.equals(tab.helperReloadedUrl)) return;
+        tab.helperReloadedUrl = url;
+        recordBrowserEvent(tab.view, "HELPER_ROUTE_READY_RELOAD " + url);
+        tab.view.postDelayed(() -> {
+            if (!isFinishing() && tab.local && tab.view != null && url.equals(tab.view.getUrl())
+                && VpnTabs.isRoutingActive()) tab.view.reload();
+        }, 250L);
+    }
     private void updateAutoScrollScheduler(){
         scrollHandler.removeCallbacks(scrollTask);Tab t=getSelectedTab();
         if(t!=null&&t.autoScrollEnabled&&!t.autoScrollTouchActive&&t.view!=null)scrollHandler.post(scrollTask);
@@ -286,18 +299,7 @@ public class MainActivity extends Activity {
                 }
             }
             @Override public void onHelperRouteReady() {
-                if (isFinishing()) return;
-                Tab tab=getSelectedTab();
-                if(tab==null||!tab.local||tab.view==null)return;
-                String url=tab.view.getUrl();
-                if(url==null||url.isEmpty()||url.startsWith("about:")||isHomePageUrl(url))return;
-                if(url.equals(tab.helperReloadedUrl))return;
-                tab.helperReloadedUrl=url;
-                recordBrowserEvent(tab.view,"HELPER_ROUTE_READY_RELOAD "+url);
-                tab.view.postDelayed(()->{
-                    if(!isFinishing()&&tab.local&&tab.view!=null&&url.equals(tab.view.getUrl()))
-                        tab.view.reload();
-                },250L);
+                if (!isFinishing()) reloadHelperTabIfNeeded(getSelectedTab());
             }
         };
         VpnTabs.init(this, vpnSource);
@@ -1463,6 +1465,7 @@ public class MainActivity extends Activity {
             if(t.view!=null)t.view.setVisibility(i==selectedTab?View.VISIBLE:View.GONE);
         }
         web=selected.view;
+        if (selected.local) reloadHelperTabIfNeeded(selected);
         if(web!=null){
             applyWebsiteSettings(web,web.getUrl());
             String currentUrl=web.getUrl();
@@ -1602,6 +1605,7 @@ public class MainActivity extends Activity {
                 persistState();
                 refreshTabs();
                 VpnTabs.sync();
+                if(tab.local && tab.view!=null) tab.view.postDelayed(()->reloadHelperTabIfNeeded(tab),600L);
 
                 return true;
             });
