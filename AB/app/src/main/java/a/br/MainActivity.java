@@ -174,6 +174,7 @@ public class MainActivity extends Activity {
     private static final String KEY_HISTORY = "history";
     private static final String KEY_BOOKMARKS = "bookmarks";
     private static final String KEY_BLOCKED_RESOURCES = "blocked_resources";
+    private static final String KEY_SITE_AD_RULES_PREFIX = "site_ad_rules.";
     private static final String KEY_SAVED_PAGES = "saved_pages";
     private static final String KEY_ORIENTATION = "orientation_mode";
     private final java.util.Set<String> blockedResources=java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
@@ -736,7 +737,7 @@ public class MainActivity extends Activity {
         String host=url==null?null:Uri.parse(url).getHost();
         if(host==null||host.isEmpty()){toast("Open a website first");return;}
         final String site=host;
-        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Ad blocking","Clear this site's cookies","Reset this site's settings"};
+        String[] choices={"JavaScript","Images","Images on Wi-Fi only","Third-party cookies","Desktop site","Custom user-agent","Desktop user-agent","Text size","Pop-ups","Cross-site redirects","Go back without reloading","Clipboard access","Open external apps","Camera","Microphone","Location","Ad blocking","Site-specific ad-block rules","Clear this site's cookies","Reset this site's settings"};
         new android.app.AlertDialog.Builder(this).setTitle("Website settings · "+site).setItems(choices,(dialog,which)->{
             if(which==16){
                 boolean enabled=Boolean.parseBoolean(websiteSetting(site,WebsiteSettingsPolicy.Key.AD_BLOCKING,"true"));
@@ -746,15 +747,20 @@ public class MainActivity extends Activity {
                 return;
             }
             if(which==17){
-                clearCookiesForSite(tab.view,tab.view.getUrl());
+                showSiteAdBlockRules(site,tab.view);
                 return;
             }
             if(which==18){
+                clearCookiesForSite(tab.view,tab.view.getUrl());
+                return;
+            }
+            if(which==19){
                 android.content.SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
                 String sitePrefix="website.site."+WebsiteSettingsPolicy.normalizeHost(site)+".";
                 java.util.Set<String> keys=prefs.getAll().keySet();
                 android.content.SharedPreferences.Editor edit=prefs.edit();
                 for(String key:keys)if(key.startsWith(sitePrefix))edit.remove(key);
+                edit.remove(KEY_SITE_AD_RULES_PREFIX+WebsiteSettingsPolicy.normalizeHost(site));
                 edit.apply();
                 android.content.SharedPreferences permissionPrefs=getSharedPreferences(SITE_PERMISSION_PREFS,MODE_PRIVATE);
                 android.content.SharedPreferences.Editor permissionEdit=permissionPrefs.edit();
@@ -2518,8 +2524,9 @@ public class MainActivity extends Activity {
                 super.onPageStarted(v,url,favicon);
             }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
-                if(isSiteAdBlockingEnabled(v==null?null:v.getUrl())){
-                    if(request!=null&&request.getUrl()!=null&&isBlockedResource(request.getUrl().toString())){
+                if(isSiteAdBlockingEnabled(v==null?null:v.getUrl())&&request!=null&&request.getUrl()!=null){
+                    String resourceUrl=request.getUrl().toString();
+                    if(isBlockedResource(resourceUrl)||isSiteAdRuleBlocked(v==null?null:v.getUrl(),resourceUrl)){
                         return new android.webkit.WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
                     }
                 }
@@ -3130,6 +3137,83 @@ public class MainActivity extends Activity {
         }).setNeutralButton("Clear all",(d,w)->{
             blockedResources.clear();saveBlockedResources();toast("Marked ads cleared");
         }).setNegativeButton("Close",null).show();
+    }
+
+    private java.util.ArrayList<String> loadSiteAdBlockRules(String site){
+        java.util.ArrayList<String> rules=new java.util.ArrayList<>();
+        String host=WebsiteSettingsPolicy.normalizeHost(site);
+        if(host==null)return rules;
+        try{
+            String json=getSharedPreferences(PREFS,MODE_PRIVATE).getString(KEY_SITE_AD_RULES_PREFIX+host,"[]");
+            org.json.JSONArray array=new org.json.JSONArray(json);
+            for(int i=0;i<array.length();i++){
+                String pattern=SiteAdBlockRulesPolicy.normalizePattern(array.optString(i,""));
+                if(!pattern.isEmpty()&&!rules.contains(pattern))rules.add(pattern);
+            }
+        }catch(Exception ignored){}
+        return rules;
+    }
+
+    private void saveSiteAdBlockRules(String site,java.util.List<String> rules){
+        String host=WebsiteSettingsPolicy.normalizeHost(site);
+        if(host==null)return;
+        org.json.JSONArray array=new org.json.JSONArray();
+        for(String rule:rules)array.put(rule);
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit()
+            .putString(KEY_SITE_AD_RULES_PREFIX+host,array.toString()).apply();
+    }
+
+    private boolean isSiteAdRuleBlocked(String pageUrl,String resourceUrl){
+        String host=WebsiteSettingsPolicy.normalizeHost(pageUrl);
+        if(host==null||resourceUrl==null)return false;
+        for(String pattern:loadSiteAdBlockRules(host))
+            if(SiteAdBlockRulesPolicy.matches(pattern,resourceUrl))return true;
+        return false;
+    }
+
+    private void showSiteAdBlockRules(String site,WebView view){
+        java.util.ArrayList<String> rules=loadSiteAdBlockRules(site);
+        String[] labels=rules.toArray(new String[0]);
+        android.app.AlertDialog.Builder builder=new android.app.AlertDialog.Builder(this)
+            .setTitle("Site-specific ad-block rules · "+site)
+            .setMessage("Rules apply only while browsing this website. Use * as a wildcard, for example: *://ads.example.com/*");
+        if(rules.isEmpty()){
+            builder.setItems(new String[]{"No custom rules yet"},(d,w)->{});
+        }else{
+            builder.setItems(labels,(d,which)->{
+                String selected=rules.get(which);
+                new android.app.AlertDialog.Builder(this).setTitle("Remove site rule?")
+                    .setMessage(selected).setPositiveButton("Remove",(dd,ww)->{
+                        rules.remove(selected);saveSiteAdBlockRules(site,rules);
+                        if(view!=null)view.reload();
+                        toast("Site ad-block rule removed");
+                    }).setNegativeButton("Cancel",null).show();
+            });
+        }
+        builder.setPositiveButton("Done",null)
+            .setNeutralButton("Add rule",(d,w)->showAddSiteAdBlockRule(site,view))
+            .show();
+    }
+
+    private void showAddSiteAdBlockRule(String site,WebView view){
+        EditText input=new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("*://ads.example.com/*");
+        new android.app.AlertDialog.Builder(this).setTitle("Add ad-block rule for "+site)
+            .setMessage("Enter a URL pattern. * matches any sequence of characters.")
+            .setView(input).setPositiveButton("Add",(d,w)->{
+                String pattern=SiteAdBlockRulesPolicy.normalizePattern(input.getText().toString());
+                if(!SiteAdBlockRulesPolicy.isValidPattern(pattern)){
+                    toast("Enter a valid rule (1–512 characters)");
+                    return;
+                }
+                java.util.ArrayList<String> rules=loadSiteAdBlockRules(site);
+                if(!rules.contains(pattern)){
+                    rules.add(pattern);saveSiteAdBlockRules(site,rules);
+                    if(view!=null)view.reload();
+                    toast("Ad-block rule added for "+site);
+                }else toast("This site rule already exists");
+            }).setNegativeButton("Cancel",null).show();
     }
 
     private void showImageActions(WebView source,String imageUrl){
