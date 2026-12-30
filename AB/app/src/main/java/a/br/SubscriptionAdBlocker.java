@@ -3,6 +3,8 @@ package a.br;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -70,31 +72,38 @@ public final class SubscriptionAdBlocker {
   String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);if(host==null)return Collections.emptyList();
   synchronized(siteRules){ArrayList<String> rules=siteRules.get(host);return rules==null?Collections.emptyList():Collections.unmodifiableList(new ArrayList<>(rules));}
  }
- public boolean addSiteRule(String hostOrUrl,String rawRule){
+ public boolean addSiteRule(String hostOrUrl,String rawRule){return addSiteRule(hostOrUrl,rawRule,null);}
+ public boolean addSiteRule(String hostOrUrl,String rawRule,Runnable onApplied){
   String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);String rule=rawRule==null?"":rawRule.trim();
   if(host==null||!SiteAdBlockRulePolicy.isValid(host,rule))return false;
   synchronized(siteRules){ArrayList<String> rules=siteRules.computeIfAbsent(host,k->new ArrayList<>());if(rules.contains(rule))return false;rules.add(rule);saveSiteRulesLocked();}
-  worker.execute(this::rebuildEngine);return true;
+  worker.execute(()->{if(rebuildEngine()&&onApplied!=null)new Handler(Looper.getMainLooper()).post(onApplied);});return true;
  }
- public void removeSiteRule(String hostOrUrl,String rawRule){
+ public void removeSiteRule(String hostOrUrl,String rawRule){removeSiteRule(hostOrUrl,rawRule,null);}
+ public void removeSiteRule(String hostOrUrl,String rawRule,Runnable onApplied){
   String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);if(host==null||rawRule==null)return;
-  synchronized(siteRules){ArrayList<String> rules=siteRules.get(host);if(rules!=null){rules.remove(rawRule);if(rules.isEmpty())siteRules.remove(host);saveSiteRulesLocked();}}
-  worker.execute(this::rebuildEngine);
+  boolean changed=false;
+  synchronized(siteRules){ArrayList<String> rules=siteRules.get(host);if(rules!=null){changed=rules.remove(rawRule);if(rules.isEmpty())siteRules.remove(host);if(changed)saveSiteRulesLocked();}}
+  if(changed)worker.execute(()->{if(rebuildEngine()&&onApplied!=null)new Handler(Looper.getMainLooper()).post(onApplied);});
  }
- public void clearSiteRules(String hostOrUrl){
+ public void clearSiteRules(String hostOrUrl){clearSiteRules(hostOrUrl,null);}
+ public void clearSiteRules(String hostOrUrl,Runnable onApplied){
   String host=WebsiteSettingsPolicy.normalizeHost(hostOrUrl);if(host==null)return;
-  synchronized(siteRules){siteRules.remove(host);saveSiteRulesLocked();}
-  worker.execute(this::rebuildEngine);
+  boolean changed;
+  synchronized(siteRules){changed=siteRules.remove(host)!=null;if(changed)saveSiteRulesLocked();}
+  if(changed)worker.execute(()->{if(rebuildEngine()&&onApplied!=null)new Handler(Looper.getMainLooper()).post(onApplied);});
  }
  public static String diagnosticSummary(){
   SubscriptionAdBlocker manager=instance;
   if(manager==null)return "Ad filters: unavailable";
   return "Ad filters: "+(manager.enabled?"on":"off")+
    "; loaded rules: "+manager.getFilterCount()+
+   "; custom site rules: "+manager.getSiteRuleCount()+
    "; blocked requests: "+manager.blockedRequests.get()+
    "; last blocked resource: "+(manager.lastBlockedResource.isEmpty()?"none":manager.lastBlockedResource)+
    "; last blocked page: "+(manager.lastBlockedPage.isEmpty()?"none":manager.lastBlockedPage);
  }
+ private int getSiteRuleCount(){synchronized(siteRules){int count=0;for(ArrayList<String> rules:siteRules.values())count+=rules.size();return count;}}
  public int getFilterCount(){synchronized(engineLock){return client==null?0:client.getFiltersCount();}}
  public List<Subscription> getSubscriptions(){synchronized(subscriptions){return Collections.unmodifiableList(new ArrayList<>(subscriptions));}}
 
@@ -183,7 +192,7 @@ public final class SubscriptionAdBlocker {
    byte[] b=new byte[16384];int total=0,n;while((n=input.read(b))!=-1){total+=n;if(total>max)throw new IOException("Filter list exceeds size limit");out.write(b,0,n);}return out.toByteArray();
   }
  }
- private void rebuildEngine(){
+ private boolean rebuildEngine(){
   AdBlockClient next=null;
   try{
    ByteArrayOutputStream all=new ByteArrayOutputStream();
@@ -199,7 +208,8 @@ public final class SubscriptionAdBlocker {
    }
    next=new AdBlockClient();if(all.size()>0)next.loadBasicData(all.toByteArray());
    synchronized(engineLock){AdBlockClient old=client;client=next;next=null;if(old!=null)old.close();}
-  }catch(Throwable e){if(next!=null)try{next.close();}catch(Throwable ignored){}Log.w(TAG,"Could not rebuild filter engine; previous rules retained",e);}
+   return true;
+  }catch(Throwable e){if(next!=null)try{next.close();}catch(Throwable ignored){}Log.w(TAG,"Could not rebuild filter engine; previous rules retained",e);return false;}
  }
 
  public static WebResourceResponse shouldIntercept(WebView view,WebResourceRequest request){
