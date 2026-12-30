@@ -227,10 +227,13 @@ public class MainActivity extends Activity {
         Tab(WebView v) { view = v; }
     }
     private static class HistoryEntry {
-        String url, title, folder="";
+        String url, title, folder="", iconUrl="";
         long time;
-        HistoryEntry(String u, String t, long when) { this(u,t,when,""); }
-        HistoryEntry(String u, String t, long when, String f) { url=u; title=t; time=when; folder=f==null?"":f; }
+        HistoryEntry(String u, String t, long when) { this(u,t,when,"",""); }
+        HistoryEntry(String u, String t, long when, String f) { this(u,t,when,f,""); }
+        HistoryEntry(String u, String t, long when, String f, String icon) {
+            url=u; title=t; time=when; folder=f==null?"":f; iconUrl=icon==null?"":icon;
+        }
     }
 
     @Override public void onCreate(Bundle b) {
@@ -1069,7 +1072,8 @@ public class MainActivity extends Activity {
                     String label=e.title==null||e.title.trim().isEmpty()?e.url:e.title.trim();
                     String first=label.isEmpty()?"•":label.substring(0,1).toUpperCase(java.util.Locale.ROOT);
                     String encoded=Uri.encode(e.url);
-                    String favicon=getCachedFaviconDataUrl(e.url);
+                    String favicon=normalizeHomeBackgroundUrl(e.iconUrl);
+                    if(favicon.isEmpty())favicon=getCachedFaviconDataUrl(e.url);
                     String host=Uri.parse(e.url).getHost();
                     if(favicon.isEmpty()&&host!=null)favicon="https://"+host+"/favicon.ico";
                     if(favicon.isEmpty())favicon="https://www.google.com/s2/favicons?domain_url="+Uri.encode(e.url)+"&sz=64";
@@ -1430,7 +1434,7 @@ public class MainActivity extends Activity {
             org.json.JSONArray a=new org.json.JSONArray(p.getString(KEY_BOOKMARKS,"[]"));
             for(int i=0;i<a.length();i++){
                 org.json.JSONObject o=a.optJSONObject(i);if(o==null)continue;
-                bookmarks.add(new HistoryEntry(o.optString("url",""),o.optString("title",""),o.optLong("time",0),o.optString("folder","")));
+                bookmarks.add(new HistoryEntry(o.optString("url",""),o.optString("title",""),o.optLong("time",0),o.optString("folder",""),o.optString("iconUrl","")));
             }
         } catch(Exception ignored) {}
         try {
@@ -1468,7 +1472,7 @@ public class MainActivity extends Activity {
                 o.put("url",e.url); o.put("title",e.title); o.put("time",e.time); h.put(o);
             }
             org.json.JSONArray bm=new org.json.JSONArray();
-            for(HistoryEntry e:bookmarks){org.json.JSONObject o=new org.json.JSONObject();o.put("url",e.url);o.put("title",e.title);o.put("time",e.time);o.put("folder",e.folder);bm.put(o);}
+            for(HistoryEntry e:bookmarks){org.json.JSONObject o=new org.json.JSONObject();o.put("url",e.url);o.put("title",e.title);o.put("time",e.time);o.put("folder",e.folder);o.put("iconUrl",e.iconUrl);bm.put(o);}
             org.json.JSONArray bf=new org.json.JSONArray();for(String folder:bookmarkFolders)bf.put(folder);
             getSharedPreferences(PREFS,MODE_PRIVATE).edit()
                 .putString(KEY_TABS,a.toString()).putInt(KEY_SELECTED,selectedTab)
@@ -2100,20 +2104,25 @@ public class MainActivity extends Activity {
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(8),dp(18),dp(4));
         EditText titleInput=new EditText(this);titleInput.setSingleLine(true);titleInput.setHint("Title");titleInput.setText(initialTitle==null?"":initialTitle);
         EditText urlInput=new EditText(this);urlInput.setSingleLine(true);urlInput.setHint("URL");urlInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);urlInput.setText(initialUrl==null?"":initialUrl);
+        EditText iconInput=new EditText(this);iconInput.setSingleLine(true);iconInput.setHint("Custom shortcut icon URL (optional)");iconInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        if(editing!=null)iconInput.setText(editing.iconUrl);
         Spinner folder=new Spinner(this);java.util.ArrayList<String> choices=new java.util.ArrayList<>();choices.add("Root folder");choices.addAll(bookmarkFolders);
         android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,choices);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);folder.setAdapter(adapter);
         if(editing!=null&&bookmarkFolders.contains(editing.folder))folder.setSelection(bookmarkFolders.indexOf(editing.folder)+1);
-        form.addView(titleInput);form.addView(urlInput);form.addView(folder);
+        form.addView(titleInput);form.addView(urlInput);form.addView(iconInput);form.addView(folder);
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(editing==null?"Add bookmark":"Edit bookmark")
             .setView(form).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
         dialog.setOnShowListener(v->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
             String url=urlInput.getText().toString().trim(),title=titleInput.getText().toString().trim();
             if(!(url.startsWith("http://")||url.startsWith("https://"))){toast("Enter a valid HTTP or HTTPS address");return;}
+            String iconUrl=iconInput.getText().toString().trim();
+            if(!iconUrl.isEmpty()&&normalizeHomeBackgroundUrl(iconUrl).isEmpty()){toast("Custom icon must be an HTTP or HTTPS URL");return;}
+            iconUrl=normalizeHomeBackgroundUrl(iconUrl);
             for(HistoryEntry e:bookmarks)if(e!=editing&&url.equals(e.url)){toast("Already bookmarked");return;}
             String selectedFolder=folder.getSelectedItemPosition()<=0?"":bookmarkFolders.get(folder.getSelectedItemPosition()-1);
-            if(editing==null)bookmarks.add(0,new HistoryEntry(url,title.isEmpty()?url:title,System.currentTimeMillis(),selectedFolder));
-            else{editing.url=url;editing.title=title.isEmpty()?url:title;editing.folder=selectedFolder;editing.time=System.currentTimeMillis();}
+            if(editing==null)bookmarks.add(0,new HistoryEntry(url,title.isEmpty()?url:title,System.currentTimeMillis(),selectedFolder,iconUrl));
+            else{editing.url=url;editing.title=title.isEmpty()?url:title;editing.folder=selectedFolder;editing.iconUrl=iconUrl;editing.time=System.currentTimeMillis();}
             persistState();dialog.dismiss();toast(editing==null?"Bookmark saved":"Bookmark updated");
         }));
         dialog.show();
