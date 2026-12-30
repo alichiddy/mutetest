@@ -143,9 +143,12 @@ Java_io_github_edsuns_adblockclient_AdBlockClient_matches(JNIEnv *env, jobject /
     bool shouldBlock = client->matches(urlChars, (FilterOption) filterOption, firstPartyDomainChars,
                                        &matchedFilter, &matchedExceptionFilter);
 
-    char *matchedRule = matchedFilter ? matchedFilter->ruleDefinition : nullptr;
-    char *matchedExceptionRule = matchedExceptionFilter ?
-                                 matchedExceptionFilter->ruleDefinition : nullptr;
+    // Keep the fallback outside Filter: ruleDefinition may be borrowed or owned,
+    // and assigning a static fallback into it makes the destructor free static memory.
+    const char *matchedRule = matchedFilter ?
+            (matchedFilter->ruleDefinition ? matchedFilter->ruleDefinition : "-") : nullptr;
+    const char *matchedExceptionRule = matchedExceptionFilter ?
+            (matchedExceptionFilter->ruleDefinition ? matchedExceptionFilter->ruleDefinition : "-") : nullptr;
 
     // create java MatchResult
     jclass match_result_class = env->FindClass("io/github/edsuns/adblockclient/MatchResult");
