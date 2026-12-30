@@ -838,21 +838,22 @@ public class MainActivity extends Activity {
     private void showSiteAdBlockRules(String site,WebView target){
         SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();
         if(manager==null){toast("Ad-block engine is unavailable");return;}
-        String[] actions={"Add block rule","Add allow exception","Manage rules"};
+        String[] actions={"Add block rule","Add allow exception","Add cosmetic hide rule","Manage rules"};
         new android.app.AlertDialog.Builder(this).setTitle("Ad-block rules · "+site)
             .setItems(actions,(dialog,which)->{
-                if(which==0)showSiteAdBlockRuleEditor(site,target,false);
-                else if(which==1)showSiteAdBlockRuleEditor(site,target,true);
+                if(which==0)showSiteAdBlockRuleEditor(site,target,false,false);
+                else if(which==1)showSiteAdBlockRuleEditor(site,target,true,false);
+                else if(which==2)showSiteAdBlockRuleEditor(site,target,false,true);
                 else showSiteAdBlockRuleList(site,target);
             }).setNegativeButton("Close",null).show();
     }
 
-    private void showSiteAdBlockRuleEditor(String site,WebView target,boolean allow){
+    private void showSiteAdBlockRuleEditor(String site,WebView target,boolean allow,boolean cosmetic){
         SubscriptionAdBlocker manager=SubscriptionAdBlocker.get();if(manager==null)return;
         EditText input=new EditText(this);input.setSingleLine(true);
-        input.setHint(allow?"@@||cdn.example^":"||ads.example^");
+        input.setHint(cosmetic?"##.ad-banner":allow?"@@||cdn.example^":"||ads.example^");
         TextView help=new TextView(this);
-        help.setText("ABP URL filter syntax. This rule is automatically limited to "+site+" and its subdomains.");
+        help.setText("ABP network rules and cosmetic CSS rules are supported. Every rule is limited to "+site+" and its subdomains.");
         help.setTextSize(13);
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(20),dp(8),dp(20),dp(4));panel.addView(input);panel.addView(help);
@@ -861,6 +862,7 @@ public class MainActivity extends Activity {
             .setView(panel)
             .setPositiveButton("Add",(d,w)->{
                 String rule=input.getText().toString().trim();
+                if(cosmetic&&!rule.contains("##")&&!rule.contains("#@#"))rule="##"+rule;
                 if(allow&&!rule.startsWith("@@"))rule="@@"+rule;
                 if(!allow&&rule.startsWith("@@")){toast("Use Add allow exception for @@ rules");return;}
                 if(manager.addSiteRule(site,rule)){
@@ -876,11 +878,15 @@ public class MainActivity extends Activity {
         if(rules.isEmpty()){
             new android.app.AlertDialog.Builder(this).setTitle("Ad-block rules · "+site)
                 .setMessage("No custom rules are saved for this site.")
-                .setPositiveButton("Add block rule",(d,w)->showSiteAdBlockRuleEditor(site,target,false))
+                .setPositiveButton("Add block rule",(d,w)->showSiteAdBlockRuleEditor(site,target,false,false))
                 .setNegativeButton("Close",null).show();return;
         }
         String[] labels=new String[rules.size()];
-        for(int i=0;i<rules.size();i++)labels[i]=(rules.get(i).startsWith("@@")?"Allow · ":"Block · ")+rules.get(i);
+        for(int i=0;i<rules.size();i++){
+            String rule=rules.get(i);
+            String kind=rule.contains("#@#")?"Show · ":rule.contains("##")?"Hide · ":rule.startsWith("@@")?"Allow · ":"Block · ";
+            labels[i]=kind+rule;
+        }
         new android.app.AlertDialog.Builder(this).setTitle("Site rules · "+site)
             .setItems(labels,(d,which)->new android.app.AlertDialog.Builder(this)
                 .setTitle("Remove site rule?")
