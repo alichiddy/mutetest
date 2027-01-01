@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     private int readingControlsOpacity=ReadingControlsPolicy.DEFAULT_OPACITY;
     private int readingControlsWidthDp=ReadingControlsPolicy.DEFAULT_WIDTH_DP;
     private int readingControlsButtonsPerRow=ReadingControlsPolicy.DEFAULT_BUTTONS_PER_ROW;
+    private int readingControlsButtonMask=ReadingControlsPolicy.DEFAULT_BUTTON_MASK;
     private int readingControlsSliderPosition=ReadingControlsPolicy.SLIDER_INLINE;
     private float readingSpeedMin=ReadingControlsPolicy.MIN_SPEED,readingSpeedMax=ReadingControlsPolicy.MAX_SPEED;
     private final java.util.ArrayList<View> readingControlButtons=new java.util.ArrayList<>();
@@ -68,6 +69,7 @@ public class MainActivity extends Activity {
     private static final String KEY_READING_CONTROLS_OPACITY="reading_controls_opacity";
     private static final String KEY_READING_CONTROLS_WIDTH="reading_controls_width_dp";
     private static final String KEY_READING_CONTROLS_BUTTONS_PER_ROW="reading_controls_buttons_per_row";
+    private static final String KEY_READING_CONTROLS_BUTTON_MASK="reading_controls_button_mask";
     private static final String KEY_READING_CONTROLS_SLIDER_POSITION="reading_controls_slider_position";
     private static final String KEY_READING_SPEED_MIN="reading_speed_min";
     private static final String KEY_READING_SPEED_MAX="reading_speed_max";
@@ -273,6 +275,7 @@ public class MainActivity extends Activity {
         readingControlsOpacity=ReadingControlsPolicy.sanitizeOpacity(homePrefs.getInt(KEY_READING_CONTROLS_OPACITY,ReadingControlsPolicy.DEFAULT_OPACITY));
         readingControlsWidthDp=ReadingControlsPolicy.sanitizeWidth(homePrefs.getInt(KEY_READING_CONTROLS_WIDTH,ReadingControlsPolicy.DEFAULT_WIDTH_DP));
         readingControlsButtonsPerRow=ReadingControlsPolicy.sanitizeButtonsPerRow(homePrefs.getInt(KEY_READING_CONTROLS_BUTTONS_PER_ROW,ReadingControlsPolicy.DEFAULT_BUTTONS_PER_ROW));
+        readingControlsButtonMask=ReadingControlsPolicy.sanitizeButtonMask(homePrefs.getInt(KEY_READING_CONTROLS_BUTTON_MASK,ReadingControlsPolicy.DEFAULT_BUTTON_MASK));
         readingControlsSliderPosition=ReadingControlsPolicy.sanitizeSliderPosition(homePrefs.getInt(KEY_READING_CONTROLS_SLIDER_POSITION,ReadingControlsPolicy.SLIDER_INLINE));
         readingSpeedMin=homePrefs.getFloat(KEY_READING_SPEED_MIN,ReadingControlsPolicy.MIN_SPEED);
         readingSpeedMax=homePrefs.getFloat(KEY_READING_SPEED_MAX,ReadingControlsPolicy.MAX_SPEED);
@@ -1135,7 +1138,6 @@ public class MainActivity extends Activity {
         readingDirectionButton=readingControlButton();readingControlButtons.add(readingDirectionButton);
         readingSettingsButton=readingControlButton();readingSettingsButton.setText("⚙");readingSettingsButton.setTextSize(18);
         readingSettingsButton.setContentDescription("Reading control settings");
-        readingControlButtons.add(readingSettingsButton);
         readingCloseButton=readingControlButton();readingCloseButton.setText("✕");readingCloseButton.setTextSize(18);
         readingCloseButton.setContentDescription("Close reading controls");
         readingControlButtons.add(readingCloseButton);
@@ -1143,6 +1145,7 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout.LayoutParams lp=new android.widget.FrameLayout.LayoutParams(dp(readingControlsWidthDp),-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin=dp(16);tabHost.addView(readingControlsOverlay,lp);
         tabHost.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->constrainReadingControlsPosition());
+        readingControlsOverlay.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->constrainReadingControlsPosition());
 
         readingScreenButton.setOnClickListener(v->{Tab t=getSelectedTab();if(t!=null){t.keepScreenOn=!t.keepScreenOn;applyKeepScreenOn();applyReadingControlsForSelectedTab();persistState();}});
         readingPlayButton.setOnClickListener(v->{Tab t=getSelectedTab();if(t!=null){t.autoScrollEnabled=!t.autoScrollEnabled;t.autoScrollTouchActive=false;updateAutoScrollScheduler();applyReadingControlsForSelectedTab();persistState();}});
@@ -1166,33 +1169,50 @@ public class MainActivity extends Activity {
     private LinearLayout readingControlsRow(int orientation){
         LinearLayout row=new LinearLayout(this);row.setOrientation(orientation);row.setGravity(android.view.Gravity.CENTER_VERTICAL);return row;
     }
+    private boolean readingButtonSelected(int bit){
+        return (readingControlsButtonMask&bit)!=0;
+    }
+    private java.util.ArrayList<View> visibleReadingControlButtons(){
+        java.util.ArrayList<View> visible=new java.util.ArrayList<>();
+        if(readingButtonSelected(ReadingControlsPolicy.BUTTON_SCREEN))visible.add(readingScreenButton);
+        if(readingButtonSelected(ReadingControlsPolicy.BUTTON_PLAY))visible.add(readingPlayButton);
+        if(readingButtonSelected(ReadingControlsPolicy.BUTTON_DIRECTION))visible.add(readingDirectionButton);
+        if(readingButtonSelected(ReadingControlsPolicy.BUTTON_CLOSE))visible.add(readingCloseButton);
+        return visible;
+    }
     private void rebuildReadingControlsLayout(){
         if(readingControlsOverlay==null||readingSpeedBar==null)return;
         for(View button:readingControlButtons)detachFromParent(button);
-        detachFromParent(readingSpeedBar);readingControlsOverlay.removeAllViews();
+        detachFromParent(readingSettingsButton);detachFromParent(readingSpeedBar);readingControlsOverlay.removeAllViews();
         int position=ReadingControlsPolicy.sanitizeSliderPosition(readingControlsSliderPosition);
         int buttonsPerRow=ReadingControlsPolicy.sanitizeButtonsPerRow(readingControlsButtonsPerRow);
         if(position==ReadingControlsPolicy.SLIDER_INLINE){
             LinearLayout row=readingControlsRow(LinearLayout.HORIZONTAL);
-            if(!readingControlButtons.isEmpty())row.addView(readingControlButtons.get(0),readingButtonLayoutParams());
+            // Keep the original order where possible, but never wrap Settings.
+            if(readingButtonSelected(ReadingControlsPolicy.BUTTON_SCREEN))row.addView(readingScreenButton,readingButtonLayoutParams());
             row.addView(readingSpeedBar,new LinearLayout.LayoutParams(0,dp(42),1f));
-            for(int i=1;i<readingControlButtons.size();i++)row.addView(readingControlButtons.get(i),readingButtonLayoutParams());
+            if(readingButtonSelected(ReadingControlsPolicy.BUTTON_PLAY))row.addView(readingPlayButton,readingButtonLayoutParams());
+            if(readingButtonSelected(ReadingControlsPolicy.BUTTON_DIRECTION))row.addView(readingDirectionButton,readingButtonLayoutParams());
+            row.addView(readingSettingsButton,readingButtonLayoutParams());
+            if(readingButtonSelected(ReadingControlsPolicy.BUTTON_CLOSE))row.addView(readingCloseButton,readingButtonLayoutParams());
             readingControlsOverlay.addView(row,new LinearLayout.LayoutParams(-1,-2));readingControlsOverlay.requestLayout();return;
         }
         LinearLayout sliderRow=readingControlsRow(LinearLayout.HORIZONTAL);
-        sliderRow.addView(readingSpeedBar,new LinearLayout.LayoutParams(-1,dp(42)));
+        sliderRow.addView(readingSpeedBar,new LinearLayout.LayoutParams(0,dp(42),1f));
+        sliderRow.addView(readingSettingsButton,readingButtonLayoutParams());
         LinearLayout buttonsBox=new LinearLayout(this);buttonsBox.setOrientation(LinearLayout.VERTICAL);buttonsBox.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        for(int start=0;start<readingControlButtons.size();start+=buttonsPerRow){
+        java.util.ArrayList<View> visibleButtons=visibleReadingControlButtons();
+        for(int start=0;start<visibleButtons.size();start+=buttonsPerRow){
             LinearLayout row=readingControlsRow(LinearLayout.HORIZONTAL);row.setGravity(android.view.Gravity.CENTER_HORIZONTAL|android.view.Gravity.CENTER_VERTICAL);
-            int end=Math.min(readingControlButtons.size(),start+buttonsPerRow);
-            for(int i=start;i<end;i++)row.addView(readingControlButtons.get(i),readingButtonLayoutParams());
+            int end=Math.min(visibleButtons.size(),start+buttonsPerRow);
+            for(int i=start;i<end;i++)row.addView(visibleButtons.get(i),readingButtonLayoutParams());
             buttonsBox.addView(row,new LinearLayout.LayoutParams(-1,dp(42)));
         }
         if(position==ReadingControlsPolicy.SLIDER_TOP){
             readingControlsOverlay.addView(sliderRow,new LinearLayout.LayoutParams(-1,-2));
-            readingControlsOverlay.addView(buttonsBox,new LinearLayout.LayoutParams(-1,-2));
+            if(buttonsBox.getChildCount()>0)readingControlsOverlay.addView(buttonsBox,new LinearLayout.LayoutParams(-1,-2));
         }else{
-            readingControlsOverlay.addView(buttonsBox,new LinearLayout.LayoutParams(-1,-2));
+            if(buttonsBox.getChildCount()>0)readingControlsOverlay.addView(buttonsBox,new LinearLayout.LayoutParams(-1,-2));
             readingControlsOverlay.addView(sliderRow,new LinearLayout.LayoutParams(-1,-2));
         }
         readingControlsOverlay.requestLayout();
@@ -1221,6 +1241,7 @@ public class MainActivity extends Activity {
     private void showReadingControlsSettings(){
         final int[] selectedOpacity={readingControlsOpacity},selectedWidth={readingControlsWidthDp};
         final int[] selectedPosition={readingControlsSliderPosition},selectedButtons={readingControlsButtonsPerRow};
+        final int[] selectedMask={ReadingControlsPolicy.sanitizeButtonMask(readingControlsButtonMask)};
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(20),dp(12),dp(20),dp(4));
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.setFillViewport(true);scroll.addView(box);
 
@@ -1256,25 +1277,40 @@ public class MainActivity extends Activity {
         android.widget.Spinner layoutSpinner=readingSettingsSpinner(new String[]{"One line: slider + buttons","Slider above buttons","Slider below buttons"},selectedPosition[0]);
         box.addView(layoutSpinner,new LinearLayout.LayoutParams(-1,dp(52)));
         box.addView(readingSettingsLabel("Buttons per row (separate slider layouts)"));
-        android.widget.Spinner buttonsSpinner=readingSettingsSpinner(new String[]{"1 button per row","2 buttons per row","3 buttons per row","4 buttons per row","5 buttons per row"},selectedButtons[0]-1);
+        android.widget.Spinner buttonsSpinner=readingSettingsSpinner(new String[]{"1 button per row","2 buttons per row","3 buttons per row","4 buttons per row"},selectedButtons[0]-1);
         buttonsSpinner.setEnabled(selectedPosition[0]!=ReadingControlsPolicy.SLIDER_INLINE);box.addView(buttonsSpinner,new LinearLayout.LayoutParams(-1,dp(52)));
+
+        final Runnable updateMinimumWidth=()->{
+            int minimum=ReadingControlsPolicy.minimumWidthDp(selectedPosition[0],selectedButtons[0],selectedMask[0]);
+            if(selectedWidth[0]<minimum){selectedWidth[0]=minimum;widthBar.setProgress(minimum-ReadingControlsPolicy.MIN_WIDTH_DP);}
+            widthValue.setText("Bar width: "+selectedWidth[0]+" dp");
+        };
+        box.addView(readingSettingsLabel("Optional buttons"));
+        box.addView(readingSettingsLabel("Settings ⚙ is always shown next to the speed slider."));
+        final int[] buttonBits={ReadingControlsPolicy.BUTTON_SCREEN,ReadingControlsPolicy.BUTTON_PLAY,ReadingControlsPolicy.BUTTON_DIRECTION,ReadingControlsPolicy.BUTTON_CLOSE};
+        final String[] buttonNames={"Keep screen on","Play / pause auto-scroll","Reverse scroll direction","Close reading controls"};
+        for(int i=0;i<buttonNames.length;i++){
+            final int bit=buttonBits[i];android.widget.CheckBox check=new android.widget.CheckBox(this);
+            check.setText(buttonNames[i]);check.setTextSize(14);check.setChecked((selectedMask[0]&bit)!=0);
+            check.setOnCheckedChangeListener((buttonView,isChecked)->{
+                if(isChecked)selectedMask[0]|=bit;else selectedMask[0]&=~bit;
+                updateMinimumWidth.run();
+            });
+            box.addView(check,new LinearLayout.LayoutParams(-1,-2));
+        }
         layoutSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(android.widget.AdapterView<?> parent,View view,int which,long id){
-                selectedPosition[0]=which;buttonsSpinner.setEnabled(which!=ReadingControlsPolicy.SLIDER_INLINE);
-                int minimum=ReadingControlsPolicy.minimumWidthDp(which,selectedButtons[0]);
-                if(selectedWidth[0]<minimum){selectedWidth[0]=minimum;widthBar.setProgress(minimum-ReadingControlsPolicy.MIN_WIDTH_DP);}
-                widthValue.setText("Bar width: "+selectedWidth[0]+" dp");
+                selectedPosition[0]=which;buttonsSpinner.setEnabled(which!=ReadingControlsPolicy.SLIDER_INLINE);updateMinimumWidth.run();
             }
             public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
         buttonsSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(android.widget.AdapterView<?> parent,View view,int which,long id){
-                selectedButtons[0]=which+1;int minimum=ReadingControlsPolicy.minimumWidthDp(selectedPosition[0],selectedButtons[0]);
-                if(selectedWidth[0]<minimum){selectedWidth[0]=minimum;widthBar.setProgress(minimum-ReadingControlsPolicy.MIN_WIDTH_DP);}
-                widthValue.setText("Bar width: "+selectedWidth[0]+" dp");
+                selectedButtons[0]=which+1;updateMinimumWidth.run();
             }
             public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
+        updateMinimumWidth.run();
 
         final android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Reading control settings").setView(scroll)
             .setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();dialog.show();
@@ -1284,12 +1320,14 @@ public class MainActivity extends Activity {
             if(!ReadingControlsPolicy.isValidSpeedValue(min)){minInput.setError("Enter a number from 0 to 100");minInput.requestFocus();return;}
             if(!ReadingControlsPolicy.isValidSpeedValue(max)){maxInput.setError("Enter a number from 0 to 100");maxInput.requestFocus();return;}
             if(max<=min){maxInput.setError("Maximum must be greater than minimum");maxInput.requestFocus();return;}
-            selectedWidth[0]=Math.max(selectedWidth[0],ReadingControlsPolicy.minimumWidthDp(selectedPosition[0],selectedButtons[0]));
+            selectedWidth[0]=Math.max(selectedWidth[0],ReadingControlsPolicy.minimumWidthDp(selectedPosition[0],selectedButtons[0],selectedMask[0]));
             readingSpeedMin=min;readingSpeedMax=max;
             readingControlsOpacity=ReadingControlsPolicy.sanitizeOpacity(selectedOpacity[0]);readingControlsWidthDp=ReadingControlsPolicy.sanitizeWidth(selectedWidth[0]);
             readingControlsSliderPosition=ReadingControlsPolicy.sanitizeSliderPosition(selectedPosition[0]);readingControlsButtonsPerRow=ReadingControlsPolicy.sanitizeButtonsPerRow(selectedButtons[0]);
+            readingControlsButtonMask=ReadingControlsPolicy.sanitizeButtonMask(selectedMask[0]);
             getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt(KEY_READING_CONTROLS_OPACITY,readingControlsOpacity)
                 .putInt(KEY_READING_CONTROLS_WIDTH,readingControlsWidthDp).putInt(KEY_READING_CONTROLS_BUTTONS_PER_ROW,readingControlsButtonsPerRow)
+                .putInt(KEY_READING_CONTROLS_BUTTON_MASK,readingControlsButtonMask)
                 .putInt(KEY_READING_CONTROLS_SLIDER_POSITION,readingControlsSliderPosition).putFloat(KEY_READING_SPEED_MIN,readingSpeedMin)
                 .putFloat(KEY_READING_SPEED_MAX,readingSpeedMax).apply();
             for(Tab tab:tabs)tab.autoScrollSpeed=ReadingControlsPolicy.sanitizeSpeed(tab.autoScrollSpeed,min,max);
@@ -1325,7 +1363,7 @@ public class MainActivity extends Activity {
         }
     }
     private float dragDownX,dragDownY;private int dragStartLeft,dragStartTop;
-    private boolean readingControlsDragging,readingDragPointerDown,readingDragFromSlider;
+    private boolean readingControlsDragging,readingDragPointerDown,readingDragFromSlider,readingControlsConstraining;
     private boolean shouldStartReadingControlsDrag(android.view.MotionEvent event){
         float dx=event.getRawX()-dragDownX,dy=event.getRawY()-dragDownY;
         // Horizontal slider drags adjust speed; vertical drags can move the bar.
@@ -1361,23 +1399,26 @@ public class MainActivity extends Activity {
         readingControlsDragging=false;readingDragPointerDown=false;readingDragFromSlider=false;
     }
     private void constrainReadingControlsPosition(){
-        if(readingControlsOverlay==null||tabHost==null||readingControlsDragging)return;
-        updateReadingControlsWidth();Tab t=getSelectedTab();
-        if(t==null||!t.readingControlsVisible||t.readingControlsX<0||t.readingControlsY<0)return;
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)readingControlsOverlay.getLayoutParams();
-        int width=lp.width>0?lp.width:readingControlsOverlay.getWidth(),height=lp.height>0?lp.height:readingControlsOverlay.getHeight();
-        int x=dp(t.readingControlsX),y=dp(t.readingControlsY);
-        if(tabHost.getWidth()>0)x=Math.min(x,Math.max(0,tabHost.getWidth()-width));
-        if(tabHost.getHeight()>0)y=Math.min(y,Math.max(0,tabHost.getHeight()-height));
-        int gravity=android.view.Gravity.TOP|android.view.Gravity.START;
-        if(lp.leftMargin!=x||lp.topMargin!=y||lp.gravity!=gravity){
-            lp.gravity=gravity;lp.leftMargin=x;lp.topMargin=y;lp.rightMargin=0;lp.bottomMargin=0;readingControlsOverlay.setLayoutParams(lp);
-        }
+        if(readingControlsOverlay==null||tabHost==null||readingControlsDragging||readingControlsConstraining)return;
+        readingControlsConstraining=true;
+        try{
+            updateReadingControlsWidth();Tab t=getSelectedTab();
+            if(t==null||!t.readingControlsVisible||t.readingControlsX<0||t.readingControlsY<0)return;
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)readingControlsOverlay.getLayoutParams();
+            int width=lp.width>0?lp.width:readingControlsOverlay.getWidth(),height=lp.height>0?lp.height:readingControlsOverlay.getHeight();
+            int x=dp(t.readingControlsX),y=dp(t.readingControlsY);
+            if(tabHost.getWidth()>0)x=Math.min(x,Math.max(0,tabHost.getWidth()-width));
+            if(tabHost.getHeight()>0)y=Math.min(y,Math.max(0,tabHost.getHeight()-height));
+            int gravity=android.view.Gravity.TOP|android.view.Gravity.START;
+            if(lp.leftMargin!=x||lp.topMargin!=y||lp.gravity!=gravity){
+                lp.gravity=gravity;lp.leftMargin=x;lp.topMargin=y;lp.rightMargin=0;lp.bottomMargin=0;readingControlsOverlay.setLayoutParams(lp);
+            }
+        }finally{readingControlsConstraining=false;}
     }
     private void updateReadingControlsWidth(){
         if(readingControlsOverlay==null||tabHost==null)return;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)readingControlsOverlay.getLayoutParams();
-        int requested=ReadingControlsPolicy.sanitizeWidth(readingControlsWidthDp),minimum=ReadingControlsPolicy.minimumWidthDp(readingControlsSliderPosition,readingControlsButtonsPerRow);
+        int requested=ReadingControlsPolicy.sanitizeWidth(readingControlsWidthDp),minimum=ReadingControlsPolicy.minimumWidthDp(readingControlsSliderPosition,readingControlsButtonsPerRow,readingControlsButtonMask);
         int width=dp(Math.max(requested,minimum));
         if(tabHost.getWidth()>0)width=Math.min(width,Math.max(0,tabHost.getWidth()-dp(16)));
         if(lp.width!=width){lp.width=width;readingControlsOverlay.setLayoutParams(lp);}
@@ -1402,7 +1443,7 @@ public class MainActivity extends Activity {
             if(tabHost.getHeight()>0)y=Math.min(y,Math.max(0,tabHost.getHeight()-height));
             lp.gravity=android.view.Gravity.TOP|android.view.Gravity.START;lp.leftMargin=x;lp.topMargin=y;lp.rightMargin=0;lp.bottomMargin=0;
         }else{lp.gravity=android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL;lp.leftMargin=0;lp.topMargin=0;lp.rightMargin=0;lp.bottomMargin=dp(16);}
-        readingControlsOverlay.setLayoutParams(lp);readingControlsOverlay.bringToFront();
+        readingControlsOverlay.setLayoutParams(lp);readingControlsOverlay.bringToFront();readingControlsOverlay.post(()->constrainReadingControlsPosition());
     }
     private void applyKeepScreenOn(){
         Tab t=getSelectedTab();if(t!=null&&t.keepScreenOn)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -4335,34 +4376,6 @@ public class MainActivity extends Activity {
     private java.util.ArrayList<Integer> orderedToolIndices(String[] labels){
         return ToolOrderPolicy.orderedIndices(labels,toolOrder);
     }
-    private boolean handleToolDrag(View target,android.view.DragEvent event,java.util.ArrayList<String> orderedLabels,View anchor){
-        int action=event.getAction();
-        if(action==android.view.DragEvent.ACTION_DRAG_STARTED)
-            return event.getClipDescription()!=null&&event.getClipDescription().hasMimeType("text/plain");
-        if(action==android.view.DragEvent.ACTION_DRAG_LOCATION)return true;
-        if(action==android.view.DragEvent.ACTION_DROP){
-            String from=null;
-            try{if(event.getClipData()!=null&&event.getClipData().getItemCount()>0)from=event.getClipData().getItemAt(0).getText().toString();}catch(Exception ignored){}
-            int to=-1;
-            if(target.getTag() instanceof String)to=orderedLabels.indexOf((String)target.getTag());
-            else if(target instanceof android.view.ViewGroup){
-                to=orderedLabels.size()-1;android.view.ViewGroup group=(android.view.ViewGroup)target;
-                float x=event.getX(),y=event.getY();
-                for(int i=0;i<group.getChildCount();i++){
-                    View child=group.getChildAt(i);
-                    if(x>=child.getLeft()&&x<=child.getRight()&&y>=child.getTop()&&y<=child.getBottom()){to=i;break;}
-                }
-            }
-            int fromIndex=from==null?-1:orderedLabels.indexOf(from);
-            if(fromIndex>=0&&to>=0&&to<orderedLabels.size()&&fromIndex!=to){
-                ToolOrderPolicy.move(orderedLabels,fromIndex,to);saveToolOrder(orderedLabels);
-                if(menuDialogHolder[0]!=null)menuDialogHolder[0].dismiss();showMainMenu(anchor);toast("Tool moved");
-            }
-            return true;
-        }
-        return action==android.view.DragEvent.ACTION_DRAG_ENDED;
-    }
-
     private void showMainMenu(View anchor){
         final String[] labels={"History","Downloads","Saved pages","Save page","Bookmarks","Bookmark page","Share page","View source","Reader mode","Read aloud","Print / PDF","Find in page","Desktop site","Toggle images","Night mode","Orientation","Install PWA","Helper routing","Passwords","Backup / Restore","Notifications","Site permissions","Toolbar top/bottom","Full screen","Hide/show controls","Merge toolbar","Reading controls","Resize navigation","Floating clock","Clock format 12/24h","YouTube playback report","Copy report","Text size","Website settings","Translate page","Ad blocking","Customize context menu"};
         final String[] icons={"◷","⇩","▤","⬇","★","☆","↗","</>","📖","🔊","▤","⌕","▣","◩","☾","↕","⊕","◉","🔑","⇧","♢","⚿","⇅","⛶","☰","↔","☼","↔","◴","◷","▶","≡","Aa","⚙","文","⊘","☷"};
@@ -4379,38 +4392,66 @@ public class MainActivity extends Activity {
         };
         final java.util.ArrayList<Integer> toolIndices=orderedToolIndices(labels);
         final java.util.ArrayList<String> orderedLabels=new java.util.ArrayList<>();for(int index:toolIndices)orderedLabels.add(labels[index]);
+        final java.util.ArrayList<LinearLayout> toolCells=new java.util.ArrayList<>();
+        final int[] selectedTool={-1};final boolean[] arranging={false};
         android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(3);grid.setUseDefaultMargins(false);
+        TextView arrangeToggle=new TextView(this);arrangeToggle.setTextSize(14);arrangeToggle.setTextColor(0xFF176FA8);arrangeToggle.setGravity(android.view.Gravity.CENTER);
+        arrangeToggle.setBackground(tabCardBackground(0xFFE8F2FA,0xFFB7D7EA,1));arrangeToggle.setContentDescription("Arrange tools with taps");
+        TextView arrangeHint=new TextView(this);arrangeHint.setTextSize(12);arrangeHint.setTextColor(0xFF526171);arrangeHint.setPadding(dp(12),dp(6),dp(12),dp(2));
+        final Runnable[] refreshToolGrid={null},updateToolArrangement={null};
         for(int i=0;i<toolIndices.size();i++){
             final int toolIndex=toolIndices.get(i);final String toolId=labels[toolIndex];final Runnable action=actions[toolIndex];
-            android.widget.LinearLayout cell=new android.widget.LinearLayout(this);cell.setOrientation(1);cell.setTag(toolId);
-            cell.setGravity(android.view.Gravity.CENTER);cell.setPadding(dp(4),dp(7),dp(4),dp(7));
-            cell.setContentDescription(toolId+". Long press to rearrange");
+            android.widget.LinearLayout cell=new android.widget.LinearLayout(this);cell.setOrientation(1);
+            cell.setGravity(android.view.Gravity.CENTER);cell.setPadding(dp(4),dp(7),dp(4),dp(7));cell.setContentDescription(toolId);
             android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-            bg.setColor(0xFFF4F6F8);bg.setCornerRadius(dp(12));bg.setStroke(dp(1),0xFFE0E5EA);
-            cell.setBackground(bg);
+            bg.setColor(0xFFF4F6F8);bg.setCornerRadius(dp(12));bg.setStroke(dp(1),0xFFE0E5EA);cell.setBackground(bg);
             TextView glyph=new TextView(this);glyph.setText(icons[toolIndex]);glyph.setTextSize(26);glyph.setTextColor(0xFF334155);glyph.setGravity(android.view.Gravity.CENTER);
             TextView caption=new TextView(this);caption.setText(toolId);caption.setTextSize(11);caption.setTextColor(0xFF263238);caption.setGravity(android.view.Gravity.CENTER);caption.setMaxLines(2);
             cell.addView(glyph,new android.widget.LinearLayout.LayoutParams(-1,dp(38)));
             cell.addView(caption,new android.widget.LinearLayout.LayoutParams(-1,dp(32)));
-            cell.setOnClickListener(v->{menuDialogHolder[0].dismiss();action.run();});
-            cell.setOnLongClickListener(v->{
-                android.content.ClipData data=android.content.ClipData.newPlainText("ab-tool",toolId);
-                android.view.View.DragShadowBuilder shadow=new android.view.View.DragShadowBuilder(cell);
-                if(Build.VERSION.SDK_INT>=24)v.startDragAndDrop(data,shadow,cell,0);else v.startDrag(data,shadow,cell,0);
-                return true;
+            cell.setOnClickListener(v->{
+                if(!arranging[0]){
+                    if(menuDialogHolder[0]!=null)menuDialogHolder[0].dismiss();action.run();return;
+                }
+                int to=orderedLabels.indexOf(toolId);if(to<0)return;
+                int from=selectedTool[0];
+                if(from<0){selectedTool[0]=to;updateToolArrangement[0].run();return;}
+                if(from==to){selectedTool[0]=-1;updateToolArrangement[0].run();return;}
+                ToolOrderPolicy.move(orderedLabels,from,to);ToolOrderPolicy.move(toolCells,from,to);saveToolOrder(orderedLabels);
+                selectedTool[0]=-1;refreshToolGrid[0].run();updateToolArrangement[0].run();toast("Tool moved");
             });
-            cell.setOnDragListener((target,event)->handleToolDrag(target,event,orderedLabels,anchor));
-            android.widget.GridLayout.LayoutParams lp=new android.widget.GridLayout.LayoutParams();
-            lp.width=0;lp.height=dp(82);lp.columnSpec=android.widget.GridLayout.spec(i%3,1f);
-            lp.rowSpec=android.widget.GridLayout.spec(i/3);lp.setMargins(dp(4),dp(4),dp(4),dp(4));
-            grid.addView(cell,lp);
+            toolCells.add(cell);
         }
-        grid.setOnDragListener((target,event)->handleToolDrag(target,event,orderedLabels,anchor));
+        refreshToolGrid[0]=()->{
+            grid.removeAllViews();
+            for(int i=0;i<toolCells.size();i++){
+                android.widget.GridLayout.LayoutParams lp=new android.widget.GridLayout.LayoutParams();
+                lp.width=0;lp.height=dp(82);lp.columnSpec=android.widget.GridLayout.spec(i%3,1f);
+                lp.rowSpec=android.widget.GridLayout.spec(i/3);lp.setMargins(dp(4),dp(4),dp(4),dp(4));
+                grid.addView(toolCells.get(i),lp);
+            }
+        };
+        updateToolArrangement[0]=()->{
+            for(int i=0;i<toolCells.size();i++){
+                LinearLayout cell=toolCells.get(i);boolean selected=arranging[0]&&selectedTool[0]==i;
+                cell.setSelected(selected);cell.setAlpha(selected?0.72f:1f);
+                if(cell.getBackground() instanceof android.graphics.drawable.GradientDrawable){
+                    android.graphics.drawable.GradientDrawable bg=(android.graphics.drawable.GradientDrawable)cell.getBackground();
+                    bg.setColor(selected?0xFFDCEEFF:0xFFF4F6F8);bg.setStroke(dp(1),selected?0xFF1676B8:0xFFE0E5EA);
+                }
+                cell.setContentDescription(orderedLabels.get(i)+(selected?". Selected":""));
+            }
+            arrangeToggle.setText(arranging[0]?"Done arranging":"Arrange tools");
+            if(!arranging[0])arrangeHint.setText("Tap Arrange tools to reorder with taps only.");
+            else if(selectedTool[0]>=0&&selectedTool[0]<orderedLabels.size())arrangeHint.setText("Selected "+orderedLabels.get(selectedTool[0])+". Tap another tool to move it, or tap it again to cancel.");
+            else arrangeHint.setText("Tap a tool to select it, then tap another tool to move it.");
+        };
+        arrangeToggle.setOnClickListener(v->{arranging[0]=!arranging[0];selectedTool[0]=-1;updateToolArrangement[0].run();});
+        refreshToolGrid[0].run();updateToolArrangement[0].run();
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         android.widget.LinearLayout menuContent=new android.widget.LinearLayout(this);menuContent.setOrientation(android.widget.LinearLayout.VERTICAL);
-        TextView arrangeHint=new TextView(this);arrangeHint.setText("Long-press a tool, then drop it to rearrange.");arrangeHint.setTextSize(12);
-        arrangeHint.setTextColor(0xFF526171);arrangeHint.setPadding(dp(12),dp(6),dp(12),dp(2));menuContent.addView(arrangeHint);
-        menuContent.addView(grid,new android.widget.LinearLayout.LayoutParams(-1,-2));
+        menuContent.addView(arrangeToggle,new android.widget.LinearLayout.LayoutParams(-1,dp(44)));
+        menuContent.addView(arrangeHint);menuContent.addView(grid,new android.widget.LinearLayout.LayoutParams(-1,-2));
         scroll.setFillViewport(true);scroll.addView(menuContent);
 
         // Keep the menu actions at the bottom edge, within easy thumb reach.

@@ -23,4 +23,12 @@ public class ToolOrderPolicyTest {
         ToolOrderPolicy.move(tools, 1, 99);
         assertEquals(Arrays.asList("B", "C", "A", "D"), tools);
     }
+
+    @Test public void tapStyleMovesWorkInBothDirections() {
+        ArrayList<String> tools = new ArrayList<>(Arrays.asList("A", "B", "C", "D"));
+        ToolOrderPolicy.move(tools, 0, 2);
+        assertEquals(Arrays.asList("B", "C", "A", "D"), tools);
+        ToolOrderPolicy.move(tools, 3, 1);
+        assertEquals(Arrays.asList("B", "D", "C", "A"), tools);
+    }
 }

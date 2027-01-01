@@ -15,9 +15,13 @@ final class ReadingControlsPolicy {
     static final int BUTTON_WIDTH_DP = 36;
     static final int MIN_SLIDER_WIDTH_DP = 80;
     static final int BAR_PADDING_DP = 8;
-    static final int READING_BUTTON_COUNT = 5;
-    static final int DEFAULT_BUTTONS_PER_ROW = 5;
-    static final int MAX_BUTTONS_PER_ROW = 5;
+    static final int DEFAULT_BUTTONS_PER_ROW = 4;
+    static final int MAX_BUTTONS_PER_ROW = 4;
+    static final int DEFAULT_BUTTON_MASK = 0xF;
+    static final int BUTTON_SCREEN = 1;
+    static final int BUTTON_PLAY = 2;
+    static final int BUTTON_DIRECTION = 4;
+    static final int BUTTON_CLOSE = 8;
     static final int SLIDER_INLINE = 0;
     static final int SLIDER_TOP = 1;
     static final int SLIDER_BOTTOM = 2;
@@ -81,11 +85,22 @@ final class ReadingControlsPolicy {
     }
 
     static int minimumWidthDp(int sliderPosition, int buttonsPerRow) {
+        return minimumWidthDp(sliderPosition, buttonsPerRow, DEFAULT_BUTTON_MASK);
+    }
+
+    static int minimumWidthDp(int sliderPosition, int buttonsPerRow, int buttonMask) {
+        int visibleButtons = Integer.bitCount(sanitizeButtonMask(buttonMask));
         if (sanitizeSliderPosition(sliderPosition) == SLIDER_INLINE) {
-            return READING_BUTTON_COUNT * BUTTON_WIDTH_DP + MIN_SLIDER_WIDTH_DP + BAR_PADDING_DP;
+            return (visibleButtons + 1) * BUTTON_WIDTH_DP + MIN_SLIDER_WIDTH_DP + BAR_PADDING_DP;
         }
-        int rowButtons = Math.min(READING_BUTTON_COUNT, sanitizeButtonsPerRow(buttonsPerRow));
-        return Math.max(MIN_SLIDER_WIDTH_DP, rowButtons * BUTTON_WIDTH_DP) + BAR_PADDING_DP;
+        int sliderRowMinimum = MIN_SLIDER_WIDTH_DP + BUTTON_WIDTH_DP + BAR_PADDING_DP;
+        if (visibleButtons == 0) return sliderRowMinimum;
+        int rowButtons = Math.min(sanitizeButtonsPerRow(buttonsPerRow), visibleButtons);
+        return Math.max(sliderRowMinimum, rowButtons * BUTTON_WIDTH_DP + BAR_PADDING_DP);
+    }
+
+    static int sanitizeButtonMask(int buttonMask) {
+        return buttonMask & DEFAULT_BUTTON_MASK;
     }
 
     static int sanitizeButtonsPerRow(int buttonsPerRow) {

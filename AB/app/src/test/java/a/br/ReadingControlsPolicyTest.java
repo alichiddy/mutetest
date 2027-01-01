@@ -45,11 +45,27 @@ public class ReadingControlsPolicyTest {
         assertEquals(80, ReadingControlsPolicy.sanitizeWidth(1));
         assertEquals(600, ReadingControlsPolicy.sanitizeWidth(1000));
         assertEquals(268, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_INLINE, 5));
-        assertEquals(88, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_TOP, 1));
-        assertEquals(188, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_BOTTOM, 5));
+        assertEquals(124, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_TOP, 1));
+        assertEquals(152, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_BOTTOM, 5));
         assertEquals(1, ReadingControlsPolicy.sanitizeButtonsPerRow(0));
-        assertEquals(5, ReadingControlsPolicy.sanitizeButtonsPerRow(9));
+        assertEquals(4, ReadingControlsPolicy.sanitizeButtonsPerRow(9));
         assertEquals(ReadingControlsPolicy.SLIDER_INLINE, ReadingControlsPolicy.sanitizeSliderPosition(99));
+    }
+
+    @Test public void settingsRemainsInSliderRowWhenOptionalButtonsAreHidden() {
+        assertEquals(124, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_INLINE, 1, 0));
+        assertEquals(124, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_TOP, 1, 0));
+        assertEquals(124, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_BOTTOM, 4, 0));
+    }
+
+    @Test public void optionalButtonMaskIsBoundedAndAffectsMinimumWidth() {
+        int screenOnly = ReadingControlsPolicy.BUTTON_SCREEN;
+        assertEquals(160, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_INLINE, 1, screenOnly));
+        assertEquals(124, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_TOP, 1, screenOnly));
+        assertEquals(152, ReadingControlsPolicy.minimumWidthDp(ReadingControlsPolicy.SLIDER_BOTTOM, 4, ReadingControlsPolicy.DEFAULT_BUTTON_MASK));
+        assertEquals(0, ReadingControlsPolicy.sanitizeButtonMask(0x10));
+        assertEquals(ReadingControlsPolicy.DEFAULT_BUTTON_MASK, ReadingControlsPolicy.sanitizeButtonMask(-1));
+        assertEquals(4, Integer.bitCount(ReadingControlsPolicy.DEFAULT_BUTTON_MASK));
     }
 
     @Test public void opacityIsAlwaysUsable() {
