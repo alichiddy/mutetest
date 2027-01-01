@@ -1,0 +1,2213 @@
+{
+ "format": "automate-flow-json/1",
+ "title": "کد خرید کالابرگ (vivo fixed)",
+ "statements": [
+  {
+   "id": 1,
+   "type": "FlowBeginning",
+   "x": 0,
+   "y": 6,
+   "fields": {
+    "title": "کد خرید کالابرگ (vivo fixed)",
+    "hidden": 0,
+    "parallel": 0,
+    "varPayload": {
+     "var": "کدخریدکالابرگ"
+    },
+    "onComplete": {
+     "stmt": 2
+    }
+   }
+  },
+  {
+   "id": 2,
+   "type": "MobileNetworkPreferred",
+   "x": 0,
+   "y": 12,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "networkType": {
+     "$": "K3.s",
+     "X": 12.0
+    },
+    "varCurrentNetworkType": {
+     "var": "data"
+    },
+    "onPositive": {
+     "stmt": 4
+    },
+    "onNegative": {
+     "stmt": 3
+    }
+   }
+  },
+  {
+   "id": 3,
+   "type": "MobileNetworkPreferredSet",
+   "x": 6,
+   "y": 18,
+   "fields": {
+    "networkType": {
+     "$": "K3.s",
+     "X": 14.0
+    },
+    "onComplete": {
+     "stmt": 4
+    }
+   }
+  },
+  {
+   "id": 4,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 24,
+   "fields": {
+    "variable": {
+     "var": "us"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "*500*1463#"
+    },
+    "onComplete": {
+     "stmt": 5
+    }
+   }
+  },
+  {
+   "id": 5,
+   "type": "CallNumber",
+   "x": 0,
+   "y": 30,
+   "fields": {
+    "phoneNumber": {
+     "var": "us"
+    },
+    "onComplete": {
+     "stmt": 6
+    }
+   }
+  },
+  {
+   "id": 6,
+   "type": "Delay",
+   "x": 0,
+   "y": 36,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 2.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 15
+    }
+   }
+  },
+  {
+   "id": 7,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 42,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: first USSD prompt did not appear."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 8,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 48,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: could tap the USSD text field (step 1)."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 9,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 54,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: could not enter '1' in the USSD field."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 10,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 60,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: SEND/OK button not found (step 1). Tap it manually, then rerun."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 11,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 66,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: second USSD prompt did not appear."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 12,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 72,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: could tap the USSD text field (step 2)."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 13,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 78,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: could not enter the purchase code."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 14,
+   "type": "VariableAssign",
+   "x": -6,
+   "y": 84,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "Timeout: SEND/OK button not found (step 2). Tap it manually, then rerun."
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 15,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 90,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 16
+    }
+   }
+  },
+  {
+   "id": 16,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 96,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.EditText\"])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 20
+    },
+    "onNegative": {
+     "stmt": 17
+    }
+   }
+  },
+  {
+   "id": 17,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 102,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 18
+    }
+   }
+  },
+  {
+   "id": 18,
+   "type": "Delay",
+   "x": 6,
+   "y": 108,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 1.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 19
+    }
+   }
+  },
+  {
+   "id": 19,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 114,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 25.0
+     }
+    },
+    "onPositive": {
+     "stmt": 16
+    },
+    "onNegative": {
+     "stmt": 7
+    }
+   }
+  },
+  {
+   "id": 20,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 120,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 21
+    }
+   }
+  },
+  {
+   "id": 21,
+   "type": "Interact",
+   "x": 0,
+   "y": 126,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 16.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.EditText\"])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 25
+    },
+    "onNegative": {
+     "stmt": 22
+    }
+   }
+  },
+  {
+   "id": 22,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 132,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 23
+    }
+   }
+  },
+  {
+   "id": 23,
+   "type": "Delay",
+   "x": 6,
+   "y": 138,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.7
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 24
+    }
+   }
+  },
+  {
+   "id": 24,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 144,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 21
+    },
+    "onNegative": {
+     "stmt": 8
+    }
+   }
+  },
+  {
+   "id": 25,
+   "type": "Delay",
+   "x": 0,
+   "y": 150,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 26
+    }
+   }
+  },
+  {
+   "id": 26,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 156,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 27
+    }
+   }
+  },
+  {
+   "id": 27,
+   "type": "Interact",
+   "x": 0,
+   "y": 162,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 2097152.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.EditText\"])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 31
+    },
+    "onNegative": {
+     "stmt": 28
+    },
+    "argX": {
+     "$": "K3.W",
+     "X": "1"
+    }
+   }
+  },
+  {
+   "id": 28,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 168,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 29
+    }
+   }
+  },
+  {
+   "id": 29,
+   "type": "Delay",
+   "x": 6,
+   "y": 174,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.7
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 30
+    }
+   }
+  },
+  {
+   "id": 30,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 180,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 27
+    },
+    "onNegative": {
+     "stmt": 9
+    }
+   }
+  },
+  {
+   "id": 31,
+   "type": "Delay",
+   "x": 0,
+   "y": 186,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.7
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 32
+    }
+   }
+  },
+  {
+   "id": 32,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 192,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 33
+    }
+   }
+  },
+  {
+   "id": 33,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 198,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": ".//*[fn:choose(@class,string(@class),name())='android.widget.EditText' and @android:text='1']"
+    },
+    "onPositive": {
+     "stmt": 36
+    },
+    "onNegative": {
+     "stmt": 34
+    }
+   }
+  },
+  {
+   "id": 34,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 204,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 35
+    }
+   }
+  },
+  {
+   "id": 35,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 210,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 3.0
+     }
+    },
+    "onPositive": {
+     "stmt": 27
+    },
+    "onNegative": {
+     "stmt": 36
+    }
+   }
+  },
+  {
+   "id": 36,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 216,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 37
+    }
+   }
+  },
+  {
+   "id": 37,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 222,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[(fn:choose(@class,string(@class),name())='android.widget.Button' or fn:choose(@class,string(@class),name())='android.widget.TextView' or fn:choose(@class,string(@class),name())='android.widget.ImageButton') and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:matches(.,'(?iu)^\\s*(send|ok|ارسال)\\s*$')]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 41
+    },
+    "onNegative": {
+     "stmt": 38
+    }
+   }
+  },
+  {
+   "id": 38,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 228,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 39
+    }
+   }
+  },
+  {
+   "id": 39,
+   "type": "Delay",
+   "x": 6,
+   "y": 234,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 40
+    }
+   }
+  },
+  {
+   "id": 40,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 240,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 12.0
+     }
+    },
+    "onPositive": {
+     "stmt": 37
+    },
+    "onNegative": {
+     "stmt": 46
+    }
+   }
+  },
+  {
+   "id": 41,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 246,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 42
+    }
+   }
+  },
+  {
+   "id": 42,
+   "type": "Interact",
+   "x": 0,
+   "y": 252,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 16.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[(fn:choose(@class,string(@class),name())='android.widget.Button' or fn:choose(@class,string(@class),name())='android.widget.TextView' or fn:choose(@class,string(@class),name())='android.widget.ImageButton') and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:matches(.,'(?iu)^\\s*(send|ok|ارسال)\\s*$')]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 56
+    },
+    "onNegative": {
+     "stmt": 43
+    }
+   }
+  },
+  {
+   "id": 43,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 258,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 44
+    }
+   }
+  },
+  {
+   "id": 44,
+   "type": "Delay",
+   "x": 6,
+   "y": 264,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 45
+    }
+   }
+  },
+  {
+   "id": 45,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 270,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 42
+    },
+    "onNegative": {
+     "stmt": 46
+    }
+   }
+  },
+  {
+   "id": 46,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 276,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 47
+    }
+   }
+  },
+  {
+   "id": 47,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 282,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.Button\" and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:glob(.,\"SEND\")]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 51
+    },
+    "onNegative": {
+     "stmt": 48
+    },
+    "packageName": {
+     "$": "K3.W",
+     "X": "com.android.phone"
+    }
+   }
+  },
+  {
+   "id": 48,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 288,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 49
+    }
+   }
+  },
+  {
+   "id": 49,
+   "type": "Delay",
+   "x": 6,
+   "y": 294,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 50
+    }
+   }
+  },
+  {
+   "id": 50,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 300,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 8.0
+     }
+    },
+    "onPositive": {
+     "stmt": 47
+    },
+    "onNegative": {
+     "stmt": 10
+    }
+   }
+  },
+  {
+   "id": 51,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 306,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 52
+    }
+   }
+  },
+  {
+   "id": 52,
+   "type": "Interact",
+   "x": 0,
+   "y": 312,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 16.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.Button\" and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:glob(.,\"SEND\")]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 56
+    },
+    "onNegative": {
+     "stmt": 53
+    },
+    "packageName": {
+     "$": "K3.W",
+     "X": "com.android.phone"
+    }
+   }
+  },
+  {
+   "id": 53,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 318,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 54
+    }
+   }
+  },
+  {
+   "id": 54,
+   "type": "Delay",
+   "x": 6,
+   "y": 324,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 55
+    }
+   }
+  },
+  {
+   "id": 55,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 330,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 52
+    },
+    "onNegative": {
+     "stmt": 10
+    }
+   }
+  },
+  {
+   "id": 56,
+   "type": "Delay",
+   "x": 0,
+   "y": 336,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 3.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 57
+    }
+   }
+  },
+  {
+   "id": 57,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 342,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 58
+    }
+   }
+  },
+  {
+   "id": 58,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 348,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": ".//*[fn:choose(@class,string(@class),name())='android.widget.EditText' and not(@android:text='1')]"
+    },
+    "onPositive": {
+     "stmt": 62
+    },
+    "onNegative": {
+     "stmt": 59
+    }
+   }
+  },
+  {
+   "id": 59,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 354,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 60
+    }
+   }
+  },
+  {
+   "id": 60,
+   "type": "Delay",
+   "x": 6,
+   "y": 360,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 1.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 61
+    }
+   }
+  },
+  {
+   "id": 61,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 366,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 25.0
+     }
+    },
+    "onPositive": {
+     "stmt": 58
+    },
+    "onNegative": {
+     "stmt": 11
+    }
+   }
+  },
+  {
+   "id": 62,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 372,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 63
+    }
+   }
+  },
+  {
+   "id": 63,
+   "type": "Interact",
+   "x": 0,
+   "y": 378,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 16.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.EditText\"])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 67
+    },
+    "onNegative": {
+     "stmt": 64
+    }
+   }
+  },
+  {
+   "id": 64,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 384,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 65
+    }
+   }
+  },
+  {
+   "id": 65,
+   "type": "Delay",
+   "x": 6,
+   "y": 390,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.7
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 66
+    }
+   }
+  },
+  {
+   "id": 66,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 396,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 63
+    },
+    "onNegative": {
+     "stmt": 12
+    }
+   }
+  },
+  {
+   "id": 67,
+   "type": "Delay",
+   "x": 0,
+   "y": 402,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 68
+    }
+   }
+  },
+  {
+   "id": 68,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 408,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 69
+    }
+   }
+  },
+  {
+   "id": 69,
+   "type": "Interact",
+   "x": 0,
+   "y": 414,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 2097152.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.EditText\"])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 73
+    },
+    "onNegative": {
+     "stmt": 70
+    },
+    "argX": {
+     "$": "K3.W",
+     "X": "0058177140"
+    }
+   }
+  },
+  {
+   "id": 70,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 420,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 71
+    }
+   }
+  },
+  {
+   "id": 71,
+   "type": "Delay",
+   "x": 6,
+   "y": 426,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.7
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 72
+    }
+   }
+  },
+  {
+   "id": 72,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 432,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 69
+    },
+    "onNegative": {
+     "stmt": 13
+    }
+   }
+  },
+  {
+   "id": 73,
+   "type": "Delay",
+   "x": 0,
+   "y": 438,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.7
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 74
+    }
+   }
+  },
+  {
+   "id": 74,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 444,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 75
+    }
+   }
+  },
+  {
+   "id": 75,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 450,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": ".//*[fn:choose(@class,string(@class),name())='android.widget.EditText' and @android:text='0058177140']"
+    },
+    "onPositive": {
+     "stmt": 78
+    },
+    "onNegative": {
+     "stmt": 76
+    }
+   }
+  },
+  {
+   "id": 76,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 456,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 77
+    }
+   }
+  },
+  {
+   "id": 77,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 462,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 3.0
+     }
+    },
+    "onPositive": {
+     "stmt": 69
+    },
+    "onNegative": {
+     "stmt": 78
+    }
+   }
+  },
+  {
+   "id": 78,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 468,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 79
+    }
+   }
+  },
+  {
+   "id": 79,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 474,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[(fn:choose(@class,string(@class),name())='android.widget.Button' or fn:choose(@class,string(@class),name())='android.widget.TextView' or fn:choose(@class,string(@class),name())='android.widget.ImageButton') and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:matches(.,'(?iu)^\\s*(send|ok|ارسال)\\s*$')]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 83
+    },
+    "onNegative": {
+     "stmt": 80
+    }
+   }
+  },
+  {
+   "id": 80,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 480,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 81
+    }
+   }
+  },
+  {
+   "id": 81,
+   "type": "Delay",
+   "x": 6,
+   "y": 486,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 82
+    }
+   }
+  },
+  {
+   "id": 82,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 492,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 12.0
+     }
+    },
+    "onPositive": {
+     "stmt": 79
+    },
+    "onNegative": {
+     "stmt": 88
+    }
+   }
+  },
+  {
+   "id": 83,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 498,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 84
+    }
+   }
+  },
+  {
+   "id": 84,
+   "type": "Interact",
+   "x": 0,
+   "y": 504,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 16.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[(fn:choose(@class,string(@class),name())='android.widget.Button' or fn:choose(@class,string(@class),name())='android.widget.TextView' or fn:choose(@class,string(@class),name())='android.widget.ImageButton') and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:matches(.,'(?iu)^\\s*(send|ok|ارسال)\\s*$')]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 98
+    },
+    "onNegative": {
+     "stmt": 85
+    }
+   }
+  },
+  {
+   "id": 85,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 510,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 86
+    }
+   }
+  },
+  {
+   "id": 86,
+   "type": "Delay",
+   "x": 6,
+   "y": 516,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 87
+    }
+   }
+  },
+  {
+   "id": 87,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 522,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 84
+    },
+    "onNegative": {
+     "stmt": 88
+    }
+   }
+  },
+  {
+   "id": 88,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 528,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 89
+    }
+   }
+  },
+  {
+   "id": 89,
+   "type": "InspectLayout",
+   "x": 0,
+   "y": 534,
+   "fields": {
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.Button\" and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:glob(.,\"SEND\")]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 93
+    },
+    "onNegative": {
+     "stmt": 90
+    },
+    "packageName": {
+     "$": "K3.W",
+     "X": "com.android.phone"
+    }
+   }
+  },
+  {
+   "id": 90,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 540,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 91
+    }
+   }
+  },
+  {
+   "id": 91,
+   "type": "Delay",
+   "x": 6,
+   "y": 546,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 92
+    }
+   }
+  },
+  {
+   "id": 92,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 552,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 8.0
+     }
+    },
+    "onPositive": {
+     "stmt": 89
+    },
+    "onNegative": {
+     "stmt": 14
+    }
+   }
+  },
+  {
+   "id": 93,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 558,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "onComplete": {
+     "stmt": 94
+    }
+   }
+  },
+  {
+   "id": 94,
+   "type": "Interact",
+   "x": 0,
+   "y": 564,
+   "fields": {
+    "action": {
+     "$": "K3.J",
+     "X": 16.0
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 0
+    },
+    "strict": {
+     "$": "K3.J",
+     "X": 0.0
+    },
+    "xpathExpression": {
+     "$": "K3.W",
+     "X": "fn:reverse((.//*[fn:choose(@class,string(@class),name())=\"android.widget.Button\" and (@android:contentDescription|@android:text[not(../@android:editable)])[fn:glob(.,\"SEND\")]])[1]/ancestor-or-self::*)"
+    },
+    "onPositive": {
+     "stmt": 98
+    },
+    "onNegative": {
+     "stmt": 95
+    },
+    "packageName": {
+     "$": "K3.W",
+     "X": "com.android.phone"
+    }
+   }
+  },
+  {
+   "id": 95,
+   "type": "VariableAssign",
+   "x": 6,
+   "y": 570,
+   "fields": {
+    "variable": {
+     "var": "tries"
+    },
+    "value": {
+     "$": "K3.a",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 1.0
+     }
+    },
+    "onComplete": {
+     "stmt": 96
+    }
+   }
+  },
+  {
+   "id": 96,
+   "type": "Delay",
+   "x": 6,
+   "y": 576,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 0.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 97
+    }
+   }
+  },
+  {
+   "id": 97,
+   "type": "ExpressionDecision",
+   "x": 6,
+   "y": 582,
+   "fields": {
+    "expression": {
+     "$": "K3.x",
+     "X": {
+      "var": "tries"
+     },
+     "Y": {
+      "$": "K3.J",
+      "X": 6.0
+     }
+    },
+    "onPositive": {
+     "stmt": 94
+    },
+    "onNegative": {
+     "stmt": 14
+    }
+   }
+  },
+  {
+   "id": 98,
+   "type": "VariableAssign",
+   "x": 0,
+   "y": 588,
+   "fields": {
+    "variable": {
+     "var": "resultMsg"
+    },
+    "value": {
+     "$": "K3.W",
+     "X": "USSD replies sent. Check the result dialog on screen."
+    },
+    "onComplete": {
+     "stmt": 99
+    }
+   }
+  },
+  {
+   "id": 99,
+   "type": "Delay",
+   "x": 0,
+   "y": 594,
+   "fields": {
+    "duration": {
+     "$": "K3.J",
+     "X": 2.5
+    },
+    "continuity": {
+     "$box": "Integer",
+     "v": 1
+    },
+    "onComplete": {
+     "stmt": 100
+    }
+   }
+  },
+  {
+   "id": 100,
+   "type": "MobileNetworkPreferredSet",
+   "x": 0,
+   "y": 600,
+   "fields": {
+    "networkType": {
+     "var": "data"
+    },
+    "onComplete": {
+     "stmt": 101
+    }
+   }
+  },
+  {
+   "id": 101,
+   "type": "ToastShow",
+   "x": 0,
+   "y": 606,
+   "fields": {
+    "message": {
+     "var": "resultMsg"
+    },
+    "duration": {
+     "$": "K3.J",
+     "X": 5.0
+    }
+   }
+  }
+ ]
+}
