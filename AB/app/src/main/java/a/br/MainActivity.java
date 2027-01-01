@@ -2515,8 +2515,10 @@ public class MainActivity extends Activity {
             }
             return false;
         });
+        final java.util.concurrent.atomic.AtomicReference<String> interceptPageUrl=new java.util.concurrent.atomic.AtomicReference<>(web.getUrl());
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
+                interceptPageUrl.set(url);
                 if(v==web){progress.setProgress(0);progressContainer.setVisibility(View.VISIBLE);cancelLoadingButton.setVisibility(View.VISIBLE);}
                 recordBrowserEvent(v,"PAGE_START "+url);
                 if(isYouTubeUrl(url))youtubeNetworkIssues.clear();
@@ -2526,9 +2528,10 @@ public class MainActivity extends Activity {
                 super.onPageStarted(v,url,favicon);
             }
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
-                if(isSiteAdBlockingEnabled(v==null?null:v.getUrl())&&request!=null&&request.getUrl()!=null){
+                if(request!=null&&request.getUrl()!=null){
+                    String pageUrl=request.isForMainFrame()?request.getUrl().toString():interceptPageUrl.get();
                     String resourceUrl=request.getUrl().toString();
-                    if(isBlockedResource(resourceUrl)||isSiteAdRuleBlocked(v==null?null:v.getUrl(),resourceUrl)){
+                    if(isSiteAdBlockingEnabled(pageUrl)&&(isBlockedResource(resourceUrl)||isSiteAdRuleBlocked(pageUrl,resourceUrl))){
                         return new android.webkit.WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
                     }
                 }
