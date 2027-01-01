@@ -6,28 +6,93 @@ final class ReadingControlsPolicy {
     static final float MIN_SPEED = 0.5f;
     static final float MAX_SPEED = 1.5f;
     static final float DEFAULT_SPEED = MAX_SPEED;
+    static final float MIN_ALLOWED_SPEED = 0f;
+    static final float MAX_ALLOWED_SPEED = 100f;
     static final int DEFAULT_OPACITY = 90;
+    static final int DEFAULT_WIDTH_DP = 320;
+    static final int MIN_WIDTH_DP = 80;
+    static final int MAX_WIDTH_DP = 600;
+    static final int BUTTON_WIDTH_DP = 36;
+    static final int MIN_SLIDER_WIDTH_DP = 80;
+    static final int BAR_PADDING_DP = 8;
+    static final int READING_BUTTON_COUNT = 5;
+    static final int DEFAULT_BUTTONS_PER_ROW = 5;
+    static final int MAX_BUTTONS_PER_ROW = 5;
+    static final int SLIDER_INLINE = 0;
+    static final int SLIDER_TOP = 1;
+    static final int SLIDER_BOTTOM = 2;
 
     private ReadingControlsPolicy() {}
 
-    /** Maps the entire seek bar to the range formerly available in its first 10%. */
+    /** Maps the entire seek bar to the default reading-safe range. */
     static float speedForProgress(int progress) {
+        return speedForProgress(progress, MIN_SPEED, MAX_SPEED);
+    }
+
+    /** Maps the entire seek bar to the user-selected speed range. */
+    static float speedForProgress(int progress, float minSpeed, float maxSpeed) {
+        float[] range = sanitizeSpeedRange(minSpeed, maxSpeed);
         int value = Math.max(0, Math.min(SPEED_MAX, progress));
-        return MIN_SPEED + (MAX_SPEED - MIN_SPEED) * value / SPEED_MAX;
+        return range[0] + (range[1] - range[0]) * value / SPEED_MAX;
     }
 
     static int progressForSpeed(float speed) {
-        float safeSpeed = sanitizeSpeed(speed);
-        return Math.round((safeSpeed - MIN_SPEED) * SPEED_MAX / (MAX_SPEED - MIN_SPEED));
+        return progressForSpeed(speed, MIN_SPEED, MAX_SPEED);
     }
 
-    /** Old saved values above the reading-safe range are clamped rather than kept hidden. */
+    static int progressForSpeed(float speed, float minSpeed, float maxSpeed) {
+        float[] range = sanitizeSpeedRange(minSpeed, maxSpeed);
+        float safeSpeed = sanitizeSpeed(speed, range[0], range[1]);
+        return Math.round((safeSpeed - range[0]) * SPEED_MAX / (range[1] - range[0]));
+    }
+
     static float sanitizeSpeed(float speed) {
-        if (Float.isNaN(speed) || Float.isInfinite(speed)) return DEFAULT_SPEED;
-        return Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+        return sanitizeSpeed(speed, MIN_SPEED, MAX_SPEED);
+    }
+
+    static float sanitizeSpeed(float speed, float minSpeed, float maxSpeed) {
+        float[] range = sanitizeSpeedRange(minSpeed, maxSpeed);
+        if (Float.isNaN(speed) || Float.isInfinite(speed)) {
+            return Math.max(range[0], Math.min(range[1], DEFAULT_SPEED));
+        }
+        return Math.max(range[0], Math.min(range[1], speed));
+    }
+
+    static float[] sanitizeSpeedRange(float minSpeed, float maxSpeed) {
+        if (!isValidSpeedRange(minSpeed, maxSpeed)) return new float[]{MIN_SPEED, MAX_SPEED};
+        return new float[]{minSpeed, maxSpeed};
+    }
+
+    static boolean isValidSpeedValue(float value) {
+        return !Float.isNaN(value) && !Float.isInfinite(value)
+            && value >= MIN_ALLOWED_SPEED && value <= MAX_ALLOWED_SPEED;
+    }
+
+    static boolean isValidSpeedRange(float minSpeed, float maxSpeed) {
+        return isValidSpeedValue(minSpeed) && isValidSpeedValue(maxSpeed) && maxSpeed > minSpeed;
     }
 
     static int sanitizeOpacity(int opacity) {
         return Math.max(0, Math.min(100, opacity));
+    }
+
+    static int sanitizeWidth(int width) {
+        return Math.max(MIN_WIDTH_DP, Math.min(MAX_WIDTH_DP, width));
+    }
+
+    static int minimumWidthDp(int sliderPosition, int buttonsPerRow) {
+        if (sanitizeSliderPosition(sliderPosition) == SLIDER_INLINE) {
+            return READING_BUTTON_COUNT * BUTTON_WIDTH_DP + MIN_SLIDER_WIDTH_DP + BAR_PADDING_DP;
+        }
+        int rowButtons = Math.min(READING_BUTTON_COUNT, sanitizeButtonsPerRow(buttonsPerRow));
+        return Math.max(MIN_SLIDER_WIDTH_DP, rowButtons * BUTTON_WIDTH_DP) + BAR_PADDING_DP;
+    }
+
+    static int sanitizeButtonsPerRow(int buttonsPerRow) {
+        return Math.max(1, Math.min(MAX_BUTTONS_PER_ROW, buttonsPerRow));
+    }
+
+    static int sanitizeSliderPosition(int position) {
+        return position >= SLIDER_INLINE && position <= SLIDER_BOTTOM ? position : SLIDER_INLINE;
     }
 }
